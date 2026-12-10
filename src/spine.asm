@@ -1,5 +1,5 @@
 // src/spine.asm — Root composition spine above L0..L5
-// Emits strict W^X higher-half GEX1 kernel image at 0xFFFF_FFFF_8000_0000 via --emit gex.
+// Emits strict W^X higher-half EXE1 kernel image at 0xFFFF_FFFF_8000_0000 via --emit gex.
 // Spec: docs/spec/08-kyogre-toolchain-and-gaps.md §1, 11-gex-executable-format.md
 
 // Image-wide CpuLocal register pin (statically enforced across whole image & native arms)
@@ -10,7 +10,7 @@ import "std/arena.asm" as std_arena
 import "std/atomic.asm" as std_atom
 import "std/slab.asm" as std_slab
 import "std/hash/crc32c.asm" as std_crc
-import "std/gex.asm" as std_gex
+import "exe/exe.asm" as std_gex
 import "l0/types.asm" as typ
 import "l1/mmio.asm" as mmio
 import "l1/serial.asm" as serial

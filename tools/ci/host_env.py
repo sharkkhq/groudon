@@ -67,8 +67,11 @@ def _find_tool(env_var: str, binary_name: str) -> Path | None:
         return Path(found) if found else p
 
     candidates = [
-        ROOT / ".kyogre-pinned" / binary_name,
+        ROOT / ".sapphire-pinned" / binary_name,
+        ROOT.parent / "sapphire" / binary_name,
         ROOT.parent / "kyogre" / binary_name,
+        Path.home() / "projects" / "sapphire" / binary_name,
+        Path.home() / "Projects" / "sapphire" / binary_name,
         Path.home() / "projects" / "kyogre" / binary_name,
         Path.home() / "Projects" / "kyogre" / binary_name,
     ]
@@ -83,7 +86,7 @@ def _find_tool(env_var: str, binary_name: str) -> Path | None:
 
 
 def find_kyogre() -> Path:
-    found = _find_tool("KYOGRE", "kyogre")
+    found = _find_tool("SAPPHIRE", "sapphire") or _find_tool("KYOGRE", "sapphire")
     if found is not None:
         return found
     raise FileNotFoundError(
@@ -370,7 +373,7 @@ def run_doctor() -> int:
     target = default_guest_arch()
     print(f"[RUBY DOCTOR] Host environment discovery (host={platform.system()} {platform.machine()}, default_arch={target}):")
 
-    ky = _find_tool("KYOGRE", "kyogre")
+    ky = _find_tool("SAPPHIRE", "sapphire") or _find_tool("KYOGRE", "sapphire")
     hy = _find_tool("HYDRO", "hydro")
     if ky:
         print(f"  [OK  ] KYOGRE          = {ky}")

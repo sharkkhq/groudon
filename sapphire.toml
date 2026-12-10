@@ -1,4 +1,4 @@
-# Ruby kernel Kyogre manifest
+# Ruby kernel Sapphire manifest
 [packages]
 l0 = "src/l0_abi"
 l1 = "src/l1_hal"
@@ -8,3 +8,4 @@ l4 = "src/l4_dev"
 l5 = "src/l5_sys"
 boot = "boot"
 kahlua = "user/kahlua/kahlua"
+exe = "exe"

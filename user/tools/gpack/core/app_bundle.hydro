@@ -3,7 +3,7 @@
 //   - user/tools/gpack/core/grd1.hydro (GRD1 packing & strict verification)
 //   - std/toml.asm (app.toml manifest parsing)
 //   - std/enc/codec.asm (RFC 3629 strict UTF-8 validation)
-//   - std/gex.asm (full GEX1/EXE structural + CRC32C + strict W^X verification)
+//   - exe/exe.asm (full EXE1/EXE structural + CRC32C + strict W^X verification)
 //   - user/vex/vector.asm (native VEX v1 icon validation)
 //   - user/lib/milotic/{types,uiml,css}.hydro (strict Spec 15 UIML & CSS validation)
 // Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gpack/core/app_bundle.hydro -o user/tools/gpack/core/app_bundle.asm
@@ -11,7 +11,7 @@
 import "user/tools/gpack/core/grd1.hydro" as grd1
 import "std/toml.asm" as toml
 import "std/enc/codec.asm" as codec
-import "std/abi/gex.asm" as gex
+import "exe/abi/exe.asm" as gex
 import "user/tools/gpack/core/gex_bridge.asm" as gexb
 import "user/vex/vector.asm" as vec
 import "user/lib/milotic/types.hydro" as mtypes
@@ -820,7 +820,7 @@ region text
             local em: *const grd1.MemberSlice = &members[e_idx as u64]
             local garch: u8 = 0
             local gerr: i64 = gexb.validate_user_gex(em.data_ptr, em.data_len, &garch)
-            if gerr ~= gex.GEX_OK then
+            if gerr ~= gex.EXE_OK then
                 return grd1.ERR_BAD_GEX
             end
             info.gex_arch = garch

@@ -65,3 +65,7 @@
 	path = user/vex
 	url = https://github.com/sharkkhq/vex.git
 	branch = main
+[submodule "exe"]
+	path = exe
+	url = https://github.com/sharkkhq/exe.git
+	branch = main

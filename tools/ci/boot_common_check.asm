@@ -1,6 +1,6 @@
 // tools/ci/boot_common_check.asm — Dual-target contract + --no-simd gate for shared boot/common/* & boot/uefi/uefi_common.asm
 import "std/hash/crc32c.asm" as crc
-import "std/gex.asm" as sgex
+import "exe/exe.asm" as sgex
 import "boot/common/gex_load.asm" as gl
 import "boot/common/boot_pt.asm" as bpt
 import "boot/uefi/uefi_common.asm" as uefi

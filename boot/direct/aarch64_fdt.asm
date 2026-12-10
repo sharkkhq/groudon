@@ -1,10 +1,10 @@
 // boot/direct/aarch64_fdt.asm — Fast QEMU virt Linux ARM64 Image direct-boot shim
 // Embeds build/ruby-arm64.exe via incbin, parses FDT, drops EL2->EL1 if needed,
-// validates & loads GEX1 via std/gex.asm, builds RAM-only HHDM + W^X kernel + Device-nGnRnE UART fixmap
+// validates & loads EXE1 via exe/exe.asm, builds RAM-only HHDM + W^X kernel + Device-nGnRnE UART fixmap
 // + 1-page TTBR0 trampoline via boot_pt.asm, populates RubyBootInfo v1, and enters kmain(x0).
 
 import "std/hash/crc32c.asm" as crc
-import "std/gex.asm" as sgex
+import "exe/exe.asm" as sgex
 import "l0/types.asm" as typ
 import "l0/boot_info.asm" as bi
 import "boot/common/gex_load.asm" as gl
@@ -1349,7 +1349,7 @@ a64_main:
                 cnt := r0
             end
 
-            // Validate & load embedded GEX1 kernel, carve KERNEL_IMAGE
+            // Validate & load embedded EXE1 kernel, carve KERNEL_IMAGE
             addr.near @a0, embedded_kernel_gex
             movi @a1, embedded_kernel_gex_end - embedded_kernel_gex
             addr.near @a2, boot_mmap
@@ -1366,10 +1366,10 @@ a64_main:
             cnt := r0
             kphys := r1
             addr.near @a0, gex_info
-            a1 = mem64[a0 + sgex.GexInfo.image_span]
+            a1 = mem64[a0 + sgex.ExeInfo.image_span]
             mem64[stack + frame.ksize] = a1
-            a1 = mem64[a0 + sgex.GexInfo.image_base]
-            t0 = mem64[a0 + sgex.GexInfo.entry_rva]
+            a1 = mem64[a0 + sgex.ExeInfo.image_base]
+            t0 = mem64[a0 + sgex.ExeInfo.entry_rva]
             a1 += t0
             mem64[stack + frame.entry_va] = a1
 
@@ -1538,7 +1538,7 @@ img_file_end:
 
 region a64_bss, nobits, align=4096
     boot_info:            reserve u8[bi.RubyBootInfo.SIZE]
-    gex_info:             reserve u8[sgex.GexInfo.SIZE]
+    gex_info:             reserve u8[sgex.ExeInfo.SIZE]
     boot_mmap:            reserve u8[BOOT_MMAP_CAP * bi.RubyMemRegion.SIZE]
     boot_cmdline:         reserve u8[2048]
     pt_pool_desc:         reserve u8[bpt.PtPool.SIZE]

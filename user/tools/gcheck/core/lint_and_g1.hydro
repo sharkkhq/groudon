@@ -603,7 +603,7 @@ region text
                             push_lint_error(st, LINT_ERR_DAG_VIOLATION, lineno, dst, imp_ptr, imp_len)
                         end
                     else
-                        if not starts_with(imp_ptr, imp_len, "std/", 4) and layer <= 5 then
+                        if not starts_with(imp_ptr, imp_len, "std/", 4) and not starts_with(imp_ptr, imp_len, "exe/", 4) and layer <= 5 then
                             push_lint_error(st, LINT_ERR_UNLAYERED_IMPORT, lineno, -1, imp_ptr, imp_len)
                         end
                     end

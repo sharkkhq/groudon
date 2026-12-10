@@ -1,17 +1,17 @@
-// boot/common/gex_load.asm — Portable GEX1 kernel loader & RubyMemRegion normalizer
-// Reuses Kyogre's audited freestanding std/gex.asm (zero custom executable header parser).
+// boot/common/gex_load.asm — Portable EXE1 kernel loader & RubyMemRegion normalizer
+// Reuses Kyogre's audited freestanding exe/exe.asm (zero custom executable header parser).
 // Shared across boot/direct/{x86_64_pvh,aarch64_fdt}.asm (M0) and boot/uefi/ (M2).
 
-import "std/abi/gex.asm" as gex
-import "std/gex.asm" as sgex
+import "exe/abi/exe.asm" as gex
+import "exe/exe.asm" as sgex
 import "std/mem.asm" as mem
 import "l0/types.asm" as typ
 import "l0/boot_info.asm" as bi
 
 if_arch x86
-    GEX_HOST_ARCH = gex.GEX_ARCH_X64
+    EXE_HOST_ARCH = gex.EXE_ARCH_X64
 elseif_arch aarch64
-    GEX_HOST_ARCH = gex.GEX_ARCH_ARM64
+    EXE_HOST_ARCH = gex.EXE_ARCH_ARM64
 end
 
 BOOT_MMAP_CAP = 1024
@@ -589,7 +589,7 @@ region text
             ret
         end
 
-    // gex_validate_kernel(arg0=gex_ptr, arg1=gex_len, arg2=out_info) -> ret0=GEX_OK(0) or error
+    // gex_validate_kernel(arg0=gex_ptr, arg1=gex_len, arg2=out_info) -> ret0=EXE_OK(0) or error
     // Shared by both direct shims (via gex_load_kernel) and UEFI loaders (pre-ExitBootServices).
     align 4
     contract gex_validate_kernel
@@ -605,38 +605,38 @@ region text
             let info @ abi.s0, a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
             let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, locals(pol: sgex.GexPolicy), align 16
+            frame save abi.lr, abi.s0, locals(pol: sgex.ExePolicy), align 16
                 info = in_info
                 addr_stack @a2, frame.pol
                 t0 = 0
                 mem64[a2 + 0] = t0
                 mem64[a2 + 8] = t0
-                t0 = GEX_HOST_ARCH
-                mem8[a2 + sgex.GexPolicy.expected_arch] = t0
-                t0 = gex.GEX_KIND_KERNEL
-                mem8[a2 + sgex.GexPolicy.expected_kind] = t0
+                t0 = EXE_HOST_ARCH
+                mem8[a2 + sgex.ExePolicy.expected_arch] = t0
+                t0 = gex.EXE_KIND_KERNEL
+                mem8[a2 + sgex.ExePolicy.expected_kind] = t0
                 t0 = typ.PAGE_SHIFT
-                mem8[a2 + sgex.GexPolicy.host_page_shift] = t0
+                mem8[a2 + sgex.ExePolicy.host_page_shift] = t0
 
                 a3 := info
                 invoke sgex.validate
-                if r0 ~= gex.GEX_OK then
+                if r0 ~= gex.EXE_OK then
                     goto .done
                 end
 
-                t0 = mem64[info + sgex.GexInfo.image_base]
+                t0 = mem64[info + sgex.ExeInfo.image_base]
                 movi @t1, typ.RUBY_KERNEL_VBASE
                 if t0 ~= t1 then
-                    r0 = gex.GEX_ERR_INVAL
+                    r0 = gex.EXE_ERR_INVAL
                     goto .done
                 end
-                t0:32 = mem32[info + sgex.GexInfo.flags]
-                t0:32 &= gex.GEX_F_FIXED
+                t0:32 = mem32[info + sgex.ExeInfo.flags]
+                t0:32 &= gex.EXE_F_FIXED
                 if t0:32 == 0 then
-                    r0 = gex.GEX_ERR_INVAL
+                    r0 = gex.EXE_ERR_INVAL
                     goto .done
                 end
-                r0 = gex.GEX_OK
+                r0 = gex.EXE_OK
             .done:
             end
             ret
@@ -661,28 +661,28 @@ region text
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
                 gptr = in_gptr
                 kphys = in_kphys
-                n = mem8[in_info + sgex.GexInfo.seg_count]
+                n = mem8[in_info + sgex.ExeInfo.seg_count]
                 seg = gptr
-                seg += gex.GexHeader.SIZE
+                seg += gex.ExeHeader.SIZE
                 while n ~= 0 do
-                    dst = mem64[seg + gex.GexSegment.vaddr_rva]
+                    dst = mem64[seg + gex.ExeSegment.vaddr_rva]
                     dst += kphys
-                    a2:32 = mem32[seg + gex.GexSegment.file_size]
+                    a2:32 = mem32[seg + gex.ExeSegment.file_size]
                     if a2 ~= 0 then
-                        a1 = mem64[seg + gex.GexSegment.file_off]
+                        a1 = mem64[seg + gex.ExeSegment.file_off]
                         a1 += gptr
                         a0 := dst
                         invoke mem.copy
                     end
-                    t0:32 = mem32[seg + gex.GexSegment.file_size]
-                    a1 = mem64[seg + gex.GexSegment.mem_size]
+                    t0:32 = mem32[seg + gex.ExeSegment.file_size]
+                    a1 = mem64[seg + gex.ExeSegment.mem_size]
                     a1 -= t0
                     if a1 ~= 0 then
                         a0 = dst
                         a0 += t0
                         invoke mem.zero
                     end
-                    seg += gex.GexSegment.SIZE
+                    seg += gex.ExeSegment.SIZE
                     n -= 1
                 end
             end
@@ -717,13 +717,13 @@ region text
 
                 a2 := info
                 invoke gex_validate_kernel
-                if r0 ~= gex.GEX_OK then
+                if r0 ~= gex.EXE_OK then
                     r0 = 0
                     r1 = 0
                     goto .done
                 end
 
-                a3 = mem64[info + sgex.GexInfo.image_span]
+                a3 = mem64[info + sgex.ExeInfo.image_span]
                 mem64[stack + frame.ksize] = a3
                 a0 := mmap
                 a1 := cnt

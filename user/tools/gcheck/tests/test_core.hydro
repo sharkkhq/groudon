@@ -1,6 +1,6 @@
 // user/tools/gcheck/tests/test_core.hydro — Comprehensive Native Host Test Suite for `gcheck`
 // Tests positive + adversarial negative cases across all 5 verification gates:
-//   G3 GEX1 W^X, M2 PE32+ UEFI, ARM64 Image, G5 Repo Linter, G1 Stack Verifier, and EOF truncation guard.
+//   G3 EXE1 W^X, M2 PE32+ UEFI, ARM64 Image, G5 Repo Linter, G1 Stack Verifier, and EOF truncation guard.
 // Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gcheck/tests/test_core.hydro -o user/tools/gcheck/tests/test_core.asm
 
 import "std/hash/crc32c.asm" as crc32c
@@ -131,7 +131,7 @@ region text
         end
     end
 
-    // Recomputes valid GEX1 header CRC32C after intentional test mutations so downstream checks are reached.
+    // Recomputes valid EXE1 header CRC32C after intentional test mutations so downstream checks are reached.
     function resign_gex_crc(buf: *u8)
         local seg_count: u64 = buf[7] as u64
         local ext_count: u64 = buf[8] as u64
@@ -142,11 +142,11 @@ region text
     end
 
     // ========================================================================
-    // Suite 1: GEX1 W^X Checker (Positive + Negative)
+    // Suite 1: EXE1 W^X Checker (Positive + Negative)
     // ========================================================================
 
     function test_gex_suite(st: *TestStats, bufs: *cli.CliBuffers)
-        out_cstr("\n[Suite 1] G3 GEX1 strict W^X verifier\n")
+        out_cstr("\n[Suite 1] G3 EXE1 strict W^X verifier\n")
         local rep: bins.GexReport
 
         // Positive: x86_64 kernel
@@ -157,28 +157,28 @@ region text
                 st,
                 bins.check_gex_wx(bufs.in_buf, k64_len as u64, bins.ARCH_X86_64, bins.KIND_KERNEL, &rep),
                 bins.OK,
-                "valid x86_64 kernel GEX1 passes"
+                "valid x86_64 kernel EXE1 passes"
             )
             // Negative: wrong arch
             check_eq_u32(
                 st,
                 bins.check_gex_wx(bufs.in_buf, k64_len as u64, bins.ARCH_AARCH64, bins.KIND_KERNEL, &rep),
-                bins.ERR_GEX_BAD_ARCH,
-                "x86_64 GEX1 rejected when expecting aarch64"
+                bins.ERR_EXE_BAD_ARCH,
+                "x86_64 EXE1 rejected when expecting aarch64"
             )
             // Negative: wrong kind
             check_eq_u32(
                 st,
                 bins.check_gex_wx(bufs.in_buf, k64_len as u64, bins.ARCH_X86_64, bins.KIND_USER, &rep),
-                bins.ERR_GEX_BAD_KIND,
-                "kernel GEX1 rejected when expecting user kind"
+                bins.ERR_EXE_BAD_KIND,
+                "kernel EXE1 rejected when expecting user kind"
             )
             // Negative: truncated (< 64 B)
             check_eq_u32(
                 st,
                 bins.check_gex_wx(bufs.in_buf, 32, bins.ARCH_X86_64, bins.KIND_KERNEL, &rep),
-                bins.ERR_GEX_TOO_SMALL,
-                "truncated GEX1 (<64 B) rejected"
+                bins.ERR_EXE_TOO_SMALL,
+                "truncated EXE1 (<64 B) rejected"
             )
 
             // Mutated copy tests in in2_buf
@@ -191,8 +191,8 @@ region text
             check_eq_u32(
                 st,
                 bins.check_gex_wx(m, klen, bins.ARCH_X86_64, bins.KIND_KERNEL, &rep),
-                bins.ERR_GEX_BAD_MAGIC,
-                "corrupted GEX1 magic rejected"
+                bins.ERR_EXE_BAD_MAGIC,
+                "corrupted EXE1 magic rejected"
             )
 
             // Negative: bad CRC32C
@@ -201,8 +201,8 @@ region text
             check_eq_u32(
                 st,
                 bins.check_gex_wx(m, klen, bins.ARCH_X86_64, bins.KIND_KERNEL, &rep),
-                bins.ERR_GEX_BAD_CRC,
-                "corrupted GEX1 CRC32C rejected"
+                bins.ERR_EXE_BAD_CRC,
+                "corrupted EXE1 CRC32C rejected"
             )
 
             // Negative: forged RWX / invalid segment kind (re-signed CRC32C)
@@ -212,7 +212,7 @@ region text
             check_eq_u32(
                 st,
                 bins.check_gex_wx(m, klen, bins.ARCH_X86_64, bins.KIND_KERNEL, &rep),
-                bins.ERR_GEX_BAD_SEG,
+                bins.ERR_EXE_BAD_SEG,
                 "forged RWX segment kind (re-signed) rejected"
             )
 
@@ -223,7 +223,7 @@ region text
             check_eq_u32(
                 st,
                 bins.check_gex_wx(m, klen, bins.ARCH_X86_64, bins.KIND_KERNEL, &rep),
-                bins.ERR_GEX_ENTRY_OUTSIDE_RX,
+                bins.ERR_EXE_ENTRY_OUTSIDE_RX,
                 "entry_rva outside SEG_RX (re-signed) rejected"
             )
 
@@ -234,7 +234,7 @@ region text
             check_eq_u32(
                 st,
                 bins.check_gex_wx(m, klen, bins.ARCH_X86_64, bins.KIND_KERNEL, &rep),
-                bins.ERR_GEX_SEG_FILE_BACKING,
+                bins.ERR_EXE_SEG_FILE_BACKING,
                 "SEG_RX header-isolation violation (file_off=0) rejected"
             )
 
@@ -245,8 +245,8 @@ region text
             check_eq_u32(
                 st,
                 bins.check_gex_wx(m, klen, bins.ARCH_X86_64, bins.KIND_KERNEL, &rep),
-                bins.ERR_GEX_SEG_UNALIGNED,
-                "unaligned GEX1 segment rejected"
+                bins.ERR_EXE_SEG_UNALIGNED,
+                "unaligned EXE1 segment rejected"
             )
 
             // Negative: non-zero reserved0
@@ -256,7 +256,7 @@ region text
             check_eq_u32(
                 st,
                 bins.check_gex_wx(m, klen, bins.ARCH_X86_64, bins.KIND_KERNEL, &rep),
-                bins.ERR_GEX_NONZERO_RESERVED,
+                bins.ERR_EXE_NONZERO_RESERVED,
                 "non-zero reserved0 rejected"
             )
         end
@@ -269,11 +269,11 @@ region text
                 st,
                 bins.check_gex_wx(bufs.in_buf, ka64_len as u64, bins.ARCH_AARCH64, bins.KIND_KERNEL, &rep),
                 bins.OK,
-                "valid aarch64 kernel GEX1 passes"
+                "valid aarch64 kernel EXE1 passes"
             )
         end
 
-        // Positive: x86_64 user PIC GEX1 + negative non-zero image_base
+        // Positive: x86_64 user PIC EXE1 + negative non-zero image_base
         local u64_len: i64 = io.read_entire_file("build/x64/overseer.exe", bufs.in_buf, bufs.in_cap)
         check(st, u64_len > 64, "read build/x64/overseer.exe")
         if u64_len > 64 then
@@ -281,7 +281,7 @@ region text
                 st,
                 bins.check_gex_wx(bufs.in_buf, u64_len as u64, bins.ARCH_X86_64, bins.KIND_USER, &rep),
                 bins.OK,
-                "valid x86_64 user GEX1 (overseer.exe) passes"
+                "valid x86_64 user EXE1 (overseer.exe) passes"
             )
             copy_bytes(bufs.in2_buf, bufs.in_buf, u64_len as u64)
             write_le64(&bufs.in2_buf[24], 0x400000)
@@ -289,12 +289,12 @@ region text
             check_eq_u32(
                 st,
                 bins.check_gex_wx(bufs.in2_buf, u64_len as u64, bins.ARCH_X86_64, bins.KIND_USER, &rep),
-                bins.ERR_GEX_BAD_IMAGE_BASE,
-                "user PIC GEX1 with non-zero image_base rejected"
+                bins.ERR_EXE_BAD_IMAGE_BASE,
+                "user PIC EXE1 with non-zero image_base rejected"
             )
         end
 
-        // Positive: aarch64 user PIC GEX1
+        // Positive: aarch64 user PIC EXE1
         local ua64_len: i64 = io.read_entire_file("build/arm64/overseer.exe", bufs.in_buf, bufs.in_cap)
         check(st, ua64_len > 64, "read build/arm64/overseer.exe")
         if ua64_len > 64 then
@@ -302,7 +302,7 @@ region text
                 st,
                 bins.check_gex_wx(bufs.in_buf, ua64_len as u64, bins.ARCH_AARCH64, bins.KIND_USER, &rep),
                 bins.OK,
-                "valid aarch64 user GEX1 (overseer.exe) passes"
+                "valid aarch64 user EXE1 (overseer.exe) passes"
             )
         end
     end
@@ -636,7 +636,10 @@ region text
         out_cstr("\n[Suite 5] G1 Stack Safety Verifier (real kyogre + adversarial cases)\n")
 
         local rep: lg1.G1Report
-        local rc: i64 = cli.run_g1_check(".kyogre-pinned/kyogre", "src/spine.asm", bufs, &rep, true)
+        local rc: i64 = cli.run_g1_check("../kyogre/sapphire", "src/spine.asm", bufs, &rep, true)
+        if rc ~= 0 then
+            rc = cli.run_g1_check("../sapphire/sapphire", "src/spine.asm", bufs, &rep, true)
+        end
         check(st, rc == 0, "real `gcheck g1` passes on src/spine.asm")
         check(
             st,

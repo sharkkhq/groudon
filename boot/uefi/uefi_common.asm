@@ -2,7 +2,7 @@
 // Shared by boot/uefi/x86_64.asm (BOOTX64.EFI) and boot/uefi/aarch64.asm (BOOTAA64.EFI).
 // Strict Boot-Services-only: ZERO UEFI Runtime Services pointers read or invoked.
 
-import "std/gex.asm" as sgex
+import "exe/exe.asm" as sgex
 import "std/mem.asm" as mem
 import "l0/types.asm" as typ
 import "l0/boot_info.asm" as bi
@@ -47,7 +47,7 @@ SCRATCH_PT_PAGES        = 512
 SCRATCH_PT_END_OFF      = SCRATCH_PT_PAGES * 4096
 SCRATCH_KSTACK_TOP_OFF  = (SCRATCH_PT_PAGES + 4) * 4096
 SCRATCH_BOOT_INFO_OFF   = (SCRATCH_PT_PAGES + 4) * 4096    // +0 boot_info, +256 gex_info, +384 pt_pool_desc, +1024 cmdline (3072 B)
-SCRATCH_GEX_INFO_OFF    = SCRATCH_BOOT_INFO_OFF + 256
+SCRATCH_EXE_INFO_OFF    = SCRATCH_BOOT_INFO_OFF + 256
 SCRATCH_PT_DESC_OFF     = SCRATCH_BOOT_INFO_OFF + 384
 SCRATCH_CMDLINE_OFF     = SCRATCH_BOOT_INFO_OFF + 1024
 SCRATCH_CMDLINE_MAX     = 3071
@@ -1472,7 +1472,7 @@ region text
                     goto .err
                 end
 
-                // 5. Read & validate \ruby.exe via std/gex.asm, allocate kphys, copy segments
+                // 5. Read & validate \ruby.exe via exe/exe.asm, allocate kphys, copy segments
                 a0 := bs
                 a1 = mem64[stack + frame.root]
                 addr @a2, wstr_kernel
@@ -1483,18 +1483,18 @@ region text
                 gex_buf := r0
                 a0 := gex_buf
                 a1 := r1
-                movi @a2, SCRATCH_GEX_INFO_OFF
+                movi @a2, SCRATCH_EXE_INFO_OFF
                 a2 += scratch
                 invoke gl.gex_validate_kernel
                 if r0 ~= 0 then
                     goto .err
                 end
-                movi @a0, SCRATCH_GEX_INFO_OFF
+                movi @a0, SCRATCH_EXE_INFO_OFF
                 a0 += scratch
-                t0 = mem64[a0 + sgex.GexInfo.image_span]
+                t0 = mem64[a0 + sgex.ExeInfo.image_span]
                 mem64[stack + frame.ksize] = t0
-                t1 = mem64[a0 + sgex.GexInfo.image_base]
-                a1 = mem64[a0 + sgex.GexInfo.entry_rva]
+                t1 = mem64[a0 + sgex.ExeInfo.image_base]
+                a1 = mem64[a0 + sgex.ExeInfo.entry_rva]
                 t1 += a1
                 mem64[stack + frame.entry_va] = t1
 
@@ -1507,7 +1507,7 @@ region text
                 end
                 kphys := r0
                 a0 := gex_buf
-                movi @a1, SCRATCH_GEX_INFO_OFF
+                movi @a1, SCRATCH_EXE_INFO_OFF
                 a1 += scratch
                 a2 := kphys
                 invoke gl.gex_copy_segments

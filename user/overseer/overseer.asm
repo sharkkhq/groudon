@@ -1,6 +1,6 @@
 // user/overseer/overseer.asm — Ruby Bare-Metal PID 1 (overseer) & M4/B3 Userspace Verification Suite
 // Spec: docs/spec/12-overseer-bare-metal-init.md, 09-bringup-milestones-and-verification.md §3
-// Compiled with NO `org` -> emits GEX_KIND_USER + GEX_F_PIC strict W^X userspace image!
+// Compiled with NO `org` -> emits EXE_KIND_USER + EXE_F_PIC strict W^X userspace image!
 // Pre-wired boot handles:
 //   Slot 0 = Self Proc, Slot 1 = Self VmSpace, Slot 2 = Root Job,
 //   Slot 3 = Sealed m4_check.exe VmObj, Slot 4 = Console Stream
@@ -14,7 +14,7 @@ import "l0/ipc_types.asm" as ipc
 import "l0/dev_types.asm" as devt
 import "l0/syscalls.asm" as sc
 import "l0/errors.asm" as err
-import "std/abi/gex.asm" as gex_abi
+import "exe/abi/exe.asm" as gex_abi
 import "std/mem.asm" as mem
 import "std/str.asm" as str
 import "user/lib/grd1.asm" as grd1
@@ -5432,8 +5432,8 @@ _start:
         end
 
     // overseer_load_gfs_gex(arg0=rel_ptr, arg1=rel_len) -> ret0=sealed_exec_vmo_h (0 on error)
-    // Loads a disk-backed GEX1 binary from userspace storage.exe (e.g. "System/Commands/hello.exe") via
-    // Storage Protocol v1 open_path + map_file_as_memory: validates GEX1 header & file_bytes,
+    // Loads a disk-backed EXE1 binary from userspace storage.exe (e.g. "System/Commands/hello.exe") via
+    // Storage Protocol v1 open_path + map_file_as_memory: validates EXE1 header & file_bytes,
     // copies into a fresh anonymous VmObj, unmaps both, closes fvmo, and calls SYS_VMOBJ_SEAL_EXEC(..., 0).
     // Guarantees zero leaked handles or VM mappings on EVERY success and error exit path!
     align 4
@@ -5471,7 +5471,7 @@ _start:
                     goto .fail
                 end
 
-                // 2. Verify regular file & enforce [GexHeader.SIZE .. 4 MiB] byte bounds
+                // 2. Verify regular file & enforce [ExeHeader.SIZE .. 4 MiB] byte bounds
                 addr @t0, k_storage_oinfo
                 t1 = mem16[t0 + sproto.ObjectInfo.kind]
                 if t1 ~= sproto.OBJECT_KIND_FILE then
@@ -5479,7 +5479,7 @@ _start:
                 end
                 file_id = mem64[t0 + sproto.ObjectInfo.object_id]
                 t1 = mem64[t0 + sproto.ObjectInfo.size_bytes]
-                if t1 <u gex_abi.GexHeader.SIZE then
+                if t1 <u gex_abi.ExeHeader.SIZE then
                     goto .fail
                 end
                 movi @t0, 4194304                       // 4 MiB ceiling (matches child Job quota)
@@ -5520,14 +5520,14 @@ _start:
                 end
                 mem64[stack + frame.src_va] = r0
 
-                // 4. Pre-check GEX1 magic & logical file_bytes <= fsize
-                t0:32 = mem32[r0 + gex_abi.GexHeader.magic]
-                movi @t1, gex_abi.GEX_MAGIC
+                // 4. Pre-check EXE1 magic & logical file_bytes <= fsize
+                t0:32 = mem32[r0 + gex_abi.ExeHeader.magic]
+                movi @t1, gex_abi.EXE_MAGIC
                 if t0:32 ~= t1:32 then
                     goto .fail
                 end
-                t0 = mem64[r0 + gex_abi.GexHeader.file_bytes]
-                if t0 <u gex_abi.GexHeader.SIZE then
+                t0 = mem64[r0 + gex_abi.ExeHeader.file_bytes]
+                if t0 <u gex_abi.ExeHeader.SIZE then
                     goto .fail
                 end
                 t1 = mem64[stack + frame.fsize]
@@ -6039,7 +6039,7 @@ _start:
                         t1 = mem64[t0]
                         mem64[stack + frame.img_h] = t1
                     else
-                        // Explicit disk-backed GEX1 path: "start /System/Commands/<name>.exe" (28..240 bytes)
+                        // Explicit disk-backed EXE1 path: "start /System/Commands/<name>.exe" (28..240 bytes)
                         if mlen >=u 28 then
                             if mlen <=u 240 then
                                 addr @a0, k_msg_buf

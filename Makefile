@@ -1,16 +1,22 @@
 # Ruby bare-metal kernel build & verification Makefile
-# Zero external linker or bootloader dependencies — 100% Kyogre (--emit gex / --emit bin)
+# Zero external linker or bootloader dependencies — 100% Kyogre (--emit exe / --emit bin)
 
 # Auto-discover toolchain & firmware across Linux distros and macOS; all remain overridable.
 _KYOGRE_LOCAL := $(firstword $(abspath $(wildcard \
-	.kyogre-pinned/kyogre \
-	../kyogre/kyogre \
-	$(HOME)/projects/kyogre/kyogre \
-	$(HOME)/Projects/kyogre/kyogre)))
-_KYOGRE_DEFAULT := $(if $(_KYOGRE_LOCAL),$(_KYOGRE_LOCAL),$(firstword $(shell command -v kyogre 2>/dev/null) $(abspath ../kyogre/kyogre)))
+	.sapphire-pinned/sapphire \
+	../sapphire/sapphire \
+	../kyogre/sapphire \
+	$(HOME)/projects/sapphire/sapphire \
+	$(HOME)/Projects/sapphire/sapphire \
+	$(HOME)/projects/kyogre/sapphire \
+	$(HOME)/Projects/kyogre/sapphire)))
+_KYOGRE_DEFAULT := $(if $(_KYOGRE_LOCAL),$(_KYOGRE_LOCAL),$(firstword $(shell command -v sapphire 2>/dev/null) $(abspath ../kyogre/sapphire)))
 _HYDRO_LOCAL := $(firstword $(abspath $(wildcard \
-	.kyogre-pinned/hydro \
+	.sapphire-pinned/hydro \
+	../sapphire/hydro \
 	../kyogre/hydro \
+	$(HOME)/projects/sapphire/hydro \
+	$(HOME)/Projects/sapphire/hydro \
 	$(HOME)/projects/kyogre/hydro \
 	$(HOME)/Projects/kyogre/hydro)))
 _HYDRO_DEFAULT := $(if $(_HYDRO_LOCAL),$(_HYDRO_LOCAL),$(firstword $(shell command -v hydro 2>/dev/null) $(abspath ../kyogre/hydro)))
@@ -159,23 +165,23 @@ $(BUILD_DIR):
 src/l2_mm/port_ring_math.asm: src/l2_mm/port_ring_math.hydro src/l0_abi/ipc_types.asm src/l0_abi/errors.asm
 	$(HYDRO) compile -t portable $< -o $@
 
-# ---- Kernel Higher-Half W^X GEX1 Images (L0..L5 via src/spine.asm) ----
+# ---- Kernel Higher-Half W^X EXE1 Images (L0..L5 via src/spine.asm) ----
 kernel: src/l2_mm/port_ring_math.asm $(KERNEL_X64) $(KERNEL_ARM64)
 
 $(AP_TRAMP_X64): boot/common/ap_tramp16_x64.asm | $(BUILD_DIR)
 	$(KYOGRE) build --target sysv_x64 --emit bin -o $@ $<
 
 $(KERNEL_X64): src/spine.asm $(AP_TRAMP_X64) $(wildcard src/l*/*.asm src/l*/*/*.asm) | $(BUILD_DIR)
-	$(KYOGRE) build --emit gex --target sysv_x64 --prune -I $(BUILD_DIR) \
+	$(KYOGRE) build --emit exe --target sysv_x64 --prune -I $(BUILD_DIR) \
 		-g $(BUILD_DIR)/ruby-x64.defogger -m $(BUILD_DIR)/ruby-x64.map -d $(BUILD_DIR)/ruby-x64.d \
 		-o $@ $<
 
 $(KERNEL_ARM64): src/spine.asm $(AP_TRAMP_X64) $(wildcard src/l*/*.asm src/l*/*/*.asm) | $(BUILD_DIR)
-	$(KYOGRE) build --emit gex --target aapcs64 --prune -I $(BUILD_DIR) \
+	$(KYOGRE) build --emit exe --target aapcs64 --prune -I $(BUILD_DIR) \
 		-g $(BUILD_DIR)/ruby-arm64.defogger -m $(BUILD_DIR)/ruby-arm64.map -d $(BUILD_DIR)/ruby-arm64.d \
 		-o $@ $<
 
-# ---- Fast CI Direct-Boot Shims (embed exact kernel GEX1 via incbin, load via std/gex.asm) ----
+# ---- Fast CI Direct-Boot Shims (embed exact kernel EXE1 via incbin, load via exe/exe.asm) ----
 direct: $(PVH_X64) $(IMG_ARM64)
 
 $(PVH_X64): boot/direct/x86_64_pvh.asm boot/common/gex_load.asm boot/common/boot_pt.asm $(KERNEL_X64) | $(BUILD_DIR)
@@ -186,7 +192,7 @@ $(IMG_ARM64): boot/direct/aarch64_fdt.asm boot/common/gex_load.asm boot/common/b
 	$(KYOGRE) build --target aapcs64 --emit bin -I $(BUILD_DIR) -D BOOT_INJECT_FAULT=0 \
 		-o $@ -m $(BUILD_DIR)/Image.map -d $(BUILD_DIR)/Image.d $<
 
-# ---- Self-Contained 100% PIC UEFI PE32+ Bootloaders (std/pe64_exe.asm + std/gex.asm) ----
+# ---- Self-Contained 100% PIC UEFI PE32+ Bootloaders (std/pe64_exe.asm + exe/exe.asm) ----
 uefi: $(UEFI_X64) $(UEFI_ARM64)
 
 $(UEFI_X64): boot/uefi/x86_64.asm boot/uefi/uefi_common.asm boot/common/gex_load.asm boot/common/boot_pt.asm | $(BUILD_DIR)
@@ -197,15 +203,15 @@ $(UEFI_ARM64): boot/uefi/aarch64.asm boot/uefi/uefi_common.asm boot/common/gex_l
 	$(KYOGRE) build --target aapcs64 --emit bin \
 		-o $@ -m $(BUILD_DIR)/BOOTAA64.map -d $(BUILD_DIR)/BOOTAA64.d $<
 
-# ---- Ring-3/EL0 PIC GEX1 Userspace Binaries & GRD1 Initrd Archives ----
+# ---- Ring-3/EL0 PIC EXE1 Userspace Binaries & GRD1 Initrd Archives ----
 define BUILD_USER_X64
 	@mkdir -p $(BUILD_DIR)/x64
-	$(KYOGRE) build --emit gex --target sysv_x64 --prune -o $@ $<
+	$(KYOGRE) build --emit exe --target sysv_x64 --prune -o $@ $<
 endef
 
 define BUILD_USER_ARM64
 	@mkdir -p $(BUILD_DIR)/arm64
-	$(KYOGRE) build --emit gex --target aapcs64 --prune -o $@ $<
+	$(KYOGRE) build --emit exe --target aapcs64 --prune -o $@ $<
 endef
 
 user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(GPACK_X64) $(GPACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
@@ -514,7 +520,7 @@ $(INITRD_ARM64): $(OVERSEER_ARM64) $(M4CHK_ARM64) $(NETWORK_ARM64) $(STORAGE_ARM
 	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $(OVERSEER_ARM64) $(M4CHK_ARM64) $(NETWORK_ARM64) $(STORAGE_ARM64) $(SHELL_ARM64) $(AGENT_ARM64) $(CLOCK_ARM64) $(LUA_ARM64) $(EMERALD_ARM64) $(PORYGON_ARM64) $(WINGULL_ARM64) $(PELIPPER_ARM64) $(MILOTIC_ARM64) $(TERMINAL_ARM64)
 	./$(GPACK_TOOL) initrd -o $@ overseer.exe=$(OVERSEER_ARM64) m4_check.exe=$(M4CHK_ARM64) network.exe=$(NETWORK_ARM64) storage.exe=$(STORAGE_ARM64) shell.exe=$(SHELL_ARM64) agent.exe=$(AGENT_ARM64) clock.exe=$(CLOCK_ARM64) lua.exe=$(LUA_ARM64) emerald.exe=$(EMERALD_ARM64) porygon.exe=$(PORYGON_ARM64) wingull.exe=$(WINGULL_ARM64) pelipper.exe=$(PELIPPER_ARM64) milotic.exe=$(MILOTIC_ARM64) terminal.exe=$(TERMINAL_ARM64) emerald.grd=$(EMERALD_GRD) boot.toml=user/boot.toml startup.lua=user/startup.lua
 
-# ---- Static Gates (G0 contracts + --no-simd + [pin-clobber], G3 GEX1 W^X, G5 DAG/LOC/Stdlib) ----
+# ---- Static Gates (G0 contracts + --no-simd + [pin-clobber], G3 EXE1 W^X, G5 DAG/LOC/Stdlib) ----
 lint: $(GCHECK_TOOL)
 	./$(GCHECK_TOOL) lint
 
@@ -534,7 +540,7 @@ test-m0: check direct $(GCHECK_TOOL)
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
 		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --expect "[RUBY] M0 OK arch=aarch64"; \
 	else \
-		echo "[WARN] $(QEMU_ARM64) not installed on host; aarch64 static checks, GEX1 W^X, --no-simd & Image verification PASSED (runtime skipped)"; \
+		echo "[WARN] $(QEMU_ARM64) not installed on host; aarch64 static checks, EXE1 W^X, --no-simd & Image verification PASSED (runtime skipped)"; \
 	fi
 
 test-m0-neg: kernel | $(BUILD_DIR)
@@ -547,7 +553,7 @@ test-m1: check direct
 		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --append=--ktest=m1 --expect "[KTEST-RESULT] PASS passed=7 failed=0"; \
 		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu cortex-a72 --append=--ktest=m1 --expect "[KTEST-RESULT] PASS passed=7 failed=0"; \
 	else \
-		echo "[WARN] $(QEMU_ARM64) not installed on host; aarch64 G0/G1/G3/G5 static & GEX1/Image proofs PASSED (runtime skipped)"; \
+		echo "[WARN] $(QEMU_ARM64) not installed on host; aarch64 G0/G1/G3/G5 static & EXE1/Image proofs PASSED (runtime skipped)"; \
 	fi
 
 # ---- Milestone M2 UEFI PE32+ Bootloaders & Live OVMF/AAVMF Parity Suite ----
@@ -752,7 +758,7 @@ test-gfs: check direct initrd
 	$(PYTHON) tools/ci/test_gfs_e2e.py
 
 test-gfs-unit: $(GFS_TOOL) | $(BUILD_DIR)
-	$(KYOGRE) check --emit gex --no-simd --contracts --target sysv_x64,aapcs64 -I . user/gfs/cli/gfs_ruby.asm
+	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . user/gfs/cli/gfs_ruby.asm
 	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/gfs_cli_host_test user/gfs/tests/gfs_cli_host_test.asm
 	@chmod +x $(BUILD_DIR)/gfs_cli_host_test
 	./$(BUILD_DIR)/gfs_cli_host_test
@@ -802,21 +808,21 @@ icons: $(VEX_TOOL)
 
 test-glyf: $(GLYF_TOOL) | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/glyf/core/check_all.asm
-	$(KYOGRE) check --emit gex --no-simd --contracts --target sysv_x64,aapcs64 -I . user/glyf/cli/glyf_ruby.asm
+	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . user/glyf/cli/glyf_ruby.asm
 	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/glyf_host_test user/glyf/tests/glyf_host_test.asm
 	@chmod +x $(BUILD_DIR)/glyf_host_test
 	./$(BUILD_DIR)/glyf_host_test
 
 test-gimg: $(GIMG_TOOL) | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gimg/core/check_all.asm
-	$(KYOGRE) check --emit gex --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gimg/cli/gimg_ruby.asm
+	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gimg/cli/gimg_ruby.asm
 	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/gimg_host_test user/tools/gimg/tests/gimg_host_test.asm
 	@chmod +x $(BUILD_DIR)/gimg_host_test
 	./$(BUILD_DIR)/gimg_host_test
 
 test-gpack: $(GPACK_TOOL) $(SETTINGS_APP) $(TERMINAL_APP_X64) $(HELLO_X64) $(GPACK_ARM64) | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gpack/core/check_all.asm
-	$(KYOGRE) check --emit gex --no-simd --contracts --target sysv_x64,aapcs64 -I . -I src/l0_abi user/tools/gpack/cli/gpack_ruby.asm
+	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . -I src/l0_abi user/tools/gpack/cli/gpack_ruby.asm
 	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/gpack_host_test user/tools/gpack/tests/gpack_host_test.asm
 	@chmod +x $(BUILD_DIR)/gpack_host_test
 	./$(BUILD_DIR)/gpack_host_test
@@ -839,7 +845,7 @@ test-font: | $(BUILD_DIR)
 
 test-vex: $(VEX_TOOL) | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/vex/pack/check_all.asm
-	$(KYOGRE) check --emit gex --no-simd --contracts --target sysv_x64,aapcs64 -I . user/vex/cli/vex_ruby.asm
+	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . user/vex/cli/vex_ruby.asm
 	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/vpk2_host_test user/vex/tests/vpk2_host_test.asm
 	@chmod +x $(BUILD_DIR)/vpk2_host_test
 	./$(BUILD_DIR)/vpk2_host_test

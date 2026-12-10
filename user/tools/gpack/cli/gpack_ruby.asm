@@ -26,7 +26,7 @@ import "std/compress/deflate.asm" as deflate
 import "std/gfx/png.asm" as png
 import "std/gfx/blit.asm" as blit
 import "std/toml.asm" as toml
-import "std/gex.asm" as sgex
+import "exe/exe.asm" as sgex
 import "user/lib/system_calls.asm" as usys
 import "user/lib/console_messages.asm" as pcon
 import "user/lib/gfx/math.asm" as math
@@ -225,7 +225,7 @@ region rodata, alloc, align=8
     elseif_arch aarch64
         msg_banner: byte "[gpack.exe] Ruby .app Bundle & GRD1 Framework (arch=aarch64, PIC, W^X, zero-SIMD)\n", 0
     end
-    msg_caps:       byte "[gpack.exe] caps: GRD1 v1, app.toml, VEX v1, EXE/GEX1 W^X, Milotic UIML/CSS, Kahlua scaffold\n", 0
+    msg_caps:       byte "[gpack.exe] caps: GRD1 v1, app.toml, VEX v1, EXE/EXE1 W^X, Milotic UIML/CSS, Kahlua scaffold\n", 0
     msg_mode:       byte "[gpack.exe] mode: interactive self-check (Slot 3 ChannelEnd enables confined RPC worker)\n", 0
     msg_audit:      byte "[gpack.exe] confinement s3=? s4=? s5=? s6=? s7=?\n", 0
 

@@ -1,10 +1,10 @@
-// src/l3_core/core.asm — L3 Core: Jobs, Procs, Threads, Handles, VmObj, VmSpace, Futex, Job-Fair SMP Sched & GEX1 Loader
+// src/l3_core/core.asm — L3 Core: Jobs, Procs, Threads, Handles, VmObj, VmSpace, Futex, Job-Fair SMP Sched & EXE1 Loader
 // Spec: docs/spec/01-architecture-and-objects.md, 03-memory-and-vmm.md, 04-arch-hal-traps-and-scheduling.md, 05-syscall-abi-ports-and-ipc.md, 11-gex-executable-format.md
 
 import "std/atomic.asm" as atom
 import "std/mem.asm" as smem
-import "std/abi/gex.asm" as gex_abi
-import "std/gex.asm" as sgex
+import "exe/abi/exe.asm" as gex_abi
+import "exe/exe.asm" as sgex
 import "l0/errors.asm" as err
 import "l0/types.asm" as typ
 import "l0/mm_types.asm" as mm
@@ -29,7 +29,7 @@ import "l2/syspage.asm" as sysp
 import "l2/port_ring_math.asm" as rmath
 
 if_arch x86
-    CORE_GEX_ARCH     = gex_abi.GEX_ARCH_X64
+    CORE_EXE_ARCH     = gex_abi.EXE_ARCH_X64
     CORE_TLB_VEC      = tt.VEC_TLB_SHOOTDOWN_X64
     CORE_RESCHED_VEC  = tt.VEC_RESCHED_X64
     CORE_PROCHALT_VEC = tt.VEC_PROC_HALT_X64
@@ -37,7 +37,7 @@ if_arch x86
     CORE_HUGE_MASK    = 0x80
     CORE_HUGE_VAL     = 0x80
 elseif_arch aarch64
-    CORE_GEX_ARCH     = gex_abi.GEX_ARCH_ARM64
+    CORE_EXE_ARCH     = gex_abi.EXE_ARCH_ARM64
     CORE_TLB_VEC      = tt.SGI_TLB_SHOOTDOWN_A64
     CORE_RESCHED_VEC  = tt.SGI_RESCHED_A64
     CORE_PROCHALT_VEC = tt.SGI_PROC_HALT_A64
@@ -59,7 +59,7 @@ USER_PIC_BASE      = 0x0000000000400000
 USER_STACK_TOP     = 0x0000000020000000
 USER_DEFAULT_STACK = 262144
 USER_NEXT_VA_INIT  = 0x0000000040000000
-GEX_MAX_IMAGE_BYTES = 4194304               // 4 MiB (PMM order 10) max user GEX1 image size
+EXE_MAX_IMAGE_BYTES = 4194304               // 4 MiB (PMM order 10) max user EXE1 image size
 CORE_MAX_CPUS      = 64
 SCHED_MIN_SLICE_NS = 50000                  // 50 us minimum timer slice clamp
 SCHED_MAX_IDLE_NS  = 1000000000             // 1 s maximum BSP tickless idle timer clamp
@@ -145,8 +145,8 @@ region bss, nobits, align=16
     streams_pool:       reserve u8[ipc.MAX_STREAM_PAIRS * 2 * ipc.StreamEndRec.SIZE]
 
     // Scratch buffers protected by core_lock (never on 16 KiB kernel stack!)
-    gex_policy_buf:     reserve u8[sgex.GexPolicy.SIZE]
-    gex_info_buf:       reserve u8[sgex.GexInfo.SIZE]
+    gex_policy_buf:     reserve u8[sgex.ExePolicy.SIZE]
+    gex_info_buf:       reserve u8[sgex.ExeInfo.SIZE]
     console_rx_buf:     reserve u8[256]
     console_rx_head:    reserve u32
     console_rx_tail:    reserve u32
@@ -3448,7 +3448,7 @@ end
         end
 
     // ---- core_spawn_from_gex_buf(arg0=job_idx, arg1=gex_va, arg2=gex_len, arg3=entry_arg, arg4=stack_bytes, arg5=flags, cpu) -> (ret0=proc_idx, ret1=err) ----
-    // Validates GEX_KIND_USER via std/gex.asm, creates VmSpace, maps RX/RO/RW segments (sealing RX!), maps VM_GUARD_BOTH stack, spawns main thread!
+    // Validates EXE_KIND_USER via exe/exe.asm, creates VmSpace, maps RX/RO/RW segments (sealing RX!), maps VM_GUARD_BOTH stack, spawns main thread!
     align 4
     contract core_spawn_from_gex_buf
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, cpu
@@ -3486,18 +3486,18 @@ end
                 invoke core_lock_take
                 saved := r0
 
-                // 1. Validate GEX1 USER image via std/gex.asm (CRC32C + W^X + segment bounds + entry_rva)
+                // 1. Validate EXE1 USER image via exe/exe.asm (CRC32C + W^X + segment bounds + entry_rva)
                 addr @a2, gex_policy_buf
-                t0 = CORE_GEX_ARCH
-                mem8[a2 + sgex.GexPolicy.expected_arch] = t0
-                t0 = gex_abi.GEX_KIND_USER
-                mem8[a2 + sgex.GexPolicy.expected_kind] = t0
+                t0 = CORE_EXE_ARCH
+                mem8[a2 + sgex.ExePolicy.expected_arch] = t0
+                t0 = gex_abi.EXE_KIND_USER
+                mem8[a2 + sgex.ExePolicy.expected_kind] = t0
                 t0 = typ.PAGE_SHIFT
-                mem8[a2 + sgex.GexPolicy.host_page_shift] = t0
+                mem8[a2 + sgex.ExePolicy.host_page_shift] = t0
                 t0 = 0
-                mem8[a2 + sgex.GexPolicy._pad0] = t0
-                mem32[a2 + sgex.GexPolicy.flags] = t0:32
-                mem64[a2 + sgex.GexPolicy.host_isa_mask] = t0
+                mem8[a2 + sgex.ExePolicy._pad0] = t0
+                mem32[a2 + sgex.ExePolicy.flags] = t0:32
+                mem64[a2 + sgex.ExePolicy.host_isa_mask] = t0
 
                 a0 := gbuf
                 a1 = mem64[stack + frame.glen]
@@ -3510,11 +3510,11 @@ end
                 end
 
                 addr @t0, gex_info_buf
-                t1 = mem64[t0 + sgex.GexInfo.entry_rva]
+                t1 = mem64[t0 + sgex.ExeInfo.entry_rva]
                 movi @a0, USER_PIC_BASE
                 t1 += a0
                 mem64[stack + frame.entry_va] = t1
-                t1 = mem8[t0 + sgex.GexInfo.seg_count]
+                t1 = mem8[t0 + sgex.ExeInfo.seg_count]
                 mem64[stack + frame.seg_cnt] = t1
 
                 // 2. Allocate free ProcObj slot (slot 1 = PID 1 overseer, 2..MAX_PROCS-1 = children)
@@ -3542,7 +3542,7 @@ end
                 end
                 sidx := r0
 
-                // 4. Load & map every GEX1 segment strictly W^X (SEG_RX sealed via HHDM RO!)
+                // 4. Load & map every EXE1 segment strictly W^X (SEG_RX sealed via HHDM RO!)
                 t0 = 0
                 mem64[stack + frame.seg_i] = t0
                 t1 = mem64[stack + frame.seg_cnt]
@@ -3553,7 +3553,7 @@ end
                     mem64[stack + frame.seg_ptr] = r0
 
                     // Create zeroed VmObj of mem_size bytes (load from seg_ptr BEFORE setting a0 to avoid arm64 x0 alias!)
-                    a1 = mem64[r0 + gex_abi.GexSegment.mem_size]
+                    a1 = mem64[r0 + gex_abi.ExeSegment.mem_size]
                     a0 := jidx
                     a2 = 0
                     invoke core_vmo_create_locked
@@ -3564,11 +3564,11 @@ end
 
                     // Copy file_size bytes into VmObj (remainder stays zeroed for .bss!)
                     a2 = mem64[stack + frame.seg_ptr]
-                    a3:32 = mem32[a2 + gex_abi.GexSegment.file_size]
+                    a3:32 = mem32[a2 + gex_abi.ExeSegment.file_size]
                     if a3 ~= 0 then
                         a0 := r0
                         a1 = 0
-                        t1 = mem64[a2 + gex_abi.GexSegment.file_off]
+                        t1 = mem64[a2 + gex_abi.ExeSegment.file_off]
                         a2 = gbuf
                         a2 += t1
                         invoke core_vmo_write_bytes_locked
@@ -3576,7 +3576,7 @@ end
 
                     // Seal SEG_RX and choose strict W^X protection
                     a2 = mem64[stack + frame.seg_ptr]
-                    t1 = mem8[a2 + gex_abi.GexSegment.kind]
+                    t1 = mem8[a2 + gex_abi.ExeSegment.kind]
                     if t1 == gex_abi.SEG_RX then
                         a0 = mem64[stack + frame.vmo_i]
                         a1 = mm.VMO_F_SEALED_EXEC
@@ -3595,10 +3595,10 @@ end
                     end
 
                     a2 = mem64[stack + frame.seg_ptr]
-                    a1 = mem64[a2 + gex_abi.GexSegment.vaddr_rva]
+                    a1 = mem64[a2 + gex_abi.ExeSegment.vaddr_rva]
                     movi @t1, USER_PIC_BASE
                     a1 += t1
-                    a4 = mem64[a2 + gex_abi.GexSegment.mem_size]
+                    a4 = mem64[a2 + gex_abi.ExeSegment.mem_size]
                     a0 := sidx
                     a2 = mem64[stack + frame.vmo_i]
                     a3 = 0
@@ -5276,14 +5276,14 @@ end
                 a1 = mem64[a0 + 0]
                 movi @t1, typ.RUBY_HHDM_BASE
                 a1 += t1
-                a2 = mem64[a1 + gex_abi.GexHeader.file_bytes]
+                a2 = mem64[a1 + gex_abi.ExeHeader.file_bytes]
                 a3 = mem64[t0 + st.VmObjRec.size_bytes]
                 if a2 <u 64 then
                     a0 = err.ERR_INVAL
                     mem64[stack + frame.err_s] = a0
                     goto .unlock_fail
                 end
-                movi @t1, GEX_MAX_IMAGE_BYTES           // 4 MiB (order 10) cap on contiguous GEX1 image buffer
+                movi @t1, EXE_MAX_IMAGE_BYTES           // 4 MiB (order 10) cap on contiguous EXE1 image buffer
                 if a2 >u t1 then
                     a0 = err.ERR_RANGE
                     mem64[stack + frame.err_s] = a0

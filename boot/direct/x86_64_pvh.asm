@@ -1,12 +1,12 @@
 // boot/direct/x86_64_pvh.asm — Fast QEMU Q35 PVH direct-boot shim
-// Embeds build/ruby-x64.exe via incbin, validates & loads GEX1 via std/gex.asm,
+// Embeds build/ruby-x64.exe via incbin, validates & loads EXE1 via exe/exe.asm,
 // builds RAM-only HHDM + W^X kernel + 1-page identity trampoline via boot_pt.asm,
 // populates RubyBootInfo v1, and enters higher-half kmain(rdi = hhdm + boot_pa).
 // Spec: docs/spec/02-boot-and-platform.md §2.2, 11-gex-executable-format.md
 
 import "std/abi/elf64.asm" as elf
 import "std/hash/crc32c.asm" as crc
-import "std/gex.asm" as sgex
+import "exe/exe.asm" as sgex
 import "l0/types.asm" as typ
 import "l0/boot_info.asm" as bi
 import "boot/common/gex_load.asm" as gl
@@ -433,7 +433,7 @@ pvh_main64:
                 end
             end
 
-            // Validate & load embedded GEX1 kernel via std/gex.asm, and carve KERNEL_IMAGE
+            // Validate & load embedded EXE1 kernel via exe/exe.asm, and carve KERNEL_IMAGE
             addr.near @a0, embedded_kernel_gex
             movi @a1, embedded_kernel_gex_end - embedded_kernel_gex
             addr.near @a2, boot_mmap
@@ -450,10 +450,10 @@ pvh_main64:
             cnt := r0
             kphys := r1
             addr.near @a0, gex_info
-            a1 = mem64[a0 + sgex.GexInfo.image_span]
+            a1 = mem64[a0 + sgex.ExeInfo.image_span]
             mem64[stack + frame.ksize] = a1
-            a1 = mem64[a0 + sgex.GexInfo.image_base]
-            t0 = mem64[a0 + sgex.GexInfo.entry_rva]
+            a1 = mem64[a0 + sgex.ExeInfo.image_base]
+            t0 = mem64[a0 + sgex.ExeInfo.entry_rva]
             a1 += t0
             mem64[stack + frame.entry_va] = a1
 

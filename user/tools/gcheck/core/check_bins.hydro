@@ -1,8 +1,8 @@
 // user/tools/gcheck/core/check_bins.hydro — Pure Dual-Arch Ruby Binary Verifiers for gcheck
 // Enforces 100% of:
-//   1. tools/ci/check_gex_wx.py   (G3 GEX1/EXE strict W^X + CRC32C + segment/entry verification)
+//   1. tools/ci/check_gex_wx.py   (G3 EXE1/EXE strict W^X + CRC32C + segment/entry verification)
 //   2. tools/ci/check_pe_uefi.py  (M2 100% PIC PE32+ UEFI Application strict W^X + 0 imports + 0 abs relocs)
-//   3. tools/ci/check_arm64_image.py (Linux ARM64 Image header + verbatim embedded Ruby kernel EXE/GEX1)
+//   3. tools/ci/check_arm64_image.py (Linux ARM64 Image header + verbatim embedded Ruby kernel EXE/EXE1)
 // Zero OS dependencies, --no-simd, contract-proven on sysv_x64 & aapcs64.
 // Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gcheck/core/check_bins.hydro -o user/tools/gcheck/core/check_bins.asm
 
@@ -14,8 +14,8 @@ export const ARCH_AARCH64: u32       = 2
 export const KIND_KERNEL: u32        = 1
 export const KIND_USER: u32          = 2
 
-// ---- GEX1 Constants ----
-export const GEX_MAGIC: u32          = 0x31584547  // "GEX1"
+// ---- EXE1 Constants ----
+export const EXE_MAGIC: u32          = 0x31455845  // "EXE1"
 export const KERNEL_VBASE: u64       = 0xFFFFFFFF80000000
 export const PAGE_SIZE: u64          = 4096
 export const PAGE_MASK: u64          = 4095
@@ -23,8 +23,8 @@ export const SEG_RX: u8              = 1
 export const SEG_RO: u8              = 2
 export const SEG_RO_REL: u8          = 3
 export const SEG_RW: u8              = 4
-export const GEX_MAX_SEGS: u32       = 8
-export const GEX_MAX_EXTS: u32       = 8
+export const EXE_MAX_SEGS: u32       = 8
+export const EXE_MAX_EXTS: u32       = 8
 
 // ---- PE32+ UEFI Constants ----
 const PE_MACHINE_X64: u16            = 0x8664
@@ -49,27 +49,27 @@ const ARM64_IMG_FLAGS: u64           = 0x0A        // LE, 4K pages, load anywher
 export const OK: u32                         = 0
 export const ERR_INVALID_ARG: u32            = 1
 
-// GEX1 errors (10..29)
-export const ERR_GEX_TOO_SMALL: u32          = 10
-export const ERR_GEX_BAD_MAGIC: u32          = 11
-export const ERR_GEX_BAD_ARCH: u32           = 12
-export const ERR_GEX_BAD_KIND: u32           = 13
-export const ERR_GEX_BAD_PAGE_SHIFT: u32     = 14
-export const ERR_GEX_BAD_COUNTS: u32         = 15
-export const ERR_GEX_NONZERO_RESERVED: u32   = 16
-export const ERR_GEX_BAD_FLAGS: u32          = 17
-export const ERR_GEX_BAD_ABI: u32            = 18
-export const ERR_GEX_BAD_STACK: u32          = 19
-export const ERR_GEX_BAD_IMAGE_BASE: u32     = 20
-export const ERR_GEX_BAD_FILE_BYTES: u32     = 21
-export const ERR_GEX_META_OOB: u32           = 22
-export const ERR_GEX_BAD_CRC: u32            = 23
-export const ERR_GEX_BAD_SEG: u32            = 24
-export const ERR_GEX_SEG_UNALIGNED: u32      = 25
-export const ERR_GEX_SEG_VA_LAYOUT: u32      = 26
-export const ERR_GEX_SEG_FILE_BACKING: u32   = 27
-export const ERR_GEX_SEG_FILE_OVERLAP: u32   = 28
-export const ERR_GEX_ENTRY_OUTSIDE_RX: u32   = 29
+// EXE1 errors (10..29)
+export const ERR_EXE_TOO_SMALL: u32          = 10
+export const ERR_EXE_BAD_MAGIC: u32          = 11
+export const ERR_EXE_BAD_ARCH: u32           = 12
+export const ERR_EXE_BAD_KIND: u32           = 13
+export const ERR_EXE_BAD_PAGE_SHIFT: u32     = 14
+export const ERR_EXE_BAD_COUNTS: u32         = 15
+export const ERR_EXE_NONZERO_RESERVED: u32   = 16
+export const ERR_EXE_BAD_FLAGS: u32          = 17
+export const ERR_EXE_BAD_ABI: u32            = 18
+export const ERR_EXE_BAD_STACK: u32          = 19
+export const ERR_EXE_BAD_IMAGE_BASE: u32     = 20
+export const ERR_EXE_BAD_FILE_BYTES: u32     = 21
+export const ERR_EXE_META_OOB: u32           = 22
+export const ERR_EXE_BAD_CRC: u32            = 23
+export const ERR_EXE_BAD_SEG: u32            = 24
+export const ERR_EXE_SEG_UNALIGNED: u32      = 25
+export const ERR_EXE_SEG_VA_LAYOUT: u32      = 26
+export const ERR_EXE_SEG_FILE_BACKING: u32   = 27
+export const ERR_EXE_SEG_FILE_OVERLAP: u32   = 28
+export const ERR_EXE_ENTRY_OUTSIDE_RX: u32   = 29
 
 // PE32+ UEFI errors (40..59)
 export const ERR_PE_BAD_SIZE: u32            = 40
@@ -216,7 +216,7 @@ region text
     end
 
     // ========================================================================
-    // 1. G3 GEX1 Strict W^X Binary Inspector (check_gex_wx.py parity)
+    // 1. G3 EXE1 Strict W^X Binary Inspector (check_gex_wx.py parity)
     // ========================================================================
 
     export function check_gex_wx(
@@ -243,10 +243,10 @@ region text
         end
         if len < 64 then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_TOO_SMALL
+                out_report.err = ERR_EXE_TOO_SMALL
                 out_report.got_u64 = len
             end
-            return ERR_GEX_TOO_SMALL
+            return ERR_EXE_TOO_SMALL
         end
 
         // Header layout (<IBBBBBBBBIIIQQQQII):
@@ -285,112 +285,112 @@ region text
             out_report.file_bytes = file_bytes
         end
 
-        if magic ~= GEX_MAGIC then
+        if magic ~= EXE_MAGIC then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_BAD_MAGIC
+                out_report.err = ERR_EXE_BAD_MAGIC
                 out_report.got_u64 = magic as u64
-                out_report.exp_u64 = GEX_MAGIC as u64
+                out_report.exp_u64 = EXE_MAGIC as u64
             end
-            return ERR_GEX_BAD_MAGIC
+            return ERR_EXE_BAD_MAGIC
         end
         if (hdr_arch as u32) ~= arch then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_BAD_ARCH
+                out_report.err = ERR_EXE_BAD_ARCH
                 out_report.got_u64 = hdr_arch as u64
                 out_report.exp_u64 = arch as u64
             end
-            return ERR_GEX_BAD_ARCH
+            return ERR_EXE_BAD_ARCH
         end
         if (hdr_kind as u32) ~= kind then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_BAD_KIND
+                out_report.err = ERR_EXE_BAD_KIND
                 out_report.got_u64 = hdr_kind as u64
                 out_report.exp_u64 = kind as u64
             end
-            return ERR_GEX_BAD_KIND
+            return ERR_EXE_BAD_KIND
         end
         if page_shift ~= 12 then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_BAD_PAGE_SHIFT
+                out_report.err = ERR_EXE_BAD_PAGE_SHIFT
                 out_report.got_u64 = page_shift as u64
                 out_report.exp_u64 = 12
             end
-            return ERR_GEX_BAD_PAGE_SHIFT
+            return ERR_EXE_BAD_PAGE_SHIFT
         end
-        if seg_count < 1 or (seg_count as u32) > GEX_MAX_SEGS or (ext_count as u32) > GEX_MAX_EXTS then
+        if seg_count < 1 or (seg_count as u32) > EXE_MAX_SEGS or (ext_count as u32) > EXE_MAX_EXTS then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_BAD_COUNTS
+                out_report.err = ERR_EXE_BAD_COUNTS
                 out_report.got_u64 = seg_count as u64
                 out_report.exp_u64 = ext_count as u64
             end
-            return ERR_GEX_BAD_COUNTS
+            return ERR_EXE_BAD_COUNTS
         end
         if ((p0 as u32) | (p1 as u32) | (p2 as u32) | reserved0) ~= 0 then
-            if out_report ~= nil then out_report.err = ERR_GEX_NONZERO_RESERVED end
-            return ERR_GEX_NONZERO_RESERVED
+            if out_report ~= nil then out_report.err = ERR_EXE_NONZERO_RESERVED end
+            return ERR_EXE_NONZERO_RESERVED
         end
 
         local exp_flags: u32 = 2
         if kind == KIND_KERNEL then exp_flags = 1 end
         if flags ~= exp_flags then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_BAD_FLAGS
+                out_report.err = ERR_EXE_BAD_FLAGS
                 out_report.got_u64 = flags as u64
                 out_report.exp_u64 = exp_flags as u64
             end
-            return ERR_GEX_BAD_FLAGS
+            return ERR_EXE_BAD_FLAGS
         end
         if (abi_ver >> 16) ~= 1 then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_BAD_ABI
+                out_report.err = ERR_EXE_BAD_ABI
                 out_report.got_u64 = abi_ver as u64
             end
-            return ERR_GEX_BAD_ABI
+            return ERR_EXE_BAD_ABI
         end
 
         if kind == KIND_KERNEL then
             if stack_bytes ~= 0 then
                 if out_report ~= nil then
-                    out_report.err = ERR_GEX_BAD_STACK
+                    out_report.err = ERR_EXE_BAD_STACK
                     out_report.got_u64 = stack_bytes as u64
                 end
-                return ERR_GEX_BAD_STACK
+                return ERR_EXE_BAD_STACK
             end
             if image_base ~= KERNEL_VBASE then
                 if out_report ~= nil then
-                    out_report.err = ERR_GEX_BAD_IMAGE_BASE
+                    out_report.err = ERR_EXE_BAD_IMAGE_BASE
                     out_report.got_u64 = image_base
                     out_report.exp_u64 = KERNEL_VBASE
                 end
-                return ERR_GEX_BAD_IMAGE_BASE
+                return ERR_EXE_BAD_IMAGE_BASE
             end
         else
             if image_base ~= 0 then
                 if out_report ~= nil then
-                    out_report.err = ERR_GEX_BAD_IMAGE_BASE
+                    out_report.err = ERR_EXE_BAD_IMAGE_BASE
                     out_report.got_u64 = image_base
                     out_report.exp_u64 = 0
                 end
-                return ERR_GEX_BAD_IMAGE_BASE
+                return ERR_EXE_BAD_IMAGE_BASE
             end
         end
 
         if file_bytes ~= len then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_BAD_FILE_BYTES
+                out_report.err = ERR_EXE_BAD_FILE_BYTES
                 out_report.got_u64 = file_bytes
                 out_report.exp_u64 = len
             end
-            return ERR_GEX_BAD_FILE_BYTES
+            return ERR_EXE_BAD_FILE_BYTES
         end
 
         local meta_end: u64 = 64 + ((seg_count as u64) * 32) + ((ext_count as u64) * 16)
         if meta_end > PAGE_SIZE or meta_end > len then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_META_OOB
+                out_report.err = ERR_EXE_META_OOB
                 out_report.got_u64 = meta_end
             end
-            return ERR_GEX_META_OOB
+            return ERR_EXE_META_OOB
         end
 
         // Castagnoli CRC32C over [0 .. meta_end) with [0x3C .. 0x40) zeroed (streaming, zero mutation)
@@ -409,11 +409,11 @@ region text
         end
         if got_crc ~= hdr_crc then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_BAD_CRC
+                out_report.err = ERR_EXE_BAD_CRC
                 out_report.got_u64 = got_crc as u64
                 out_report.exp_u64 = hdr_crc as u64
             end
-            return ERR_GEX_BAD_CRC
+            return ERR_EXE_BAD_CRC
         end
 
         // Verify strictly ascending, disjoint, page-aligned W^X segments + header isolation
@@ -442,60 +442,60 @@ region text
 
             if skind < SEG_RX or skind > SEG_RW or spad ~= 0 or mem_size == 0 then
                 if out_report ~= nil then
-                    out_report.err = ERR_GEX_BAD_SEG
+                    out_report.err = ERR_EXE_BAD_SEG
                     out_report.err_idx = i
                     out_report.got_u64 = skind as u64
                 end
-                return ERR_GEX_BAD_SEG
+                return ERR_EXE_BAD_SEG
             end
             if (vaddr_rva & PAGE_MASK) ~= 0 or (mem_size & PAGE_MASK) ~= 0 or (file_off & PAGE_MASK) ~= 0 then
                 if out_report ~= nil then
-                    out_report.err = ERR_GEX_SEG_UNALIGNED
+                    out_report.err = ERR_EXE_SEG_UNALIGNED
                     out_report.err_idx = i
                 end
-                return ERR_GEX_SEG_UNALIGNED
+                return ERR_EXE_SEG_UNALIGNED
             end
             if vaddr_rva < prev_va_end or vaddr_rva > image_span or mem_size > (image_span - vaddr_rva) then
                 if out_report ~= nil then
-                    out_report.err = ERR_GEX_SEG_VA_LAYOUT
+                    out_report.err = ERR_EXE_SEG_VA_LAYOUT
                     out_report.err_idx = i
                 end
-                return ERR_GEX_SEG_VA_LAYOUT
+                return ERR_EXE_SEG_VA_LAYOUT
             end
             prev_va_end = vaddr_rva + mem_size
 
             local fsz64: u64 = file_size as u64
             if fsz64 > mem_size then
                 if out_report ~= nil then
-                    out_report.err = ERR_GEX_SEG_FILE_BACKING
+                    out_report.err = ERR_EXE_SEG_FILE_BACKING
                     out_report.err_idx = i
                 end
-                return ERR_GEX_SEG_FILE_BACKING
+                return ERR_EXE_SEG_FILE_BACKING
             end
             if skind == SEG_RX or skind == SEG_RO or skind == SEG_RO_REL then
                 if fsz64 ~= mem_size or file_off < PAGE_SIZE then
                     if out_report ~= nil then
-                        out_report.err = ERR_GEX_SEG_FILE_BACKING
+                        out_report.err = ERR_EXE_SEG_FILE_BACKING
                         out_report.err_idx = i
                     end
-                    return ERR_GEX_SEG_FILE_BACKING
+                    return ERR_EXE_SEG_FILE_BACKING
                 end
             end
             if file_size > 0 then
                 if file_off < prev_fo_end or file_off > file_bytes or fsz64 > (file_bytes - file_off) then
                     if out_report ~= nil then
-                        out_report.err = ERR_GEX_SEG_FILE_OVERLAP
+                        out_report.err = ERR_EXE_SEG_FILE_OVERLAP
                         out_report.err_idx = i
                     end
-                    return ERR_GEX_SEG_FILE_OVERLAP
+                    return ERR_EXE_SEG_FILE_OVERLAP
                 end
                 local fo_end: u64 = file_off + fsz64
                 if fo_end > (0xFFFFFFFFFFFFFFFF - PAGE_MASK) then
                     if out_report ~= nil then
-                        out_report.err = ERR_GEX_SEG_FILE_OVERLAP
+                        out_report.err = ERR_EXE_SEG_FILE_OVERLAP
                         out_report.err_idx = i
                     end
-                    return ERR_GEX_SEG_FILE_OVERLAP
+                    return ERR_EXE_SEG_FILE_OVERLAP
                 end
                 prev_fo_end = (fo_end + PAGE_MASK) & (~PAGE_MASK)
             end
@@ -507,10 +507,10 @@ region text
 
         if not entry_ok then
             if out_report ~= nil then
-                out_report.err = ERR_GEX_ENTRY_OUTSIDE_RX
+                out_report.err = ERR_EXE_ENTRY_OUTSIDE_RX
                 out_report.got_u64 = entry_rva
             end
-            return ERR_GEX_ENTRY_OUTSIDE_RX
+            return ERR_EXE_ENTRY_OUTSIDE_RX
         end
 
         if out_report ~= nil then out_report.err = OK end

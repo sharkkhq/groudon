@@ -2,6 +2,8 @@
 
 > **Core Contract:** **EXE** (`.exe`, built via `kyogre --emit gex` with the `GEX1` wire envelope) is Ruby's simplified, general-purpose executable wrapper for both the higher-half kernel image and userspace binaries across `x86_64` and `aarch64` (with forward support for `riscv64`). It provides everything a modern general-purpose OS needs—strict W^X, zero-copy `VmObj` mapping, ASLR/PIE, `RELRO`, TLS, CPU feature gating, code signing, compact unwinding, debug provenance, and optional userspace libraries—with **bounded irreducible core complexity** (`<= 448 B` stack-only header/tables, `O(N)` validation, `0` heap allocation) and **bounded optional extensions**.
 
+> **Shared Submodule:** The authoritative `EXE1` format specification, Layer-0 wire structs (`abi/exe.asm`), and freestanding validator/signer/loader (`exe.asm`, `signer.asm`, `loader.asm`) now live in [`sharkkhq/exe`](https://github.com/sharkkhq/exe), mounted as a git submodule at `exe/` in both Sapphire and Ruby (`exe/docs/exe-v1-format.md`).
+
 ---
 
 ## 1. Design Thesis & Boundary Split

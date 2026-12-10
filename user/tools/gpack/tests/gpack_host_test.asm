@@ -10,7 +10,7 @@ import "std/compress/deflate.asm" as deflate
 import "std/gfx/png.asm" as png
 import "std/gfx/blit.asm" as blit
 import "std/toml.asm" as toml
-import "std/gex.asm" as sgex
+import "exe/exe.asm" as sgex
 import "user/lib/gfx/math.asm" as math
 import "user/lib/gfx/color.asm" as color
 import "user/lib/gfx/surface.asm" as surface

@@ -1,7 +1,7 @@
 // boot/common/boot_pt.asm — Portable 4-level (48-bit, 4 KiB / 2 MiB) W^X page-table builder
 // Shared identically across x86_64 and aarch64 boot adapters (M0 direct shims & M2 UEFI).
 
-import "std/abi/gex.asm" as gex
+import "exe/abi/exe.asm" as gex
 import "std/mem.asm" as mem
 import "l0/types.asm" as typ
 import "l0/boot_info.asm" as bi
@@ -334,18 +334,18 @@ region text
 
                 // 2. Strict W^X higher-half kernel + W^X-safe HHDM aliases
                 cur = mem64[stack + frame.gex_p]
-                rem = mem8[cur + gex.GexHeader.seg_count]
-                cur += gex.GexHeader.SIZE
+                rem = mem8[cur + gex.ExeHeader.seg_count]
+                cur += gex.ExeHeader.SIZE
                 while rem ~= 0 do
-                    a3 = mem64[cur + gex.GexSegment.vaddr_rva]
+                    a3 = mem64[cur + gex.ExeSegment.vaddr_rva]
                     movi @a2, typ.RUBY_KERNEL_VBASE
                     a2 += a3
                     t0 = mem64[stack + frame.kphys]
                     a3 += t0
-                    a4 = mem64[cur + gex.GexSegment.mem_size]
+                    a4 = mem64[cur + gex.ExeSegment.mem_size]
                     mem64[stack + frame.seg_pa] = a3
                     mem64[stack + frame.seg_len] = a4
-                    t0 = mem8[cur + gex.GexSegment.kind]
+                    t0 = mem8[cur + gex.ExeSegment.kind]
                     match t0
                     when gex.SEG_RX then
                         movi @a5, PT_RX_LEAF
@@ -375,7 +375,7 @@ region text
                     if r0 ~= 0 then
                         goto .oom
                     end
-                    cur += gex.GexSegment.SIZE
+                    cur += gex.ExeSegment.SIZE
                     rem -= 1
                 end
 
