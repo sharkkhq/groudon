@@ -1,4 +1,4 @@
-// user/apps/clock.asm — Groudon Standalone Pane Clock Demo (GEX_KIND_USER, 100% PIC, Dual-Arch)
+// user/apps/clock.asm — Ruby Standalone Pane Clock Demo (GEX_KIND_USER, 100% PIC, Dual-Arch)
 // Strictly confined child pane application:
 //   - Uses ONLY Slots 0..2 (Self Proc/VmSpace/Job), Slot 4 (H_PANE_CONSOLE), Slot 5 (H_PANE_CTL).
 //   - Single Port (capacity 16): binds H_PANE_CONSOLE (key=1), H_PANE_CTL (key=2), 250 ms timer (key=3).

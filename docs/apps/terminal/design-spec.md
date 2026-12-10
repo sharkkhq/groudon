@@ -1,7 +1,7 @@
 # Terminal — Visual & UX Design Specification
 
 **Document Type:** Clean-Room Visual & Interaction Design Specification  
-**Target Application:** `/apps/Terminal.app` (`user/apps/terminal/`, Hydro + Kyogre native VT500 emulator on Rayquaza / Milotic)  
+**Target Application:** `/apps/Terminal.app` (`user/apps/terminal/`, Hydro + Kyogre native VT500 emulator on Emerald / Milotic)  
 **Visual Benchmark:** elementary OS 8 (Pantheon) Terminal — 1:1 visual craft, proportions, typography, color harmony, and safety-first ergonomics  
 **Status:** Authoritative Design Reference
 
@@ -30,7 +30,7 @@ Terminal pairs distraction-free command-line density with calm, tactile Pantheon
 | **Minimum window size** | `600 × 400 pt` | Hard floor; prevents HeaderBar, Search bar, and TabBar collapse |
 | **Window corner radius** | `6 pt` (all four corners) | Standard Porygon CSD mask; `0 pt` when maximized, tiled, or fullscreen |
 | **Outer window border** | `1 px` translucent hairline | `rgba(255, 255, 255, 0.08)` inner highlight + `rgba(0, 0, 0, 0.35)` outer stroke in Dark; `rgba(0, 0, 0, 0.18)` in Light |
-| **App icon** | `utilities-terminal` | Rendered from `icon.gvec` in Wingull, Pelipper, and Multitasking View |
+| **App icon** | `utilities-terminal` | Rendered from `icon.vex` in Wingull, Pelipper, and Multitasking View |
 | **Top chrome container** | Raised-border top stack | Combines HeaderBar + TabBar above the terminal viewport with a crisp `1 px` bottom hairline |
 
 ### 2.2 Overall Window Wireframe
@@ -41,9 +41,9 @@ Terminal pairs distraction-free command-line density with calm, tactile Pantheon
 ├──────────────────────────────────────────────────────────────────────────────┤  1 px hairline
 │  + │ ×       terminal       │      ✓ code                                 ⟲  │  34–38 pt TabBar
 ├──────────────────────────────────────────────────────────────────────────────┤  1 px hairline
-│  user@groudon:~/Projects/terminal$ ls                                      ┃ │
-│  README.md  app.toml  icon.gvec  terminal.asm  terminal_core.hydro         ┃ │  Overlay scrollbar
-│  user@groudon:~/Projects/terminal$ █                                       ┃ │  (floats on right,
+│  user@ruby:~/Projects/terminal$ ls                                         ┃ │
+│  README.md  app.toml  icon.vex  terminal.asm  terminal_core.hydro          ┃ │  Overlay scrollbar
+│  user@ruby:~/Projects/terminal$ █                                          ┃ │  (floats on right,
 │                                                                              │   never steals cols)
 │                                                                              │
 │  ◀ 9 pt                                                             9 pt ▶  │
@@ -126,7 +126,7 @@ Positioned directly below the HeaderBar inside the unified raised-border top chr
 
 ### 4.1 Color Schemes & Exact 16-Color ANSI Palettes
 
-Terminal ships with **four** first-class built-in color schemes (Elementary Dark, Solarized Light, Solarized Dark, and High Contrast) plus a **Custom** palette editor. All color math in Rayquaza's renderer operates in 12-bit linear light via `user/lib/gfx/`.
+Terminal ships with **four** first-class built-in color schemes (Elementary Dark, Solarized Light, Solarized Dark, and High Contrast) plus a **Custom** palette editor. All color math in Emerald's renderer operates in 12-bit linear light via `user/lib/gfx/`.
 
 > **Upstream Parity Note:** In upstream elementary OS 8 Terminal, the three named presets in `Themes.vala` are `dark`, `solarized-light`, and `high-contrast`, while the `custom` schema defaults (`io.elementary.terminal.gschema.xml`) are **Solarized Dark** (`#002B36` / `#93A1A1`). Exposing **Solarized Dark** directly as a named preset alongside `Elementary Dark`, `Solarized Light`, and `High Contrast` preserves exact upstream hex values while making Solarized Dark one-click accessible.
 
@@ -173,7 +173,7 @@ Terminal ships with **four** first-class built-in color schemes (Elementary Dark
 
 | Parameter | Specification |
 | :--- | :--- |
-| **Default typeface** | System monospace — **Roboto Mono** (from shared read-only `fonts.gfnt` `VmObj`), with optional per-app override (`font` setting) |
+| **Default typeface** | System monospace — **Roboto Mono** (from shared read-only `fonts.glyf` `VmObj`), with optional per-app override (`font` setting) |
 | **Base font size (`100%`)** | `10.5–11 pt` logical (`Q16.16` Retina scaled cleanly on HiDPI displays) |
 | **Cell dimensions & line-height** | Advance width = exact monospace glyph advance; line-height = `1.15×` em height (ascent + descent + balanced leading), snapped to device pixels so box-drawing glyphs (`─│┌┐└┘├┤┬┴┼`) and block elements (`▀▄█░▒▓`) stitch with zero seams |
 | **Viewport inner padding** | **`0 pt` top/bottom, `9 pt` left/right** (`padding: 0 9px` matching upstream `vte-terminal`) |
@@ -209,7 +209,7 @@ Terminal ships with **four** first-class built-in color schemes (Elementary Dark
 
 - **Selection gestures:** Single click-drag (character range), double-click (word, respects path/identifier boundaries), triple-click (logical line), `Ctrl+Shift+A` (Select All).
 - **Focused selection colors:**
-  - *Rayquaza Aqua accent mode (default):* Active system accent tint (`rgba(accent_500, 0.38)` blended over cell background, e.g., Blue `#3689E6` at `38%`) with crisp high-contrast foreground text (boosted to `#FFFFFF` on dark schemes or `#1A1A1A` on light schemes when needed to guarantee `>= 4.5:1` contrast).
+  - *Emerald Aqua accent mode (default):* Active system accent tint (`rgba(accent_500, 0.38)` blended over cell background, e.g., Blue `#3689E6` at `38%`) with crisp high-contrast foreground text (boosted to `#FFFFFF` on dark schemes or `#1A1A1A` on light schemes when needed to guarantee `>= 4.5:1` contrast).
   - *Classic reverse-video parity (VTE default):* Swaps cell foreground and background (`#A5A5A5` fill with `#2E2E2E` text in Elementary Dark; `#586E75` fill with `#FDF6E3` text in Solarized Light).
 - **Unfocused window selection:** Desaturates to a calm neutral veil (`rgba(160, 160, 160, 0.24)` Dark / `rgba(100, 100, 100, 0.18)` Light) while preserving the selection range until focus returns.
 
@@ -224,7 +224,7 @@ Search is triggered via **`Ctrl+Shift+F`** or the HeaderBar **Find** toggle (`ed
 1. **Upstream elementary OS 8 Inline HeaderBar Swap (Default at `>= 720 pt` width):**
    - The HeaderBar's centered `title_stack` transitions (`SLIDE_UP_DOWN`, `200 ms`) from the bold window title to the linked Search capsule, keeping the window height and terminal row count completely unchanged.
    - The HeaderBar `edit-find-symbolic` toggle remains visibly depressed/active (`Hide find bar` tooltip) as the dismiss affordance.
-2. **Slide-Down Search Bar Strip (Below HeaderBar/TabBar — Preferred in Rayquaza `Terminal.app` & Narrow Widths `< 720 pt`):**
+2. **Slide-Down Search Bar Strip (Below HeaderBar/TabBar — Preferred in Emerald `Terminal.app` & Narrow Widths `< 720 pt`):**
    - A `38 pt` full-width chrome strip slides smoothly downward (`180 ms` ease-out) immediately beneath the TabBar (or HeaderBar if TabBar is hidden), separated from the terminal viewport by a `1 px` hairline.
    - Prevents squeezing controls at the `600 pt` minimum window width, keeps the window title visible, and provides an explicit trailing Close (`×`) button.
 
@@ -310,7 +310,7 @@ Anchored directly beneath the HeaderBar gear (`open-menu-symbolic`) button.
      - **High Contrast:** fill `#FFFFFF`, checkmark `#333333` (`tooltip: "High Contrast"`)
      - **Solarized Light:** fill `#FDF6E3`, checkmark `#586E75` (`tooltip: "Solarized Light"`)
      - **Dark:** fill `#2E2E2E`, checkmark `#A5A5A5` (`tooltip: "Dark"`)
-     - **Solarized Dark / Custom:** fill `#002B36` (or active custom background), foreground icon `#93A1A1` (or active custom foreground). In upstream's 4-swatch layout, the 4th swatch displays `list-add-symbolic` (`+`) when inactive and `check-active-symbolic` (`✓`) when active; activating or re-clicking it closes the popover and presents the **Color Preferences** dialog. *(Rayquaza may optionally render a 5-swatch row: `High Contrast`, `Solarized Light`, `Dark`, `Solarized Dark`, and `Custom +` while keeping the exact same circular swatch geometry.)*
+     - **Solarized Dark / Custom:** fill `#002B36` (or active custom background), foreground icon `#93A1A1` (or active custom foreground). In upstream's 4-swatch layout, the 4th swatch displays `list-add-symbolic` (`+`) when inactive and `check-active-symbolic` (`✓`) when active; activating or re-clicking it closes the popover and presents the **Color Preferences** dialog. *(Emerald may optionally render a 5-swatch row: `High Contrast`, `Solarized Light`, `Dark`, `Solarized Dark`, and `Custom +` while keeping the exact same circular swatch geometry.)*
 3. **Toggle Rows (`SwitchModelButton`):**
    - Full-width hover highlight rows (`padding: 6pt 12pt`), primary `13 pt` medium label + trailing pill switch on line 1, wrapped `11 pt` muted secondary description (`opacity: 0.68`) underneath:
      - **Natural Copy/Paste** (default ON): Enables `Ctrl+C` (only when text is selected; otherwise sends `SIGINT`!) and `Ctrl+V` without requiring `Shift`.
@@ -471,8 +471,8 @@ Modal `ROLE_DIALOG` (`~440–480 pt` width, `24 pt` padding) shown whenever a de
 
 ---
 
-## 8. Rayquaza & Milotic Implementation Alignment
+## 8. Emerald & Milotic Implementation Alignment
 
-- **Zero-duplication architecture:** `Terminal.app` (`user/apps/terminal/`) runs as a native Hydro + Kyogre `.gex` hot-path application for deterministic VT500 grid rendering and scrollback ring performance, while delegating all popovers, context menus, and `MessageDialog` overlays to Porygon's `ROLE_POPOVER` / `ROLE_DIALOG` protocol and Milotic's shared elementary styling tokens.
-- **Capability safety:** Clipboard transfers exclusively use Porygon's focus-gated `MSG_CLIPBOARD_SET` / `MSG_CLIPBOARD_GET` protocol so background applications cannot inspect terminal copy/paste traffic. System fonts (`fonts.gfnt`) and symbolic icons (`icons.gvp`) are mapped from read-only shared `VmObj` handles (Slots 4–5).
+- **Zero-duplication architecture:** `Terminal.app` (`user/apps/terminal/`) runs as a native Hydro + Kyogre `.exe` hot-path application for deterministic VT500 grid rendering and scrollback ring performance, while delegating all popovers, context menus, and `MessageDialog` overlays to Porygon's `ROLE_POPOVER` / `ROLE_DIALOG` protocol and Milotic's shared elementary styling tokens.
+- **Capability safety:** Clipboard transfers exclusively use Porygon's focus-gated `MSG_CLIPBOARD_SET` / `MSG_CLIPBOARD_GET` protocol so background applications cannot inspect terminal copy/paste traffic. System fonts (`fonts.glyf`) and symbolic icons (`icons.vpk`) are mapped from read-only shared `VmObj` handles (Slots 4–5).
 - **TOML configuration:** All persisted preferences (`window-width`, `window-height`, `is-maximized`, `theme`, `follow-system-style`, `prefer-dark-style`, `palette`, `background`, `foreground`, `cursor-color`, `cursor-shape`, `font`, `zoom`, `scrollback-lines`, `tab-bar-behavior`, `natural-copy-paste`, `unsafe-paste-alert`, `audible-bell`, `alt-changes-tab`, `remember-tabs`, `save-exited-tabs`) are stored in human-readable TOML (`/settings/terminal.toml`) parsed via `std/toml.asm`.

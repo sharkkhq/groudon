@@ -343,8 +343,8 @@ region text
     // ========================================================================
 
     function test_jpeg_to_qoi(bufs: *TestBuffers): u64
-        local label: *const u8 = "jpeg_to_qoi (assets/rayquaza/wallpapers/local/a4.jpg)"
-        local path: *const u8 = "assets/rayquaza/wallpapers/local/a4.jpg"
+        local label: *const u8 = "jpeg_to_qoi (assets/emerald/wallpapers/local/a4.jpg)"
+        local path: *const u8 = "assets/emerald/wallpapers/local/a4.jpg"
         local rlen: i64 = io.read_entire_file(path, bufs.in_buf, bufs.in_cap)
         if rlen <= 0 then
             return fail(label, "failed to read a4.jpg")
@@ -534,7 +534,7 @@ region text
         end
 
         // 5k: read_entire_file EOF truncation guard (file > buffer cap must return -1, never silently truncate)
-        local trunc_res: i64 = io.read_entire_file("assets/rayquaza/wallpapers/default_light.png", &tiny[0], 64)
+        local trunc_res: i64 = io.read_entire_file("assets/emerald/wallpapers/default_light.png", &tiny[0], 64)
         if trunc_res >= 0 then
             return fail(label, "read_entire_file silently truncated oversized file")
         end
@@ -580,7 +580,7 @@ region text
             return fail(label, "probe_image failed on incompressible QOI")
         end
 
-        // Compute page-aligned max_output_bytes(&qmeta, FMT_PNG) exactly as gimg.gex worker does
+        // Compute page-aligned max_output_bytes(&qmeta, FMT_PNG) exactly as gimg.exe worker does
         local max_png: u64 = img.max_output_bytes(&qmeta, img.FMT_PNG)
         local page_cap: u64 = (max_png + 4095) & (~(4095 as u64))
         if max_png <= raw_scan_bytes + 4096 then
@@ -672,13 +672,13 @@ region text
 
         failures += test_wallpaper_roundtrip(
             bufs,
-            "assets/rayquaza/wallpapers/default_light.png",
+            "assets/emerald/wallpapers/default_light.png",
             "build/default_light.qoi",
             "wallpaper_default_light (PNG->QOI lossless + ref match)"
         )
         failures += test_wallpaper_roundtrip(
             bufs,
-            "assets/rayquaza/wallpapers/default_dark.png",
+            "assets/emerald/wallpapers/default_dark.png",
             "build/default_dark.qoi",
             "wallpaper_default_dark (PNG->QOI lossless + ref match)"
         )

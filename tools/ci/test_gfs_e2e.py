@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live QEMU End-to-End Test for Userspace storage.gex (GFS v1 over Storage Protocol v1):
+"""Live QEMU End-to-End Test for Userspace storage.exe (GeodeFS / GFS v1 over Storage Protocol v1):
   - Blank disk safety (NEVER auto-format; SHA-256 unchanged; initrd startup.lua fallback runs)
   - Offline GFS v1 formatting via user/gfs/tools/gfs_tool.py + real VirtIO-Blk persistence across 2 boots
   - Shell CLI (`list`, `read`, `write`, `delete`, `newfolder`, `rename`, `run`) + Kahlua files API
@@ -61,7 +61,7 @@ def spawn_qemu(disk_path: str) -> subprocess.Popen:
         "-cpu", "qemu64,+smep,+smap,+nx",
         "-smp", "4",
         "-m", "256M",
-        "-kernel", "build/groudon-pvh.elf",
+        "-kernel", "build/ruby-pvh.elf",
         "-initrd", "build/initrd-x64.img",
         "-drive", f"if=none,id=gfs0,format=raw,file={disk_path},cache=writeback",
         "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
@@ -85,7 +85,7 @@ def sha256_file(path: str) -> str:
 
 
 def main() -> int:
-    with temp_dir(prefix="groudon_gfs_") as td:
+    with temp_dir(prefix="ruby_gfs_") as td:
         return run_suite(pathlib.Path(td))
 
 
@@ -111,7 +111,7 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_until(fd, "[startup.lua]", out, timeout=5.0)
         if not ok:
             raise RuntimeError("initrd fallback startup.lua did not run on blank disk")
-        ok, out = read_until(fd, "groudon> ", out, timeout=5.0)
+        ok, out = read_until(fd, "ruby> ", out, timeout=5.0)
         if not ok:
             raise RuntimeError("did not reach prompt on blank disk")
         p.stdin.write(b"power off\n")
@@ -152,7 +152,7 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_until(fd, "[startup.lua]", out, timeout=5.0)
         if not ok:
             raise RuntimeError("initrd fallback startup.lua did not run when GFS has no startup.lua")
-        ok, out = read_until(fd, "groudon> ", out, timeout=5.0)
+        ok, out = read_until(fd, "ruby> ", out, timeout=5.0)
         if not ok:
             raise RuntimeError("did not reach prompt on boot 1")
 
@@ -163,7 +163,7 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_since(fd, pos, "seed.txt", out, timeout=5.0)
         if not ok:
             raise RuntimeError("ls did not list seed.txt")
-        ok, out = read_since(fd, out.rfind("seed.txt"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("seed.txt"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
         p.stdin.write(b"read seed.txt\n")
@@ -171,18 +171,18 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_since(fd, pos, "seeded_from_host_mkgfs", out, timeout=5.0)
         if not ok:
             raise RuntimeError("cat seed.txt did not print seeded content")
-        ok, out = read_since(fd, out.rfind("seeded_from_host_mkgfs"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("seeded_from_host_mkgfs"), "ruby> ", out, timeout=5.0)
 
         # write + Kahlua fs_read + fs_write custom GFS init.lua + luafile + rm
         pos = len(out)
         p.stdin.write(b"write note.txt hello persistent gfs\n")
         p.stdin.flush()
-        ok, out = read_since(fd, pos, "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, pos, "ruby> ", out, timeout=5.0)
 
         pos = len(out)
         p.stdin.write(b"newfolder Settings\n")
         p.stdin.flush()
-        ok, out = read_since(fd, pos, "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, pos, "ruby> ", out, timeout=5.0)
 
         pos = len(out)
         p.stdin.write(b"lua print('READ:' .. tostring(read_file('note.txt'))); write_file('Settings/startup.lua', 'print(\"[gfs-init] custom persisted startup.lua!\")')\n")
@@ -190,7 +190,7 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_since(fd, pos, "READ:hello persistent gfs", out, timeout=5.0)
         if not ok:
             raise RuntimeError("Kahlua read_file('note.txt') did not return written data")
-        ok, out = read_since(fd, out.rfind("READ:hello persistent gfs"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("READ:hello persistent gfs"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
         p.stdin.write(b"run Settings/startup.lua\n")
@@ -198,12 +198,12 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_since(fd, pos, "[gfs-init] custom persisted startup.lua!", out, timeout=5.0)
         if not ok:
             raise RuntimeError("luafile Settings/startup.lua did not execute custom GFS script")
-        ok, out = read_since(fd, out.rfind("[gfs-init]"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("[gfs-init]"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
         p.stdin.write(b"delete seed.txt\n")
         p.stdin.flush()
-        ok, out = read_since(fd, pos, "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, pos, "ruby> ", out, timeout=5.0)
 
         # Folder operations: newfolder, subfolder write, 27-byte & 60-byte (>27B!) filename round-trip,
         # rename + collision check, non-empty folder delete rejection, and Lua folder API!
@@ -238,7 +238,7 @@ def run_suite(tmp: pathlib.Path) -> int:
             ok, out = read_since(fd, pos, exp, out, timeout=5.0)
             if not ok:
                 raise RuntimeError(f"Command {cmd_str!r} did not produce {exp!r}")
-            ok, out = read_since(fd, out.rfind(exp), "groudon> ", out, timeout=5.0)
+            ok, out = read_since(fd, out.rfind(exp), "ruby> ", out, timeout=5.0)
 
         p.stdin.write(b"power off\n")
         p.stdin.flush()
@@ -262,7 +262,7 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_until(fd, "[gfs-init] custom persisted startup.lua!", out, timeout=8.0)
         if not ok:
             raise RuntimeError("Boot 2 did not auto-run persisted GFS startup.lua!")
-        ok, out = read_until(fd, "groudon> ", out, timeout=5.0)
+        ok, out = read_until(fd, "ruby> ", out, timeout=5.0)
         if not ok:
             raise RuntimeError("Boot 2 did not reach prompt")
 
@@ -272,7 +272,7 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_since(fd, pos, "hello persistent gfs", out, timeout=5.0)
         if not ok:
             raise RuntimeError("Boot 2 did not persist note.txt across reboot!")
-        ok, out = read_since(fd, out.rfind("hello persistent gfs"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("hello persistent gfs"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
         p.stdin.write(b"read sub/b.txt\n")
@@ -280,7 +280,7 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_since(fd, pos, "from-lua", out, timeout=5.0)
         if not ok:
             raise RuntimeError("Boot 2 did not persist sub/b.txt across reboot!")
-        ok, out = read_since(fd, out.rfind("from-lua"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("from-lua"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
         p.stdin.write(f"read sub/{long60}\n".encode("ascii"))
@@ -288,14 +288,14 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_since(fd, pos, "persist60-ok", out, timeout=5.0)
         if not ok:
             raise RuntimeError("Boot 2 did not persist 60-byte filename across reboot!")
-        ok, out = read_since(fd, out.rfind("persist60-ok"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("persist60-ok"), "ruby> ", out, timeout=5.0)
 
         # Safe mode test: crash twice -> 3rd boot (restarts == 2) skips startup.lua!
         for _ in range(2):
             pos = len(out)
             p.stdin.write(b"crash\n")
             p.stdin.flush()
-            ok, out = read_since(fd, pos, "groudon> ", out, timeout=5.0)
+            ok, out = read_since(fd, pos, "ruby> ", out, timeout=5.0)
             if not ok:
                 raise RuntimeError("shell did not respawn after crash")
         if "safe mode" not in out[pos:]:

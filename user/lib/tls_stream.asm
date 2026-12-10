@@ -76,7 +76,7 @@ assert TlsStreamCfg.root_lens == 40
 assert TlsStreamCfg.root_cnt == 48
 assert TlsStreamCfg.cipher_pref == 56
 
-// Caller-owned TLS 1.3 stream state (~84.3 KiB — fits cleanly in agent.gex BSS).
+// Caller-owned TLS 1.3 stream state (~84.3 KiB — fits cleanly in agent.exe BSS).
 // Hot scalar fields are placed first (< 256 B) for single-instruction addressing on AArch64.
 struct TlsStream, layout=c
     cfg:         tls.Tls13ClientCfg     // +0     64 B

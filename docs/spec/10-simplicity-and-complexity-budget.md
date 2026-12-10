@@ -1,20 +1,20 @@
 # 10 — Simplicity, Complexity Budget & Production Hardening
 
-> **Governing Axiom:** *"Build the simplest coherent system that fulfills the actual contract. Make intent obvious, complexity accountable, and results verifiable."* — SharkkHQ `monte-carlo-method`. Every line of Ring-0 / EL1 code in Groudon is a permanent TCB liability; complexity enters the kernel **only** when hardware isolation or crash durability strictly requires it, and every subsystem answers to an audited LOC ceiling.
+> **Governing Axiom:** *"Build the simplest coherent system that fulfills the actual contract. Make intent obvious, complexity accountable, and results verifiable."* — SharkkHQ `monte-carlo-method`. Every line of Ring-0 / EL1 code in Ruby is a permanent TCB liability; complexity enters the kernel **only** when hardware isolation or crash durability strictly requires it, and every subsystem answers to an audited LOC ceiling.
 
 ---
 
 ## 1. Eliminated & Collapsed Complexity (vs. Linux / POSIX)
 
-Groudon achieves a single-engineer-auditable TCB not by cutting safety corners, but by **deleting entire legacy OS subsystems** whose complexity exists solely to preserve 1970s–1990s POSIX/Unix accidents:
+Ruby achieves a single-engineer-auditable TCB not by cutting safety corners, but by **deleting entire legacy OS subsystems** whose complexity exists solely to preserve 1970s–1990s POSIX/Unix accidents:
 
-| Legacy Linux / POSIX Subsystem Refused | Groudon Replacement (12 Public Objects) | Why Eliminated & Direct Ecosystem / LOC Payoff | Spec Ref |
+| Legacy Linux / POSIX Subsystem Refused | Ruby Replacement (12 Public Objects) | Why Eliminated & Direct Ecosystem / LOC Payoff | Spec Ref |
 | :--- | :--- | :--- | :---: |
 | **`fork()` + CoW address-space cloning** | Atomic `proc_spawn` + explicit `HandleGrant[]` | Eliminates latent CoW write-fault OOM amplification, multi-threaded `fork()` lock hazards, and implicit fd/cwd inheritance. | `01`, `03` |
 | **POSIX signals (`sigaction`, `sigaltstack`, `EINTR`, `signalfd4`)** | Immutable 64 B `FaultRecord` on `Proc` + `ChannelEnd` cancel + `RIGHT_KILL` | Eliminates asynchronous stack hijacking, `SA_RESTART` syscall corruption, and signal-mask side-tables across every app. | `04`, `05` |
 | **6 wait primitives (`poll`/`epoll`/`eventfd`/`timerfd`/`signalfd`/`wait4`)** | One unified `Port` + `(VmObj, offset)` futex | Collapses 6 overlapping kernel event/wait engines into one zero-drop completion hub with atomic `port_bind` level-check. | `04`, `05` |
 | **Kernel PTY / `termios` line discipline & `/dev/ptmx`** | `(ByteStream, ChannelEnd)` `Console` pairing | Moves VT parsing, line editing, and job control to userspace; deletes ~800 LOC of `/dev/ptmx` + 5-ioctl plumbing in Rotom. | `01`, `05` |
-| **Ambient `/` FS, `ioctl()` soup, `/proc` & `/sysfs` scraping** | Capability-rooted `Dir`, typed `dev_control`, `GroudonSysPage` + typed `sysinfo` | Eliminates path-escape races, untyped driver ioctl sprawl, and fragile text-file parsing for `PAGE_SIZE`/clocks/topology. | `01`, `05`, `06`, `07` |
+| **Ambient `/` FS, `ioctl()` soup, `/proc` & `/sysfs` scraping** | Capability-rooted `Dir`, typed `dev_control`, `RubySysPage` + typed `sysinfo` | Eliminates path-escape races, untyped driver ioctl sprawl, and fragile text-file parsing for `PAGE_SIZE`/clocks/topology. | `01`, `05`, `06`, `07` |
 | **Wayland/X11 wire protocols, XKB DSL, Fontconfig in app cores** | `DisplayLease` / `PresentEndpoint` (`32 B Surface`), `48 B InputEvent`, RO `/sys/fonts` | One pixel/input ABI for bare-metal scanout and compositors; saves **~9,500 LOC in Rotom alone** (`wayland`/`x11`/`xkb`/`sysfont`/`pty`). | `01`, `06` |
 | **In-kernel TCP/IP stack + netfilter + BSD socket layer** | One restartable userspace `netd` per network namespace over `NetQueue` (`Device`) | Removes the single largest remote-attack surface from Ring 0 / EL1; apps consume `ByteStream`/`ChannelEnd` with zero NIC privilege. | `07` |
 | **50-filesystem VFS maze** | 1 native CoW transactional FS (`GFS`) + `tmpfs` + RO `initrd.lz4` | Eliminates multi-FS VFS abstraction tax and replaces Regigigas's 4-step `flock`/`fsync`/`renameat2` dance with atomic `fs_tx_commit`. | `01`, `07` |
@@ -23,18 +23,18 @@ Groudon achieves a single-engineer-auditable TCB not by cutting safety corners, 
 
 ### 1.1 Direct Ecosystem Collapse Metrics
 
-| Stack Layer | Legacy Tax Removed | Groudon Surface Retained |
+| Stack Layer | Legacy Tax Removed | Ruby Surface Retained |
 | :--- | :--- | :--- |
 | **Kernel ABI Surface** | ~450 divergent x86/ARM syscalls, ~130 errno codes, 6 wait engines, ambient `/` | 12 public object types, 18 canonical errors (`OK`..`ERR_RANGE`), 54 unified dual-arch syscalls (`0x00..0x6F`) |
 | **Rotom (Terminal / UI)** | `wayland.asm` + `x11.asm` (~5.1k), `xkb.asm` (~1.6k), `sysfont.asm` (~1.4k), `pty.asm` (~0.8k), signal/timer plumbing (~0.6k) ≈ **~9,500 LOC** | `PresentEndpoint` (`32 B Surface`), `48 B InputEvent`, RO `/sys/fonts`, `(ByteStream, ChannelEnd)` `Console`, `Port` |
-| **Regigigas (Engine / Server)** | `auxv` scraping, 3-syscall guard slabs, `openat2` sandboxing, 4-step WAL/`fsync`/`renameat2`, 4 preview backends | `GroudonSysPage`, atomic `VM_GUARD_BOTH`, scoped `Dir`, `fs_tx_commit`, `PresentEndpoint`, gated `GpuSubmitDesc` |
+| **Regigigas (Engine / Server)** | `auxv` scraping, 3-syscall guard slabs, `openat2` sandboxing, 4-step WAL/`fsync`/`renameat2`, 4 preview backends | `RubySysPage`, atomic `VM_GUARD_BOTH`, scoped `Dir`, `fs_tx_commit`, `PresentEndpoint`, gated `GpuSubmitDesc` |
 | **Build & Boot Sovereignty** | GRUB2/Limine C trees, `ld`/`lld` linker scripts, `.percpu`/`.ex_table` relocations, UEFI runtime callbacks | Pure Kyogre `--emit bin`, `std/pe64.asm` UEFI loaders, `CpuLocal[MAX_CPUS]`, static `.rodata` `ExFixupTable[]` |
 
 ---
 
 ## 2. Irreducible Complexity & Subsystem LOC Budgets (`G5` Gate)
 
-Groudon's **irreducible kernel complexity** is strictly bounded to six responsibilities: dual-arch boot/HAL (`x86_64` + `aarch64`), zero-overcommit VMM + IOMMU quarantine, `Job`-fair SMP scheduling + 12-object capability enforcement, mediated zero-copy I/O (`Port`), tight audited drivers + `GFS` crash durability, and syscall/ELF64 dispatch.
+Ruby's **irreducible kernel complexity** is strictly bounded to six responsibilities: dual-arch boot/HAL (`x86_64` + `aarch64`), zero-overcommit VMM + IOMMU quarantine, `Job`-fair SMP scheduling + 12-object capability enforcement, mediated zero-copy I/O (`Port`), tight audited drivers + `GFS` crash durability, and syscall/ELF64 dispatch.
 
 Every commit is checked against the **`G5` Complexity & Sovereignty Gate** (`09-bringup-milestones-and-verification.md`), counting non-blank, non-comment source lines across `boot/`, `src/spine.asm`, and `src/l0_abi/`–`src/l5_sys/` (reused freestanding Layer-1 `kyogre/std/` modules are audited separately under `08-kyogre-toolchain-and-gaps.md`):
 
@@ -66,7 +66,7 @@ const MAX_IRQ_DEPTH:        u32 = 1      // zero nested hardware IRQs in v1
 
 ## 3. Explicitly Refused & Deferred in v1 (Anti-Scope-Creep Ledger)
 
-Every item below is a well-known kernel scope trap **explicitly refused or deferred in Groudon v1**. Requests to exercise refused paths return `ERR_UNSUPPORTED` or belong strictly in userspace:
+Every item below is a well-known kernel scope trap **explicitly refused or deferred in Ruby v1**. Requests to exercise refused paths return `ERR_UNSUPPORTED` or belong strictly in userspace:
 
 | Refused / Deferred Temptation | Status | Why Refused & Permanent Architectural Boundary | Spec Ref |
 | :--- | :---: | :--- | :---: |
@@ -81,7 +81,7 @@ Every item below is a well-known kernel scope trap **explicitly refused or defer
 | **Raw multi-tenant NVMe controller SQ / doorbell `mmap`** | Refused | IOMMU bounds DMA memory, **not** LBA ranges or admin commands; use mediated `BlockVolume` or exclusive SR-IOV VF / dedicated controller. | `07` |
 | **Universal capability-revocation trees** | Refused | Per-handle tree locks bloat every dup/close; generation != revocation—enforce revocation cleanly at `Job`, `VmSpace`, and `Device` lease boundaries. | `01` |
 | **Symlinks, reflinks, FS snapshots, FS compression, cross-volume rename** | Deferred | Keeps `GFS` minimal, crash-verifiable, and free of path-escape loops (`B2`); cross-volume atomic rename returns `ERR_UNSUPPORTED`. | `07`, `09` |
-| **ACPI AML interpreter; laptop suspend / Wi-Fi / I2C touchpad breadth** | Deferred | AML interpreters alone exceed Groudon's entire `L1`+`L2` budget; v1 uses static ACPI/DTB tables and targeted desktop/server/QEMU hardware. | `02`, `06`, `09` |
+| **ACPI AML interpreter; laptop suspend / Wi-Fi / I2C touchpad breadth** | Deferred | AML interpreters alone exceed Ruby's entire `L1`+`L2` budget; v1 uses static ACPI/DTB tables and targeted desktop/server/QEMU hardware. | `02`, `06`, `09` |
 | **Duplicate in-kernel TCP/IP stack** | Refused | Splits maintenance and re-expands Ring-0 remote attack surface; scale userspace `netd` horizontally via RSS per-queue worker sharding first. | `07` |
 | **Mapped SQ/CQ rings before batched syscalls are benchmarked** | Deferred | Lock the async `Port` + `IoSubmitEntry` contract on day 1 via `port_submit_batch`; activate `port_ring_attach` only when real workloads prove a win (`M7`). | `05`, `09` |
 
@@ -112,7 +112,7 @@ These six hardening invariants are **non-negotiable release blockers** verified 
 
 ### P0-3 — Alias-Safe Strict W^X & Hardware Isolation
 - **Contract:** Zero `RWX` pages may exist in kernel or user address spaces at any instant:
-  1. `groudon.elf` separates `.text` (`PF_R|PF_X`), `.rodata` (`PF_R`), and `.data`/`.bss` (`PF_R|PF_W`) by 4 KiB boundaries with non-exec `PT_GNU_STACK` (`08-kyogre-toolchain-and-gaps.md`).
+  1. `ruby.exe` separates `.text` (`PF_R|PF_X`), `.rodata` (`PF_R`), and `.data`/`.bss` (`PF_R|PF_W`) by 4 KiB boundaries with non-exec `PT_GNU_STACK` (`08-kyogre-toolchain-and-gaps.md`).
   2. `vm_map` rejects `VM_PROT_WRITE | VM_PROT_EXEC` with `ERR_INVAL`; `VM_PROT_EXEC` requires `VMO_F_EXEC_SEALED`, which `vmobj_seal_exec` enforces as **immutable-after-seal** (zero `RWX`, zero mutable-to-exec-to-mutable JIT transitions in v1) **only** after verifying zero writable mappings across **all** `VmSpace`s and zero active DMA write leases, then **downgrades/splits HHDM aliases of sealed frames to kernel `RO` + ARM I-cache sync** (`03-memory-and-vmm.md`).
   3. Hardware isolation is mandatory from `M1`: `CR4.SMEP | SMAP`, `EFER.NXE`, `CR0.WP`, and `IA32_FMASK` clearing `RFLAGS.AC` (`x86_64`); `PXN`, `UXN`, and `PSTATE.PAN` with `SCTLR_EL1.SPAN = 0` (`aarch64`).
   4. HHDM (`0xFFFF_8800_0000_0000`) maps **direct-mappable normal RAM (`< 64 TiB`)**—strictly excluding MMIO, PCIe BARs, `ACPI_NVS`, and `FRAMEBUFFER`—eliminating ARMv8 mismatched-attribute aliases and speculative MMIO reads (`03-memory-and-vmm.md`).
@@ -165,10 +165,10 @@ Before accepting any new kernel syscall, object right, driver, or abstraction be
 
 ### Full Specification Cross-Reference Index
 - `01-architecture-and-objects.md` — 12 public object types, `Handle` rights, `proc_spawn`, ecosystem proof, 18 canonical errors
-- `02-boot-and-platform.md` — `GroudonBootInfo` v1, PIC UEFI PE32+ & CI shims, static ACPI/DTB, kernel-owned SMP
+- `02-boot-and-platform.md` — `RubyBootInfo` v1, PIC UEFI PE32+ & CI shims, static ACPI/DTB, kernel-owned SMP
 - `03-memory-and-vmm.md` — 48-bit VA map, RAM-only HHDM, zero-overcommit, `DmaBuf` quarantine, W^X, `ExFixupTable[]`
 - `04-arch-hal-traps-and-scheduling.md` — `CpuLocal[MAX_CPUS]`, flat IRQs, `12 KiB` stack proof, `no_simd`, `Job`-fair sched, `FaultRecord`
-- `05-syscall-abi-ports-and-ipc.md` — Unified syscall table, `GroudonSysPage`, zero-drop `Port`, `ChannelEnd`/`ByteStream` `Console`
+- `05-syscall-abi-ports-and-ipc.md` — Unified syscall table, `RubySysPage`, zero-drop `Port`, `ChannelEnd`/`ByteStream` `Console`
 - `06-display-input-and-gpu.md` — `DisplayLease`/`PresentEndpoint` (`32 B Surface`), `48 B InputEvent`, SAK, 3-part GPU Security Gate
 - `07-storage-fs-and-networking.md` — Mediated `BlockVolume`, `GFS` dual-flush transactions, `NetQueue` + restartable userspace `netd`
 - `08-kyogre-toolchain-and-gaps.md` — Single-image `--emit bin`, `L0`–`L5` acyclic DAG, freestanding `std/` audit, `GAP-K1..K8`

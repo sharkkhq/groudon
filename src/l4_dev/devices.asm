@@ -1613,7 +1613,7 @@ region text
                 a0 <<= 5
                 a0 += DevRec.vq
                 a0 += dr
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += qpa
                 mem64[a0 + VirtqState.pa] = qpa
                 mem64[a0 + VirtqState.va] = t0
@@ -1906,7 +1906,7 @@ region text
                     goto .fail
                 end
                 mem64[dr + DevRec.scratch_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
                 mem64[dr + DevRec.scratch_va] = t0
 
@@ -2662,7 +2662,7 @@ region text
                 end
 
                 // Register UEFI GOP linear framebuffer as DEV_KIND_DISPLAY if present & no VirtIO-GPU
-                t0 = mem64[boot + bi.GroudonBootInfo.flags]
+                t0 = mem64[boot + bi.RubyBootInfo.flags]
                 t0 &= bi.BOOT_FLAG_FB
                 if t0 ~= 0 then
                     addr @t1, dev_disp_idx
@@ -2674,18 +2674,18 @@ region text
                             pdev := r0
                             vd := r1
                             t1 = boot
-                            t1 += bi.GroudonBootInfo.fb
-                            a0 = mem64[t1 + bi.GroudonFramebuffer.phys]
-                            a1 = mem64[t1 + bi.GroudonFramebuffer.size]
+                            t1 += bi.RubyBootInfo.fb
+                            a0 = mem64[t1 + bi.RubyFramebuffer.phys]
+                            a1 = mem64[t1 + bi.RubyFramebuffer.size]
                             mem64[vd + DevRec.fb_pa] = a0
                             mem64[vd + DevRec.cap_bytes] = a1
-                            t0:32 = mem32[t1 + bi.GroudonFramebuffer.width]
+                            t0:32 = mem32[t1 + bi.RubyFramebuffer.width]
                             mem32[vd + DevRec.block_bytes] = t0:32
-                            t0:32 = mem32[t1 + bi.GroudonFramebuffer.height]
+                            t0:32 = mem32[t1 + bi.RubyFramebuffer.height]
                             mem32[vd + DevRec.aux0] = t0:32
-                            t0:32 = mem32[t1 + bi.GroudonFramebuffer.pitch]
+                            t0:32 = mem32[t1 + bi.RubyFramebuffer.pitch]
                             mem32[vd + DevRec.aux1] = t0:32
-                            t0 = mem16[t1 + bi.GroudonFramebuffer.bpp]
+                            t0 = mem16[t1 + bi.RubyFramebuffer.bpp]
                             mem32[vd + DevRec.aux2] = t0:32
                             // Map GOP framebuffer Write-Combining (MEM_ATTR_WC)!
                             a2 = typ.MEM_ATTR_WC
@@ -4115,7 +4115,7 @@ region text
                             end
                             addr @a2, net_rx_fpa
                             a0 = mem64[a2 + uid * 8]
-                            movi @a2, typ.GROUDON_HHDM_BASE
+                            movi @a2, typ.RUBY_HHDM_BASE
                             a0 += a2
                             addr @a2, net_rx_flen
                             a1:32 = mem32[a2 + uid * 4]
@@ -4841,7 +4841,7 @@ region text
                     t0 += a1
                     a1 = mem64[rec + DmaBufRec.pages_pa_va]
                     t0 = mem64[a1 + t0 * 8]
-                    movi @a1, typ.GROUDON_HHDM_BASE
+                    movi @a1, typ.RUBY_HHDM_BASE
                     t0 += a1
                     t0 += a0                            // HHDM VA of slice
                     a0 := t0
@@ -6780,9 +6780,9 @@ end
                             a2 = rem
                         end                                 // a2 = chunk
 
-                        // src_va = GROUDON_HHDM_BASE + pages_pa_va[pg] + poff
+                        // src_va = RUBY_HHDM_BASE + pages_pa_va[pg] + poff
                         a1 = mem64[pages_va + a0 * 8]
-                        movi @t0, typ.GROUDON_HHDM_BASE
+                        movi @t0, typ.RUBY_HHDM_BASE
                         a1 += t0
                         t0 = src_off
                         t0 &= 4095
@@ -6876,7 +6876,7 @@ end
                         end
                         addr @t0, disp_gpu_att_pa
                         mem64[t0] = r0
-                        movi @t1, typ.GROUDON_HHDM_BASE
+                        movi @t1, typ.RUBY_HHDM_BASE
                         r0 += t1
                         addr @t0, disp_gpu_att_va
                         mem64[t0] = r0
@@ -9137,7 +9137,7 @@ end
                             r0 = err.ERR_UNSUPPORTED
                         else
                             a0 = mem64[stack + frame.fpa]
-                            movi @t1, typ.GROUDON_HHDM_BASE
+                            movi @t1, typ.RUBY_HHDM_BASE
                             a0 += t1
                             a1 = mem64[stack + frame.flen]
                             invoke_ind @t0 // advise:contract lt.cb_hw_e1000e_tx_fn

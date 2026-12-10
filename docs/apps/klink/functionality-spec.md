@@ -1,8 +1,8 @@
 # Klink (`/apps/Settings.app`) — Functionality Specification
 
 > **Status:** Authoritative Clean-Room Functional Specification
-> **Target Component:** Klink (`user/apps/klink/` → `/apps/Settings.app`), running on Milotic (UIML + CSS + Kahlua) under the Rayquaza desktop session and Porygon compositor.
-> **Behavioral Baseline:** 1:1 user-facing functional parity with elementary OS 8 System Settings (Switchboard) and its 9 core settings panes, adapted cleanly to Groudon's capability model and TOML configuration architecture.
+> **Target Component:** Klink (`user/apps/klink/` → `/apps/Settings.app`), running on Milotic (UIML + CSS + Kahlua) under the Emerald desktop session and Porygon compositor.
+> **Behavioral Baseline:** 1:1 user-facing functional parity with elementary OS 8 System Settings (Switchboard) and its 9 core settings panes, adapted cleanly to Ruby's capability model and TOML configuration architecture.
 
 ---
 
@@ -63,7 +63,7 @@ When opened without a deep link, Klink displays the **All Settings** Home view i
   3. **Network & Wireless** — *Network*
   4. **Administration** — *Date & Time*, *System*
 - **Sorting Within Categories:** Plug tiles are sorted alphabetically by display name.
-- **Grid Layout:** Homogeneous flow grid with up to **5 tiles per row**, `12px` horizontal and vertical spacing. Each tile contains a large icon (`32px`/`48px` crisp GVEC) on the left and a left-aligned wrapping label on the right, with the plug's short description as its hover tooltip. All tiles share a uniform horizontal size group.
+- **Grid Layout:** Homogeneous flow grid with up to **5 tiles per row**, `12px` horizontal and vertical spacing. Each tile contains a large icon (`32px`/`48px` crisp VEX) on the left and a left-aligned wrapping label on the right, with the plug's short description as its hover tooltip. All tiles share a uniform horizontal size group.
 - **Activation:** Single-click (or keyboard focus + `Enter`/`Space`) opens the plug.
 - **Empty State:** If zero plugs are discoverable, the grid is replaced by a warning placeholder (`"No Settings Found"` — `"Install settings plugins and re-launch System Settings."`) and the search box is disabled.
 
@@ -125,11 +125,11 @@ The Home view HeaderBar centers a `Search Settings` entry (`max-width: 800px`).
 ### 3.1 Live State Read on Open
 
 - Every control initializes from the authoritative live system state rather than cached UI defaults:
-  - Desktop/Shell preferences from `/settings/desktop.toml` and live Rayquaza/Wingull/Pelipper state.
+  - Desktop/Shell preferences from `/settings/desktop.toml` and live Emerald/Wingull/Pelipper state.
   - Display topology, modes, scales, Night Light, and color filters from Porygon compositor state.
   - Input device settings, keymaps, and shortcuts from Porygon seat state.
-  - Notification rules and Do Not Disturb from the Rayquaza notification service.
-  - Wired/network status, addresses, routes, DNS, and byte counters from `network.gex`.
+  - Notification rules and Do Not Disturb from the Emerald notification service.
+  - Wired/network status, addresses, routes, DNS, and byte counters from `network.exe`.
   - Installed `.app` bundles, MIME/scheme defaults, startup entries, and capability overrides directly from `/apps/*.app` and policy storage.
   - Clock format, timezone, and RTC/NTP state from the system time service.
   - Hardware and OS specs from live kernel/sysinfo queries.
@@ -153,7 +153,7 @@ While Klink is open, it subscribes to live change notifications from the desktop
 
 ### 3.3 Persistence & Debouncing Rules
 
-- **Immediate Atomic Write:** Discrete controls (switches, radios, dropdowns, shortcut updates) commit immediately to their backing store and broadcast the change to Rayquaza/Porygon/Wingull/Pelipper.
+- **Immediate Atomic Write:** Discrete controls (switches, radios, dropdowns, shortcut updates) commit immediately to their backing store and broadcast the change to Emerald/Porygon/Wingull/Pelipper.
 - **Debounced Continuous Sliders:** Expensive global relayout operations — specifically **Desktop → Text → Size** (`text_scaling_factor`) — debounce writes by **300 ms** while dragging so the slider remains responsive without thrashing font caches on every pixel of pointer movement.
 - **Non-Re-Entrant Sync Guards:** Whenever an external signal updates a widget (e.g., minute tick updating Date/Time pickers, device state updating Network toggle, loading Wallpaper picture options), internal sync guards prevent echoing redundant writes back to the backend.
 
@@ -187,7 +187,7 @@ While Klink is open, it subscribes to live change notifications from the desktop
   - `Sunset to Sunrise` (uses local solar schedule)
   - Manual time range radio containing inline `From:` and `To:` time pickers (the time pickers are sensitive only when the manual radio is active; persisted as fractional hours `[0.0, 24.0)`).
 - **Accent Color:** Horizontal row of circular radio swatches with tooltips:
-  - **Rayquaza Calibrated Aqua Accents:** `Blue`, `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite` (matching Groudon's Aqua-named calibrated `100/300/500/700/900` Light/Dark ramps), plus **`Automatic based on wallpaper`** (derives accent from the dominant wallpaper hue).
+  - **Emerald Calibrated Aqua Accents:** `Blue`, `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite` (matching Ruby's Aqua-named calibrated `100/300/500/700/900` Light/Dark ramps), plus **`Automatic based on wallpaper`** (derives accent from the dominant wallpaper hue).
   - Selecting any swatch updates the entire desktop and Klink's own controls live.
 - **Accessibility & Motion Card:** Boxed two-row card with separators:
   - **Reduce Motion** — *"Disable animations in the window manager and some other interface elements."* (Maps to `reduce` vs `no-preference`).
@@ -484,7 +484,7 @@ Three multi-finger touchpad gesture sections, each with `Three fingers:` and `Fo
 - **Layout:** Horizontal split pane:
   - **Left Sidebar:**
     - Two grouped sections:
-      1. **Devices** — Physical network interfaces discovered from `network.gex` (e.g., `Wired`, `Wi-Fi`, `Modem`; excludes loopback and virtual bridge/container interfaces). Multiple adapters of the same type display their hardware description; a single wired adapter displays `"Wired"`.
+      1. **Devices** — Physical network interfaces discovered from `network.exe` (e.g., `Wired`, `Wi-Fi`, `Modem`; excludes loopback and virtual bridge/container interfaces). Multiple adapters of the same type display their hardware description; a single wired adapter displays `"Wired"`.
       2. **Virtual** — `Hotspot` (when wireless hardware is present), `VPN`, and `Proxy`.
     - Each row displays its device icon with a corner **status emblem overlay**:
       - Connected / Enabled → green checkmark (`emblem-enabled`)
@@ -551,7 +551,7 @@ Three multi-finger touchpad gesture sections, each with `Three fingers:` and `Fo
 - Selecting an app immediately updates default associations for every MIME type and URI scheme in that family.
 
 #### 4.7.2 Startup
-- Framed scrollable list of apps configured to launch automatically when Rayquaza starts, sorted alphabetically, with a per-row enable/disable switch.
+- Framed scrollable list of apps configured to launch automatically when Emerald starts, sorted alphabetically, with a per-row enable/disable switch.
 - **Empty State:** `"Launch Apps on Startup"` — *"Add apps to the Startup list by clicking the icon in the toolbar below."*
 - **Adding Startup Apps:**
   - Drag-and-drop `.app` bundles directly onto the list.
@@ -568,7 +568,7 @@ Selecting any app under **Apps** opens its dedicated `SettingsPage` (header disp
   - `Screenshot` — *"Take pictures of the display without asking first."*
   - `Wallpaper` — *"Set the wallpaper on the desktop and lock screen."*
 - **Advanced System Access Card** (*"Access to system features can be restricted to make apps more secure, but some apps may not function properly without it"*):
-  - Maps cleanly onto Groudon's least-privilege capability grants declared in `app.toml` (base graphical grants — Window, Fonts RO, Icons RO, Bundle RO — remain always granted; optional elevated grants are individually toggleable):
+  - Maps cleanly onto Ruby's least-privilege capability grants declared in `app.toml` (base graphical grants — Window, Fonts RO, Icons RO, Bundle RO — remain always granted; optional elevated grants are individually toggleable):
     - `Home Folder` / `Storage Folder` (`storage_folder`) — *"Including all documents, downloads, music, pictures, videos, and any hidden folders."*
     - `System Folders` — *"Including everyone's Home folders, but not including system internals."*
     - `Devices` — *"Manage all connected devices, such as webcams, microphones, and USB devices."*
@@ -616,7 +616,7 @@ Selecting any app under **Apps** opens its dedicated `SettingsPage` (header disp
 - **Layout:** Flat HeaderBar with centered homogeneous tab switcher: **Operating System**, **Hardware**, **Firmware**, **Drivers**.
 
 #### 4.9.1 Operating System Tab
-- **OS Identity Header:** Circular/badged OS logo (`48px`), bold OS name & version (e.g., **`Groudon OS` `0.1`**), optional platform subtitle, and selectable kernel & architecture string (e.g., `Groudon Kernel 0.1 (x86_64)` / `(aarch64)`).
+- **OS Identity Header:** Circular/badged OS logo (`48px`), bold OS name & version (e.g., **`Ruby OS` `0.1`**), optional platform subtitle, and selectable kernel & architecture string (e.g., `Ruby Kernel 0.1 (x86_64)` / `(aarch64)`).
 - **System Updates Card** (boxed two-row card):
   - **Row 1 — Status & Action:** Icon, status title, progress bar (when downloading), description/relative timestamp, optional `"Learn More…"` link (opens package details list or error details dialog), and context-sensitive action button:
     - `Up To Date` → `"Last checked <relative time>"` + **`Refresh`**

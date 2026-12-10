@@ -14,7 +14,7 @@ import "user/lib/gfx/blur_shadow.asm" as effects
 import "user/lib/gfx/font.asm" as font
 import "user/lib/gfx/jpeg.asm" as jpeg
 import "user/lib/grd1.asm" as grd1
-import "user/lib/rayquaza/protocol.asm" as proto
+import "user/lib/emerald/protocol.asm" as proto
 import "user/lib/milotic/types.asm" as mtypes
 import "user/lib/milotic/milotic.asm" as milotic
 import "user/kahlua/kahlua/kahlua_rt.asm" as krt
@@ -37,9 +37,9 @@ FONT_CACHE_CAP = 524288
 MEDIA_PIXELS_CAP = 12582912
 MEDIA_SCRATCH_CAP = 16777216
 MEDIA_VMO_BYTES = 29360128
-MEDIA_GVEC_MAX = 65536
-MAGIC_GFNT = 1414415943
-MAGIC_GVP2 = 844125767
+MEDIA_VEX_MAX = 65536
+MAGIC_GLYF = 1180257351
+MAGIC_VPK2 = 843796566
 MAGIC_GRD1 = 826561095
 NAT_UI_SET_TEXT = 100
 NAT_UI_SET_VALUE = 101
@@ -215,8 +215,8 @@ struct RunnerState, layout=c
     font_cache_ptr: u64
     vec_scratch_ptr: u64
     vec_scratch_len: u64
-    icon_gvec_ptr: u64
-    icon_gvec_len: u64
+    icon_vex_ptr: u64
+    icon_vex_len: u64
     toast_box_id: u32 // hydro: i32
     toast_label_id: u32 // hydro: i32
     toast_visible: u32
@@ -297,8 +297,8 @@ assert RunnerState.arena_base == 11224
 assert RunnerState.font_cache_ptr == 11232
 assert RunnerState.vec_scratch_ptr == 11240
 assert RunnerState.vec_scratch_len == 11248
-assert RunnerState.icon_gvec_ptr == 11256
-assert RunnerState.icon_gvec_len == 11264
+assert RunnerState.icon_vex_ptr == 11256
+assert RunnerState.icon_vex_len == 11264
 assert RunnerState.toast_box_id == 11272
 assert RunnerState.toast_label_id == 11276
 assert RunnerState.toast_visible == 11280
@@ -805,8 +805,8 @@ contract chooser_list_finish
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
     stack_net 0
 end
-// hydro: function probe_gvec_dims(ptr: *const u8, len: u64): (u32, u32)
-contract probe_gvec_dims
+// hydro: function probe_vex_dims(ptr: *const u8, len: u64): (u32, u32)
+contract probe_vex_dims
     inputs    abi.arg0, abi.arg1
     outputs   abi.ret0, abi.ret1
     clobbers  abi.volatile_gp, flags
@@ -1450,13 +1450,13 @@ parse_bundle_manifest:
             a0 := t0
             addr.near @t0, _hstr_1014
             a1 := t0
-            t0 = 9
+            t0 = 8
             a2 := t0
             invoke copy_bytes
             t0 := r_s1
             t0 += 12
             mem64[stack + frame.e0] = t0
-            t0 = 9
+            t0 = 8
             t1 = mem64[stack + frame.e0]
             mem32[t1] = t0
             t0 = mem64[stack + frame.l0]
@@ -10778,7 +10778,7 @@ handle_native:
             t0 = mem64[stack + frame.l46]
             t0 = mem64[t0]
             mem64[stack + frame.e0] = t0
-            movi @t0, 5139257352672334641
+            movi @t0, 3544421225650607442
             t1 := t0
             t0 = mem64[stack + frame.e0]
             if t0 == t1 then
@@ -10833,7 +10833,7 @@ handle_native:
             a2 := t0
             addr.near @t0, _hstr_8597
             a3 := t0
-            t0 = 18
+            t0 = 15
             a4 := t0
             invoke buf_append
             t0 := r0
@@ -16329,7 +16329,7 @@ chooser_list_finish:
     end
 
 align 4
-probe_gvec_dims:
+probe_vex_dims:
     do
         let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
         let r0 @ abi.ret0, r1 @ abi.ret1
@@ -18042,7 +18042,7 @@ decode_loaded_media:
             a1 := t0
             addr.near @t0, _hstr_14406
             a2 := t0
-            t0 = 9
+            t0 = 8
             a3 := t0
             addr_stack @t0, frame.l27
             a4 := t0
@@ -18064,7 +18064,7 @@ decode_loaded_media:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             t0 = mem8[t0]
-            t1 = 103
+            t1 = 118
             if t0 == t1 then
                 t0 = 1
             else
@@ -18079,7 +18079,7 @@ decode_loaded_media:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             t0 = mem8[t0]
-            t1 = 118
+            t1 = 101
             if t0 == t1 then
                 t0 = 1
             else
@@ -18095,7 +18095,7 @@ decode_loaded_media:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             t0 = mem8[t0]
-            t1 = 101
+            t1 = 120
             if t0 == t1 then
                 t0 = 1
             else
@@ -18111,22 +18111,6 @@ decode_loaded_media:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             t0 = mem8[t0]
-            t1 = 99
-            if t0 == t1 then
-                t0 = 1
-            else
-                t0 = 0
-            end
-            .L246:
-            if t0 == 0 then
-                goto .L245
-            end
-            t0 := r_s0
-            mem64[stack + frame.e0] = t0
-            t0 = 4
-            t1 = mem64[stack + frame.e0]
-            t0 += t1
-            t0 = mem8[t0]
             t1 = 32
             if t0 == t1 then
                 t0 = 1
@@ -18138,7 +18122,7 @@ decode_loaded_media:
             end
             t0 := r_s0
             mem64[stack + frame.e0] = t0
-            t0 = 4
+            t0 = 3
             t1 = mem64[stack + frame.e0]
             t0 += t1
             t0 = mem8[t0]
@@ -18154,7 +18138,7 @@ decode_loaded_media:
             end
             t0 := r_s0
             mem64[stack + frame.e0] = t0
-            t0 = 4
+            t0 = 3
             t1 = mem64[stack + frame.e0]
             t0 += t1
             t0 = mem8[t0]
@@ -18165,6 +18149,22 @@ decode_loaded_media:
                 t0 = 0
             end
             .L249:
+            .L246:
+            if t0 ~= 0 then
+                goto .L245
+            end
+            t0 := r_s0
+            a0 := t0
+            t0 = 0
+            a1 := t0
+            invoke read_u32_le
+            t0 := r0
+            movi @t1, 1113081174
+            if t0 == t1 then
+                t0 = 1
+            else
+                t0 = 0
+            end
             .L245:
             if t0 ~= 0 then
                 goto .L244
@@ -18175,7 +18175,7 @@ decode_loaded_media:
             a1 := t0
             invoke read_u32_le
             t0 := r0
-            movi @t1, 1128617543
+            movi @t1, 827868502
             if t0 == t1 then
                 t0 = 1
             else
@@ -18250,7 +18250,7 @@ decode_loaded_media:
             a0 := t0
             t0 = mem64[stack + frame.l24]
             a1 := t0
-            invoke probe_gvec_dims
+            invoke probe_vex_dims
             mem64[stack + frame.l29] = r0
             mem64[stack + frame.l30] = r1
             t0 = mem64[stack + frame.l0]
@@ -18374,7 +18374,7 @@ push_media_result:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_14625
+            addr.near @t0, _hstr_14626
             a2 := t0
             t0 = 2
             a3 := t0
@@ -18391,11 +18391,11 @@ push_media_result:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_14639
+            addr.near @t0, _hstr_14640
             a2 := t0
             t0 = 4
             a3 := t0
-            addr.near @t0, _hstr_14641
+            addr.near @t0, _hstr_14642
             a4 := t0
             t0 = 3
             a5 := t0
@@ -18405,13 +18405,13 @@ push_media_result:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_14649
+            addr.near @t0, _hstr_14650
             a2 := t0
             t0 = 4
             a3 := t0
-            addr.near @t0, _hstr_14651
+            addr.near @t0, _hstr_14652
             a4 := t0
-            t0 = 4
+            t0 = 3
             a5 := t0
             invoke set_table_str_field
             end
@@ -18419,7 +18419,7 @@ push_media_result:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_14659
+            addr.near @t0, _hstr_14660
             a2 := t0
             t0 = 5
             a3 := t0
@@ -18433,7 +18433,7 @@ push_media_result:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_14670
+            addr.near @t0, _hstr_14671
             a2 := t0
             t0 = 6
             a3 := t0
@@ -18447,7 +18447,7 @@ push_media_result:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_14681
+            addr.near @t0, _hstr_14682
             a2 := t0
             t0 = 5
             a3 := t0
@@ -18462,7 +18462,7 @@ push_media_result:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_14693
+            addr.near @t0, _hstr_14694
             a2 := t0
             t0 = 2
             a3 := t0
@@ -18505,7 +18505,7 @@ _hstr_986:
 _hstr_1000:
     byte 109, 97, 105, 110, 46, 108, 117, 97, 0
 _hstr_1014:
-    byte 105, 99, 111, 110, 46, 103, 118, 101, 99, 0
+    byte 105, 99, 111, 110, 46, 118, 101, 120, 0
 _hstr_1147:
     byte 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 0
 _hstr_1182:
@@ -18695,7 +18695,7 @@ _hstr_8563:
 _hstr_8576:
     byte 97, 97, 114, 99, 104, 54, 52, 0
 _hstr_8597:
-    byte 71, 114, 111, 117, 100, 111, 110, 32, 79, 83, 32, 48, 46, 49, 46, 48, 32, 40, 0
+    byte 82, 117, 98, 121, 32, 79, 83, 32, 48, 46, 49, 46, 48, 32, 40, 0
 _hstr_8621:
     byte 41, 32, 45, 32, 0
 _hstr_8648:
@@ -18833,23 +18833,23 @@ _hstr_13466:
 _hstr_13656:
     byte 118, 105, 101, 119, 98, 111, 120, 0
 _hstr_14406:
-    byte 105, 99, 111, 110, 46, 103, 118, 101, 99, 0
-_hstr_14625:
+    byte 105, 99, 111, 110, 46, 118, 101, 120, 0
+_hstr_14626:
     byte 111, 107, 0
-_hstr_14639:
+_hstr_14640:
     byte 107, 105, 110, 100, 0
-_hstr_14641:
+_hstr_14642:
     byte 112, 110, 103, 0
-_hstr_14649:
+_hstr_14650:
     byte 107, 105, 110, 100, 0
-_hstr_14651:
-    byte 103, 118, 101, 99, 0
-_hstr_14659:
+_hstr_14652:
+    byte 118, 101, 120, 0
+_hstr_14660:
     byte 119, 105, 100, 116, 104, 0
-_hstr_14670:
+_hstr_14671:
     byte 104, 101, 105, 103, 104, 116, 0
-_hstr_14681:
+_hstr_14682:
     byte 98, 121, 116, 101, 115, 0
-_hstr_14693:
+_hstr_14694:
     byte 111, 107, 0
 end

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Live 4-CPU SMP Kernel Resource Reclamation Soak Test (Wave 5A-2):
-Drives Groudon past EVERY fixed kernel pool ceiling:
+Drives Ruby past EVERY fixed kernel pool ceiling:
   - MAX_PROCS    = 32
   - MAX_VMSPACES = 32
   - MAX_JOBS     = 32
@@ -9,7 +9,7 @@ Drives Groudon past EVERY fixed kernel pool ceiling:
 
 Spawns 40 sequential isolated child pane processes (alternating `run clock` clean quit,
 `run clock` fault-crash `x`, and `run kahlua` Lua 5.5 eval + exit) PLUS 3 full `shell`
-crash-respawn cycles (which also respawn `agent.gex`!) — totaling >48 processes, >48 Jobs,
+crash-respawn cycles (which also respawn `agent.exe`!) — totaling >48 processes, >48 Jobs,
 >48 VmSpaces, and >190 VmObjs (including >48 W^X sealed exec VMOs whose HHDM aliases are
 unsealed, globally shootdown-flushed, and returned to PMM for reuse) on 4-CPU SMP!
 """
@@ -46,7 +46,7 @@ def main() -> int:
         "-cpu", "qemu64,+smep,+smap,+nx",
         "-smp", "4",
         "-m", "256M",
-        "-kernel", "build/groudon-pvh.elf",
+        "-kernel", "build/ruby-pvh.elf",
         "-initrd", "build/initrd-x64.img",
         "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
         "-serial", "stdio",
@@ -62,9 +62,9 @@ def main() -> int:
         p.stdin.flush()
 
     try:
-        ok, out = read_since(fd, 0, "groudon> ", out, timeout=10.0)
+        ok, out = read_since(fd, 0, "ruby> ", out, timeout=10.0)
         if not ok:
-            raise RuntimeError("did not reach initial groudon> prompt")
+            raise RuntimeError("did not reach initial ruby> prompt")
 
         # 1. 40 sequential child pane spawns (exceeding MAX_PROCS=32, MAX_JOBS=32, MAX_VMSPACES=32, MAX_VMOBJS=128!)
         pane_cycles = 40
@@ -97,7 +97,7 @@ def main() -> int:
                 ok, out = read_since(fd, p2, "crashed", out, timeout=6.0)
                 if not ok:
                     raise RuntimeError(f"cycle {i}/{pane_cycles}: crashed clock did not report crashed")
-                ok, out = read_since(fd, out.rfind("crashed"), "groudon> ", out, timeout=6.0)
+                ok, out = read_since(fd, out.rfind("crashed"), "ruby> ", out, timeout=6.0)
                 if not ok:
                     raise RuntimeError(f"cycle {i}/{pane_cycles}: prompt did not return after child fault")
             else:
@@ -119,14 +119,14 @@ def main() -> int:
         if not ok:
             raise RuntimeError("shell did not stay alive (restarts=0) after 40 child cycles")
 
-        # 3. 3 full shell crash-respawn cycles (respawns BOTH shell.gex and agent.gex; exercises FaultRecord + sealed VMO reuse!)
+        # 3. 3 full shell crash-respawn cycles (respawns BOTH shell.exe and agent.exe; exercises FaultRecord + sealed VMO reuse!)
         for r in range(1, 4):
             pos = len(out)
             send("crash\n")
             ok, out = read_since(fd, pos, "[overseer] shell crashed; restarting", out, timeout=8.0)
             if not ok:
                 raise RuntimeError(f"crash-respawn {r}/3: missing overseer crash notice")
-            ok, out = read_since(fd, pos, "groudon> ", out, timeout=8.0)
+            ok, out = read_since(fd, pos, "ruby> ", out, timeout=8.0)
             if not ok:
                 raise RuntimeError(f"crash-respawn {r}/3: shell did not respawn cleanly")
 

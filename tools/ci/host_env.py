@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-machine host discovery & preflight checks for Groudon build/test scripts.
+"""Cross-machine host discovery & preflight checks for Ruby build/test scripts.
 
 Resolves toolchain binaries (kyogre, hydro), UEFI firmware (OVMF, AAVMF),
 QEMU commands, and writable temporary directories across Linux distros
@@ -88,7 +88,7 @@ def find_kyogre() -> Path:
         return found
     raise FileNotFoundError(
         "Could not locate `kyogre` binary. Set KYOGRE=/path/to/kyogre or place the "
-        "kyogre checkout beside groudon (../kyogre/kyogre)."
+        "kyogre checkout beside ruby (../kyogre/kyogre)."
     )
 
 
@@ -98,7 +98,7 @@ def find_hydro() -> Path:
         return found
     raise FileNotFoundError(
         "Could not locate `hydro` binary. Set HYDRO=/path/to/hydro or place the "
-        "kyogre checkout beside groudon (../kyogre/hydro)."
+        "kyogre checkout beside ruby (../kyogre/hydro)."
     )
 
 
@@ -368,7 +368,7 @@ def check_gui_prereqs(arch: str | None = None, gui_display: str | None = None) -
 def run_doctor() -> int:
     ok = True
     target = default_guest_arch()
-    print(f"[GROUDON DOCTOR] Host environment discovery (host={platform.system()} {platform.machine()}, default_arch={target}):")
+    print(f"[RUBY DOCTOR] Host environment discovery (host={platform.system()} {platform.machine()}, default_arch={target}):")
 
     ky = _find_tool("KYOGRE", "kyogre")
     hy = _find_tool("HYDRO", "hydro")
@@ -441,7 +441,7 @@ def run_doctor() -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Groudon cross-machine environment probe")
+    ap = argparse.ArgumentParser(description="Ruby cross-machine environment probe")
     ap.add_argument("--doctor", action="store_true", help="Print full host environment report")
     ap.add_argument("--check-gui", action="store_true", help="Verify QEMU GUI + VirtIO-GPU prereqs")
     ap.add_argument("--arch", default=None, help="Target guest arch for --check-gui (auto|x86_64|aarch64)")

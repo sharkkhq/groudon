@@ -1,6 +1,6 @@
 # 09 — Hardware Bring-Up Ladder, Milestones & Verification Gates
 
-> **Core Contract:** Every Groudon milestone (`M0`–`M8`) closes only when both `x86_64` and `aarch64` pass automated static contract proofs (`G0`–`G1`), dual-arch CI parity (`G2`–`G5`), hardware-rung checks, and adversarial behavioral suites (`B1`–`B5`)—zero hand-waved bring-up and zero untested silicon leaps.
+> **Core Contract:** Every Ruby milestone (`M0`–`M8`) closes only when both `x86_64` and `aarch64` pass automated static contract proofs (`G0`–`G1`), dual-arch CI parity (`G2`–`G5`), hardware-rung checks, and adversarial behavioral suites (`B1`–`B5`)—zero hand-waved bring-up and zero untested silicon leaps.
 
 ---
 
@@ -26,11 +26,11 @@ Once activated by its introducing milestone, a release gate is permanently manda
 
 ## 2. Five-Rung Hardware Bring-Up Ladder
 
-Groudon climbs one hardware complexity rung at a time. Each rung isolates a distinct risk class (boot/MMU, full I/O loop, real x86-64 silicon/IOMMU, non-coherent ARM64 DMA/SMMU, and GPU acceleration) before advancing.
+Ruby climbs one hardware complexity rung at a time. Each rung isolates a distinct risk class (boot/MMU, full I/O loop, real x86-64 silicon/IOMMU, non-coherent ARM64 DMA/SMMU, and GPU acceleration) before advancing.
 
 | Rung | Target Platform | Hardware Surface Brought Up | Key Engineering Rule & Exit Proof |
 | :---: | :--- | :--- | :--- |
-| **Rung 1** | **QEMU Q35/OVMF** (`x86_64`) & **QEMU `virt`** (`aarch64`) | Direct CI shims + UEFI (`BOOTX64.EFI`/`BOOTAA64.EFI`), serial (`NS16550`/`PL011`), LAPIC/IOAPIC & GICv3/ITS, TSC-deadline & Generic Timer, `INIT`–`SIPI`–`SIPI` & PSCI `CPU_ON`, **modern VirtIO 1.x PCI** on **both** arches. | Modern VirtIO PCI on both arches eliminates maintaining two separate transports (`virtio-mmio` vs `virtio-pci`) during bring-up; both boots produce identical `GroudonBootInfo` v1 (`02-boot-and-platform.md`). |
+| **Rung 1** | **QEMU Q35/OVMF** (`x86_64`) & **QEMU `virt`** (`aarch64`) | Direct CI shims + UEFI (`BOOTX64.EFI`/`BOOTAA64.EFI`), serial (`NS16550`/`PL011`), LAPIC/IOAPIC & GICv3/ITS, TSC-deadline & Generic Timer, `INIT`–`SIPI`–`SIPI` & PSCI `CPU_ON`, **modern VirtIO 1.x PCI** on **both** arches. | Modern VirtIO PCI on both arches eliminates maintaining two separate transports (`virtio-mmio` vs `virtio-pci`) during bring-up; both boots produce identical `RubyBootInfo` v1 (`02-boot-and-platform.md`). |
 | **Rung 2** | **Complete QEMU I/O Loop** | UEFI GOP, VirtIO-GPU 2D, VirtIO-Input (kbd/tablet), VirtIO-Blk, VirtIO-Net, VirtIO-RNG, `initrd.lz4`, `GFS`, restartable `netd` (`06-display-input-and-gpu.md`, `07-storage-fs-and-networking.md`). | Full userspace stack runs end-to-end (Rotom direct + 2-window compositor, Regigigas HTTP/WS + `GFS` transactions + CPU compute fallback) before touching physical silicon. |
 | **Rung 3** | **One Real `x86_64` Desktop** | Fixed UEFI desktop: ACPI `MADT`/`MCFG`/`HPET`/`FADT`/`DMAR` (Intel VT-d) or `IVRS` (AMD-Vi), PCIe ECAM + MSI-X, NVMe (`BlockVolume`), xHCI USB HID, one known wired NIC (Intel I210 / e1000e), UEFI GOP. | **Zero legacy PIC, PIT, or PS/2 dependency.** Proves real VT-d/AMD-Vi DMA translation, NVMe `BLOCK_OP_FLUSH`/`BLOCK_F_FUA` media durability, and GOP scanout on physical hardware. |
 | **Rung 4** | **One Real `aarch64` Platform** | Fixed UEFI/SBSA-class board with PCIe, reachable UART serial, GICv3 + ITS, PSCI, SMMUv3 (`IORT`), known NVMe, xHCI USB HID, and wired NIC. | Explicitly verifies **non-coherent DMA cache visibility** (`dmabuf_sync` `dc cvac`/`dc ivac`) and SMMUv3 teardown + page quarantine (`03-memory-and-vmm.md`) **before** attempting phone-class SoCs. |
@@ -48,11 +48,11 @@ Each milestone maps to its blocking Kyogre toolchain gaps (`GAP-K1`..`GAP-K8`, `
 
 | Milestone | Rung / Gaps | Deliverable Scope | Required Gates | Measurable Exit Criteria (Both Arches) |
 | :---: | :---: | :--- | :---: | :--- |
-| **`M0`** | Rung 1 / `GAP-K1`, `GAP-K2` | **Dual-Arch Higher-Half Heartbeat** — `boot/direct/{x86_64_pvh,aarch64_fdt}.asm` + `kmain` @ `0xFFFF_FFFF_8000_0000`, `GroudonBootInfo` v1 validation, early serial, `spine.asm` `--emit bin`. | `G0`, `G2`, `G5` | Direct shims boot QEMU in `< 200 ms`, emit deterministic `[GROUDON] M0 OK arch=...` serial banner, exit cleanly, and pass `kyogre check` in `< 2 s` CI (`02-boot-and-platform.md`). |
+| **`M0`** | Rung 1 / `GAP-K1`, `GAP-K2` | **Dual-Arch Higher-Half Heartbeat** — `boot/direct/{x86_64_pvh,aarch64_fdt}.asm` + `kmain` @ `0xFFFF_FFFF_8000_0000`, `RubyBootInfo` v1 validation, early serial, `spine.asm` `--emit gex`. | `G0`, `G2`, `G5` | Direct shims boot QEMU in `< 200 ms`, emit deterministic `[RUBY] M0 OK arch=...` serial banner, exit cleanly, and pass `kyogre check` in `< 2 s` CI (`02-boot-and-platform.md`). |
 | **`M1`** | Rung 1 / `GAP-K3`, `GAP-K4` | **Memory, Traps & Static Stack Proofs** — PMM buddy (`order 0..10`), W^X 4-level VMM, RAM-only HHDM, `VM_GUARD_BOTH`, IDT/`VBAR_EL1`, LAPIC/GICv3 timer, `std/slab.asm` + `std/arena.asm`, `ExFixupTable[]`, `ktest` core. | `G0`–`G3`, `G5` | `ktest --suite=m1` passes 100%: buddy coalescing stress, PTE W^X & zero-MMIO-in-HHDM audit, SMEP/SMAP & PAN/PXN/UXN checks, `copy_{from,to}_user` fault injection → `ERR_FAULT`, timer IRQ accuracy within `±1 ms`, and `G1` `<= 12 KiB` proof green (`03-memory-and-vmm.md`, `04-arch-hal-traps-and-scheduling.md`). |
-| **`M2`** | Rung 1 / `GAP-K5` | **Self-Contained UEFI Bootloaders** — `BOOTX64.EFI` & `BOOTAA64.EFI` via `std/pe64.asm` (100% PIC + minimal `.reloc`, `Subsystem = 10`), ESP load of `groudon.elf` + `initrd.lz4`, GOP console, `ExitBootServices()` retry loop. | `G0`–`G3`, `G5` | Byte-identical `groudon-{x64,arm64}.elf` boots under OVMF & AAVMF VVFAT with GOP linear framebuffer active, `0` UEFI Runtime Services calls post-exit, and `ktest --suite=m2` proving `GroudonBootInfo` v1 parity with `M0` direct shims (`02-boot-and-platform.md`). |
+| **`M2`** | Rung 1 / `GAP-K5` | **Self-Contained UEFI Bootloaders** — `BOOTX64.EFI` & `BOOTAA64.EFI` via `std/pe64.asm` (100% PIC + minimal `.reloc`, `Subsystem = 10`), ESP load of `ruby.exe` + `initrd.lz4`, GOP console, `ExitBootServices()` retry loop. | `G0`–`G3`, `G5` | Byte-identical `ruby-{x64,arm64}.exe` boots under OVMF & AAVMF VVFAT with GOP linear framebuffer active, `0` UEFI Runtime Services calls post-exit, and `ktest --suite=m2` proving `RubyBootInfo` v1 parity with `M0` direct shims (`02-boot-and-platform.md`). |
 | **`M3`** | Rung 1 / `GAP-K6`, `GAP-K7` | **SMP & Pinned `CpuLocal`** — `INIT`–`SIPI`–`SIPI` (`x86_64`) & PSCI `CPU_ON` (`aarch64`), `CpuLocal[MAX_CPUS]` pinned in `r15`/`x28` with mandatory IRQ reload, per-CPU page/slab magazines, `TLB_SHOOTDOWN` & `RESCHED` IPIs. | `G0`–`G5` | `-smp 4` brings all 4 CPUs online within `500 ms` on both arches; `ktest --suite=m3` completes 100k cross-CPU `SpinLock`/magazine/TLB-shootdown ops + deliberate `r15`/`x28` clobber-under-IRQ torture with `0` faults or deadlocks (`04-arch-hal-traps-and-scheduling.md`). |
-| **`M4`** | Rung 1 / — | **Job-Fair Scheduler & First Userspace** — `Job`/`Proc`/`Thread`, `proc_spawn` + ELF64 loader from `initrd.lz4`, `GroudonSysPage` (`0x0000_7FFF_FFFF_0000`), `syscall`/`svc #0` dual-return ABI, `(VmObj, offset)` futexes, `FaultRecord`. | `G0`–`G5`, `B3` | Ring-3 / EL0 test binary loaded from `initrd.lz4` verifies `GroudonSysPage` SeqLock clock monotonicity, job-fair 50/50 CPU split (`±5%`) between a 32-thread `Job` and a 1-thread `Job` pinned to one contended CPU (and on unpinned 4-core work-conserving SMP, the 1-thread `Job` receives its full 1 core unstarved while the 32-thread `Job` utilizes remaining cores), `VM_GUARD_BOTH` + `B3` zero-overcommit, cross-VA futexes, and `PROC_HALT` `FaultRecord` latching (`05-syscall-abi-ports-and-ipc.md`). |
+| **`M4`** | Rung 1 / — | **Job-Fair Scheduler & First Userspace** — `Job`/`Proc`/`Thread`, `proc_spawn` + ELF64 loader from `initrd.lz4`, `RubySysPage` (`0x0000_7FFF_FFFF_0000`), `syscall`/`svc #0` dual-return ABI, `(VmObj, offset)` futexes, `FaultRecord`. | `G0`–`G5`, `B3` | Ring-3 / EL0 test binary loaded from `initrd.lz4` verifies `RubySysPage` SeqLock clock monotonicity, job-fair 50/50 CPU split (`±5%`) between a 32-thread `Job` and a 1-thread `Job` pinned to one contended CPU (and on unpinned 4-core work-conserving SMP, the 1-thread `Job` receives its full 1 core unstarved while the 32-thread `Job` utilizes remaining cores), `VM_GUARD_BOTH` + `B3` zero-overcommit, cross-VA futexes, and `PROC_HALT` `FaultRecord` latching (`05-syscall-abi-ports-and-ipc.md`). |
 | **`M5`** | Rung 1–2 / — | **Capabilities, Ports, IPC & `Console`** — `Handle` monotonic attenuation (`RIGHT_*`), `Port` admission reservation & coalescing, `port_timer`, `port_cancel`, `ChannelEnd` move-on-enqueue, `ByteStream` half-close, `Console` pairing. | `G0`–`G5`, `B3`, `B4` | `B4` lifecycle/completion race suite passes 100% on `-smp 4` both arches; Rotom headless/console test spawns child via `proc_spawn`, sends `CON_RESIZE`, drains nonblocking `ByteStream` flood without deadlock, and observes child `FaultRecord` on exit (`01-architecture-and-objects.md`, `05-syscall-abi-ports-and-ipc.md`). |
 | **`M6`** | Rung 2 / — | **Full QEMU I/O, `GFS`, Display & `netd`** — PCIe ECAM/MSI-X, `virtio-{blk,net,gpu,input,rng}`, `BlockVolume`, `GFS` (`fs_tx_begin`/`fs_tx_stage`/`fs_tx_commit`), `DisplayLease`/`PresentEndpoint`, `InputEvent`, `netd` userspace TCP/IP. | `G0`–`G5`, `B1`–`B5` | Rung 2 complete: `GFS` passes torn-write/power-loss matrix; 2-guest QEMU TAP passes TCP/UDP throughput & `netd` crash-restart (`ERR_PEER_CLOSED`); Rotom runs direct scanout + 2-window compositor (`B1`); Regigigas serves HTTP/WS + CPU compute (`B2`); `B5` DMA quarantine passes (`06-display-input-and-gpu.md`, `07-storage-fs-and-networking.md`). |
 | **`M7`** | Rung 2 / `GAP-K8` | **Direct-Hardware Userspace & Hydro Pilot** — Mapped SPSC SQ/CQ `Port` rings (`port_ring_attach`) benchmarked vs `port_submit_batch`; first portable `L2`–`L5` subsystem migrated to Hydro Phase 1b. | `G0`–`G5`, `B1`–`B5` | Mapped SPSC SQ/CQ ring achieves `>= 2x` ops/sec throughput (or `<= 50%` kernel CPU cycles per op) compared to `port_submit_batch` on the `BlockVolume`/`NetQueue` microbench with zero TOCTOU regressions; migrated Hydro module builds via `--emit bin` and clears identical `G0`–`G5` + `B1`–`B5` gates (`08-kyogre-toolchain-and-gaps.md`). |
@@ -64,7 +64,7 @@ Every milestone closes only when its built artifacts and targeted canonical erro
 
 | Milestone | Required CI Artifacts | Mandatory Error-Path & Invariant Assertions |
 | :---: | :--- | :--- |
-| **`M0`** | `groudon-pvh.elf`, `Image`, `groudon-{x64,arm64}.elf` | Bad `GroudonBootInfo` magic/version/overlap triggers deterministic `[BOOT-FAIL]` halt; valid boot prints arch banner & CI wrapper exits `0` (`x86_64` `isa-debug-exit` raw `33` → `0`, `aarch64` `[KTEST-RESULT] PASS` + PSCI `SYSTEM_OFF` → `0`). |
+| **`M0`** | `ruby-pvh.elf`, `Image`, `ruby-{x64,arm64}.exe` | Bad `RubyBootInfo` magic/version/overlap triggers deterministic `[BOOT-FAIL]` halt; valid boot prints arch banner & CI wrapper exits `0` (`x86_64` `isa-debug-exit` raw `33` → `0`, `aarch64` `[KTEST-RESULT] PASS` + PSCI `SYSTEM_OFF` → `0`). |
 | **`M1`** | `M0` artifacts + `ktest` `m1` suite | `copy_{from,to}_user` faults → `ERR_FAULT`; `WX` map rejected → `ERR_INVAL`; unaligned/OOB PMM/VMM ops → `ERR_INVAL`/`ERR_OOM`/`ERR_RANGE`. |
 | **`M2`** | `BOOTX64.EFI`, `BOOTAA64.EFI`, VVFAT ESPs | `ExitBootServices()` key-mismatch retry succeeds; zero UEFI Runtime calls; GOP descriptor fields match OVMF/AAVMF mode. |
 | **`M3`** | `M2` artifacts + `-smp 4` `ktest` `m3` suite | Concurrent PMM magazine drain/refill + TLB shootdowns across 4 CPUs; `r15`/`x28` reload verified after synthetic IRQ clobber. |
@@ -78,7 +78,7 @@ Every milestone closes only when its built artifacts and targeted canonical erro
 
 ## 4. Five Mandatory Behavioral Acceptance Suites (`B1`–`B5`)
 
-These adversarial end-to-end suites verify Groudon's architectural contracts (`01-architecture-and-objects.md`) under stress and fault injection rather than happy-path unit tests. Every suite runs on both `x86_64` and `aarch64` once activated:
+These adversarial end-to-end suites verify Ruby's architectural contracts (`01-architecture-and-objects.md`) under stress and fault injection rather than happy-path unit tests. Every suite runs on both `x86_64` and `aarch64` once activated:
 
 | Suite | Target Domain | Objects & Syscalls Exercised | Adversarial Scenario & Fault Injection | Concrete Pass Criterion |
 | :---: | :--- | :--- | :--- | :--- |
@@ -105,7 +105,7 @@ To keep `B1`–`B5` 100% deterministic and free of timing-flaky sleeps, `--ktest
 
 ### 5.1 In-Kernel `ktest` Runner & Deterministic QEMU Exit
 
-Passing `--ktest` (or `--ktest=<suite>`) via `GroudonBootInfo.cmdline_phys` routes `kmain` into `src/l5_sys/ktest.asm` once milestone initialization completes. Each `KtestCase` runs under a per-test watchdog timer, emits structured `[KTEST] PASS|FAIL <name> err=<i32> us=<u64>` lines on early serial, and exits QEMU deterministically:
+Passing `--ktest` (or `--ktest=<suite>`) via `RubyBootInfo.cmdline_phys` routes `kmain` into `src/l5_sys/ktest.asm` once milestone initialization completes. Each `KtestCase` runs under a per-test watchdog timer, emits structured `[KTEST] PASS|FAIL <name> err=<i32> us=<u64>` lines on early serial, and exits QEMU deterministically:
 
 - **`x86_64` Exit:** Writes `(code & 0xFF)` to QEMU `isa-debug-exit` I/O port `0xF4` (QEMU host exit = `(code << 1) | 1`: `0x10` → raw `33` = **PASS**, `0x11` → raw `35` = **FAIL**, `0x12` → raw `37` = **TIMEOUT/PANIC**); the CI wrapper normalizes raw `isa-debug-exit` status (`33` → wrapper exit `0`, `35` → `1`, `37` → `2`).
 - **`aarch64` Exit:** Emits `[KTEST-RESULT] PASS|FAIL passed=<u32> failed=<u32>` and invokes PSCI `SYSTEM_OFF` (`0x8400_0008` via `hvc #0`/`smc #0` per `BOOT_FLAG_PSCI_HVC`), or QEMU `-semihosting` `SYS_EXIT`; the CI wrapper normalizes `[KTEST-RESULT] PASS` + PSCI `SYSTEM_OFF` → wrapper exit `0` (`FAIL`/timeout → non-zero).
@@ -148,7 +148,7 @@ assert KtestSummary.elapsed_us.OFF == 16
 | CI Lane | Trigger | `x86_64` Configuration | `aarch64` Configuration | Target Budget |
 | :--- | :--- | :--- | :--- | :---: |
 | **Static (`G0`/`G1`/`G5`)** | Every PR | `kyogre check --target sysv_x64,aapcs64 --contracts` + W^X / DAG / LOC lint | *(unified dual-target pass)* | `< 2 s` |
-| **Fast Direct (`M0`–`M7`, `G3` Positive)** | Every PR | `qemu-system-x86_64 -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -kernel build/groudon-pvh.elf -device isa-debug-exit,iobase=0xf4,iosize=0x04 -nographic` (`-cpu max` under KVM; attach `-initrd build/initrd.lz4` for `M4`–`M7`) | `qemu-system-aarch64 -M virt,gic-version=3 -cpu max -kernel build/Image -nographic` (primary `G3` lane: ARMv8.1 `PAN` + LSE; attach `-initrd build/initrd.lz4` for `M4`–`M7`) | `~80 ms` boot / `< 15 s` |
+| **Fast Direct (`M0`–`M7`, `G3` Positive)** | Every PR | `qemu-system-x86_64 -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -kernel build/ruby-pvh.elf -device isa-debug-exit,iobase=0xf4,iosize=0x04 -nographic` (`-cpu max` under KVM; attach `-initrd build/initrd.lz4` for `M4`–`M7`) | `qemu-system-aarch64 -M virt,gic-version=3 -cpu max -kernel build/Image -nographic` (primary `G3` lane: ARMv8.1 `PAN` + LSE; attach `-initrd build/initrd.lz4` for `M4`–`M7`) | `~80 ms` boot / `< 15 s` |
 | **ARMv8.0 Compat (`M1`+, `GAP-K6`)** | Every PR (`M1`+) | *(n/a — `x86_64` baseline pinned above)* | `qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a72 -kernel build/Image -nographic` (ARMv8.0 LL/SC + no-HW-PAN lane verifying `GAP-K6` LL/SC atomics and software `ldtr`/`sttr` user-access isolation; attach `-initrd build/initrd.lz4` for `M4`–`M7`) | `< 15 s` |
 | **UEFI VVFAT (`M2`+)** | Every PR | `qemu-system-x86_64 -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -drive if=pflash,readonly=on,file=OVMF_CODE.fd -drive format=raw,file=fat:rw:build/esp-x64` (`-cpu max` under KVM) | `qemu-system-aarch64 -M virt,gic-version=3 -cpu max -bios AAVMF_CODE.fd -drive format=raw,file=fat:rw:build/esp-arm64` | `< 25 s` |
 | **SMP Stress (`G4`, `B4`)** | PR / Nightly | Q35 with `-cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -smp 4` (`-cpu max` when `/dev/kvm` available + TCG fallback; attach `-initrd build/initrd.lz4` for `M4`–`M7`) | `virt,gic-version=3 -smp 4 -cpu max` (weak-ordering TCG + KVM on ARM64 runners; attach `-initrd build/initrd.lz4` for `M4`–`M7`) | `30 s` / `10 m` |
@@ -156,10 +156,10 @@ assert KtestSummary.elapsed_us.OFF == 16
 
 ```bash
 # Canonical local dual-arch SMP, M4-M7 initrd, ARMv8.0 compat & UEFI smoke runs (mirrors PR CI lanes)
-qemu-system-x86_64  -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -smp 4 -m 512M -kernel build/groudon-pvh.elf -append "--ktest=m3" -device isa-debug-exit,iobase=0xf4,iosize=0x04 -nographic
+qemu-system-x86_64  -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -smp 4 -m 512M -kernel build/ruby-pvh.elf -append "--ktest=m3" -device isa-debug-exit,iobase=0xf4,iosize=0x04 -nographic
 qemu-system-aarch64 -M virt,gic-version=3 -cpu max -smp 4 -m 512M -kernel build/Image -append "--ktest=m3" -semihosting -nographic
 qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a72 -smp 4 -m 512M -kernel build/Image -append "--ktest=m1" -semihosting -nographic
-qemu-system-x86_64  -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -smp 4 -m 512M -kernel build/groudon-pvh.elf -initrd build/initrd.lz4 -append "--ktest=m6" -device isa-debug-exit,iobase=0xf4,iosize=0x04 -nographic
+qemu-system-x86_64  -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -smp 4 -m 512M -kernel build/ruby-pvh.elf -initrd build/initrd.lz4 -append "--ktest=m6" -device isa-debug-exit,iobase=0xf4,iosize=0x04 -nographic
 qemu-system-aarch64 -M virt,gic-version=3 -cpu max -smp 4 -m 512M -kernel build/Image -initrd build/initrd.lz4 -append "--ktest=m6" -semihosting -nographic
 qemu-system-x86_64  -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -m 512M -drive if=pflash,readonly=on,file=OVMF_CODE.fd -drive format=raw,file=fat:rw:build/esp-x64 -nographic
 qemu-system-aarch64 -M virt,gic-version=3 -cpu max -m 512M -bios AAVMF_CODE.fd -drive format=raw,file=fat:rw:build/esp-arm64 -nographic
@@ -167,21 +167,21 @@ qemu-system-aarch64 -M virt,gic-version=3 -cpu max -m 512M -bios AAVMF_CODE.fd -
 
 ### 5.3 Defogger (`kdp`/`rsp`/`ktr`) & QEMU `-s -S` Debugging Workflow
 
-Groudon debugs bare-metal faults using Kyogre's native **Defogger** suite (`tools/defogger/` — `08-kyogre-toolchain-and-gaps.md`) attached to QEMU's GDB remote stub (`-s -S` on TCP `:1234`), requiring zero external C debugger toolchain:
+Ruby debugs bare-metal faults using Kyogre's native **Defogger** suite (`tools/defogger/` — `08-kyogre-toolchain-and-gaps.md`) attached to QEMU's GDB remote stub (`-s -S` on TCP `:1234`), requiring zero external C debugger toolchain:
 
 ```bash
 # 1. Start frozen guest with interrupt/fault trace logging (x86_64 or aarch64)
-qemu-system-x86_64  -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -kernel build/groudon-pvh.elf -append "--ktest=m1" -nographic -s -S -d int,guest_errors -D /tmp/qemu-x64.log
+qemu-system-x86_64  -M q35 -cpu qemu64,+smep,+smap,+nx,+pcid,+invpcid -kernel build/ruby-pvh.elf -append "--ktest=m1" -nographic -s -S -d int,guest_errors -D /tmp/qemu-x64.log
 qemu-system-aarch64 -M virt,gic-version=3 -cpu max -kernel build/Image -append "--ktest=m1" -nographic -s -S -d int,guest_errors -D /tmp/qemu-arm64.log
 
 # 2. Attach Defogger (kdp/rsp) with .map symbols and capture instruction/trap trace (ktr)
-kdp attach tcp://127.0.0.1:1234 --map build/groudon-x64.map --arch x86_64
-kdp attach tcp://127.0.0.1:1234 --map build/groudon-arm64.map --arch aarch64
-ktr record --until-trap --out /tmp/groudon-m1.ktr
+kdp attach tcp://127.0.0.1:1234 --map build/ruby-x64.map --arch x86_64
+kdp attach tcp://127.0.0.1:1234 --map build/ruby-arm64.map --arch aarch64
+ktr record --until-trap --out /tmp/ruby-m1.ktr
 ```
 
 - **Phys→Virt Transition (`GAP-K7`):** Until `kdp`/`rsp` implements automatic higher-half base switching, set physical breakpoints in the early boot trampoline and switch symbol base to `0xFFFF_FFFF_8000_0000` immediately after `CR3`/`TTBR1_EL1` activation.
-- **Fault Inspection & Optional DWARF:** Inspect pinned `CpuLocal` directly through `r15` (`x86_64`) or `x28` (`aarch64`), dump `TrapFrame` + `FaultRecord` + `ExFixupTable[]` match state, and use the non-gating `groudon.debug.elf` (`--emit obj` + `lld`, `08-kyogre-toolchain-and-gaps.md`) only when DWARF inspection is needed alongside Defogger.
+- **Fault Inspection & Optional DWARF:** Inspect pinned `CpuLocal` directly through `r15` (`x86_64`) or `x28` (`aarch64`), dump `TrapFrame` + `FaultRecord` + `ExFixupTable[]` match state, and use the non-gating `ruby.debug.elf` (`--emit obj` + `lld`, `08-kyogre-toolchain-and-gaps.md`) only when DWARF inspection is needed alongside Defogger.
 
 ### 5.4 Real-Silicon Verification Evidence (`M8` Sign-Off)
 
@@ -194,10 +194,10 @@ Closing `M8` archives four reproducible artifacts per physical target alongside 
 ### Cross-References
 
 - Capability object model, rights, `proc_spawn`, and canonical errors (`OK`..`ERR_RANGE`): `01-architecture-and-objects.md`
-- `GroudonBootInfo` v1, UEFI PE32+ loaders, direct CI shims, and SMP bring-up: `02-boot-and-platform.md`
+- `RubyBootInfo` v1, UEFI PE32+ loaders, direct CI shims, and SMP bring-up: `02-boot-and-platform.md`
 - Zero-overcommit VMM, RAM-only HHDM, `DmaBuf` quarantine, and `ExFixupTable[]`: `03-memory-and-vmm.md`
 - Pinned `CpuLocal`, `12 KiB` static stack proof, job-fair scheduler, and `FaultRecord`: `04-arch-hal-traps-and-scheduling.md`
-- Unified syscall ABI, `GroudonSysPage`, `Port` backpressure/SQ-CQ rings, and `Console`: `05-syscall-abi-ports-and-ipc.md`
+- Unified syscall ABI, `RubySysPage`, `Port` backpressure/SQ-CQ rings, and `Console`: `05-syscall-abi-ports-and-ipc.md`
 - `Surface`/`PresentEndpoint`/`InputEvent` ABI and 3-part GPU Security Gate: `06-display-input-and-gpu.md`
 - Mediated `BlockVolume`, `GFS` transactions, and restartable `netd`: `07-storage-fs-and-networking.md`
 - `--emit bin` pipeline, `kyogre check --contracts`, `GAP-K1`..`GAP-K8`, and Defogger: `08-kyogre-toolchain-and-gaps.md`

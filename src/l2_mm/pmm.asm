@@ -117,22 +117,22 @@ region text
             let base_v @ abi.t0, len_v @ abi.t1, r0 @ abi.ret0, r1 @ abi.ret1
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
-                cur = mem64[boot + bi.GroudonBootInfo.mmap_phys]
-                movi @base_v, typ.GROUDON_HHDM_BASE
+                cur = mem64[boot + bi.RubyBootInfo.mmap_phys]
+                movi @base_v, typ.RUBY_HHDM_BASE
                 cur += base_v
-                cnt:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+                cnt:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
                 low_base = 0
                 low_len = 0
                 any_base = 0
                 any_len = 0
 
                 while cnt ~= 0 do
-                    kind:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                    kind:32 = mem32[cur + bi.RubyMemRegion.kind]
                     if kind:32 == bi.MEM_REGION_USABLE then
-                        base_v = mem64[cur + bi.GroudonMemRegion.base]
-                        len_v = mem64[cur + bi.GroudonMemRegion.len]
+                        base_v = mem64[cur + bi.RubyMemRegion.base]
+                        len_v = mem64[cur + bi.RubyMemRegion.len]
                         // Clip to HHDM limit (< 64 TiB)
-                        movi @cap_v, typ.GROUDON_HHDM_LIMIT
+                        movi @cap_v, typ.RUBY_HHDM_LIMIT
                         if base_v <u cap_v then
                             end_v = base_v
                             end_v += len_v
@@ -162,7 +162,7 @@ region text
                             end
                         end
                     end
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     cnt -= 1
                 end
 
@@ -208,8 +208,8 @@ region text
             let pfn @ abi.arg0, ord @ abi.arg1
             let pf @ abi.arg2, heads @ abi.arg3, old_head @ abi.arg4, z @ abi.t0
 
-            // pf = GROUDON_PAGEFRAME_BASE + pfn * 32
-            movi @pf, typ.GROUDON_PAGEFRAME_BASE
+            // pf = RUBY_PAGEFRAME_BASE + pfn * 32
+            movi @pf, typ.RUBY_PAGEFRAME_BASE
             z = pfn
             z <<= 5
             pf += z
@@ -390,17 +390,17 @@ region text
 
                 // Pass 1: record merged Direct-Mappable RAM PFN spans and mark every PageFrame PF_STATE_RESERVED first
                 // (prevents zeroed PageFrame pages from ever looking PF_STATE_FREE, and guards sparse holes!)
-                cur = mem64[boot + bi.GroudonBootInfo.mmap_phys]
-                movi @t0, typ.GROUDON_HHDM_BASE
+                cur = mem64[boot + bi.RubyBootInfo.mmap_phys]
+                movi @t0, typ.RUBY_HHDM_BASE
                 cur += t0
-                cnt:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+                cnt:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
 
                 while cnt ~= 0 do
-                    kind:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                    kind:32 = mem32[cur + bi.RubyMemRegion.kind]
                     match kind
                     when bi.MEM_REGION_USABLE, bi.MEM_REGION_ACPI_RECLAIM, bi.MEM_REGION_BOOT_RECLAIM, bi.MEM_REGION_KERNEL_IMAGE then
-                        base_v = mem64[cur + bi.GroudonMemRegion.base]
-                        end_v = mem64[cur + bi.GroudonMemRegion.len]
+                        base_v = mem64[cur + bi.RubyMemRegion.base]
+                        end_v = mem64[cur + bi.RubyMemRegion.len]
                         end_v += base_v
                         // Align outward to 4 KiB PFNs
                         base_v >>= typ.PAGE_SHIFT
@@ -445,7 +445,7 @@ region text
                             mem64[a0] = a1
                         end
                     .span_recorded:
-                        movi @pf, typ.GROUDON_PAGEFRAME_BASE
+                        movi @pf, typ.RUBY_PAGEFRAME_BASE
                         t0 = base_v
                         t0 <<= 5
                         pf += t0
@@ -456,21 +456,21 @@ region text
                             base_v += 1
                         end
                     end
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     cnt -= 1
                 end
 
                 // Pass 2: seed ONLY remaining USABLE spans (strictly excluding [bbase, bused))
-                cur = mem64[boot + bi.GroudonBootInfo.mmap_phys]
-                movi @t0, typ.GROUDON_HHDM_BASE
+                cur = mem64[boot + bi.RubyBootInfo.mmap_phys]
+                movi @t0, typ.RUBY_HHDM_BASE
                 cur += t0
-                cnt:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+                cnt:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
 
                 while cnt ~= 0 do
-                    kind:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                    kind:32 = mem32[cur + bi.RubyMemRegion.kind]
                     if kind:32 == bi.MEM_REGION_USABLE then
-                        base_v = mem64[cur + bi.GroudonMemRegion.base]
-                        end_v = mem64[cur + bi.GroudonMemRegion.len]
+                        base_v = mem64[cur + bi.RubyMemRegion.base]
+                        end_v = mem64[cur + bi.RubyMemRegion.len]
                         end_v += base_v
                         // Check overlap with boot-bumped [bbase, bused)
                         if bused <=u base_v then
@@ -497,7 +497,7 @@ region text
                             end
                         end
                     end
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     cnt -= 1
                 end
 
@@ -620,7 +620,7 @@ region text
                 end
 
                 // Compute pfn BEFORE pmm_list_remove clobbers volatile pf!
-                movi @t0, typ.GROUDON_PAGEFRAME_BASE
+                movi @t0, typ.RUBY_PAGEFRAME_BASE
                 pfn = pf
                 pfn -= t0
                 pfn >>= 5
@@ -642,7 +642,7 @@ region text
                 end
 
                 // Mark allocated head PageFrame (and compound tail pages for order > 0!)
-                movi @pf, typ.GROUDON_PAGEFRAME_BASE
+                movi @pf, typ.RUBY_PAGEFRAME_BASE
                 t0 = pfn
                 t0 <<= 5
                 pf += t0
@@ -768,7 +768,7 @@ region text
                     end
                 end
 
-                movi @pf_base, typ.GROUDON_PAGEFRAME_BASE
+                movi @pf_base, typ.RUBY_PAGEFRAME_BASE
                 pf = pfn
                 pf <<= 5
                 pf += pf_base
@@ -951,7 +951,7 @@ region text
                             elseif_arch aarch64
                                 msr daif, @saved
                             end
-                            movi @t0, typ.GROUDON_PAGEFRAME_BASE
+                            movi @t0, typ.RUBY_PAGEFRAME_BASE
                             r0 = pf
                             r0 -= t0
                             r0 >>= 5
@@ -1016,7 +1016,7 @@ region text
                             t0 = r0
                             t0 >>= typ.PAGE_SHIFT
                             t0 <<= 5
-                            movi @t1, typ.GROUDON_PAGEFRAME_BASE
+                            movi @t1, typ.RUBY_PAGEFRAME_BASE
                             t0 += t1
                             t1 = mem64[cpu + tt.CpuLocal.page_mag_head]
                             mem64[t0 + mm.PageFrame.link_next_or_owner] = t1
@@ -1126,7 +1126,7 @@ region text
                     pf = pa
                     pf >>= typ.PAGE_SHIFT
                     pf <<= 5
-                    movi @t1, typ.GROUDON_PAGEFRAME_BASE
+                    movi @t1, typ.RUBY_PAGEFRAME_BASE
                     pf += t1
 
                     t0 = mem8[pf + mm.PageFrame.state]
@@ -1273,7 +1273,7 @@ region text
                 invoke pmm_alloc_order
                 if r1 == err.OK then
                     pa := r0
-                    movi @t0, typ.GROUDON_HHDM_BASE
+                    movi @t0, typ.RUBY_HHDM_BASE
                     a0 := pa
                     a0 += t0
                     a1 = typ.PAGE_SIZE
@@ -1313,7 +1313,7 @@ region text
                     t1 = 0
                     mem64[pf + mm.PageFrame.link_next_or_owner] = t1
                     mem32[pf + mm.PageFrame.flags] = t1:32
-                    movi @t0, typ.GROUDON_PAGEFRAME_BASE
+                    movi @t0, typ.RUBY_PAGEFRAME_BASE
                     a0 = pf
                     a0 -= t0
                     a0 >>= 5
@@ -1392,7 +1392,7 @@ region text
                         t0 = pa
                         t0 >>= typ.PAGE_SHIFT
                         t0 <<= 5
-                        movi @t1, typ.GROUDON_PAGEFRAME_BASE
+                        movi @t1, typ.RUBY_PAGEFRAME_BASE
                         t0 += t1
                         match op
                         when 0 then
@@ -1549,7 +1549,7 @@ region text
                 end
                 t0 = pfn
                 t0 <<= 5
-                movi @r1, typ.GROUDON_PAGEFRAME_BASE
+                movi @r1, typ.RUBY_PAGEFRAME_BASE
                 t0 += r1
                 r0 = mem8[t0 + mm.PageFrame.state]
                 r1:32 = mem32[t0 + mm.PageFrame.pin_count]

@@ -1,4 +1,4 @@
-// src/l0_abi/errors.asm — L0 ABI: 18 canonical Groudon error codes (0 bytes emitted)
+// src/l0_abi/errors.asm — L0 ABI: 18 canonical Ruby error codes (0 bytes emitted)
 // Spec: docs/spec/01-architecture-and-objects.md §6
 
 OK              = 0

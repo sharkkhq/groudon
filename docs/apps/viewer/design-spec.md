@@ -1,20 +1,20 @@
 # ImageViewer (`ImageViewer.app`) — Visual & UX Design Specification
 
 **Document Type:** Clean-Room Visual & Interaction Design Specification  
-**Target Application:** `/apps/ImageViewer.app` (`runtime = "kahlua"`, Milotic UIML + Scoped CSS + `gfx` / GVEC v1 rasterizer)  
+**Target Application:** `/apps/ImageViewer.app` (`runtime = "kahlua"`, Milotic UIML + Scoped CSS + `gfx` / VEX v1 rasterizer)  
 **Visual Benchmark:** elementary OS 8 (Pantheon) Direct Photo Viewer — dark-first neutral studio chrome, effortless zoom/pan, unobtrusive overlay controls, and crisp metadata inspection  
-**Normative Companion Specs:** `docs/spec/13-gvec-vector-format.md`, `docs/spec/14-rayquaza-architecture.md`, `docs/spec/15-milotic-uiml-and-css.md`  
+**Normative Companion Specs:** `docs/spec/13-vex-vector-format.md`, `docs/spec/14-emerald-architecture.md`, `docs/spec/15-milotic-uiml-and-css.md`  
 **Status:** Authoritative Design Reference
 
 ---
 
 ## 1. Design Philosophy & Dark-First Media Aesthetic
 
-`ImageViewer.app` is Rayquaza's dedicated, single-document viewer for raster images (`PNG`, `JPEG`, `BMP`) and native **GVEC v1** vector graphics (`.gvec`, `.gvecb`). It deliberately separates fast, color-accurate image inspection from photo-library management or destructive editing:
+`ImageViewer.app` is Emerald's dedicated, single-document viewer for raster images (`PNG`, `JPEG`, `BMP`) and native **VEX v1** vector graphics (`.vex`, `.vexb`). It deliberately separates fast, color-accurate image inspection from photo-library management or destructive editing:
 
 - **Dark-First Neutral Studio Chrome:** Following elementary's media-viewer discipline (`prefer_dark_theme`), `ImageViewer.app` defaults to a strictly **achromatic dark surround** (`#1A1A1A` canvas, `#222222` chrome) even when the desktop is in Light Mode. Neutral gray (`R = G = B`, zero blue or warm tint) prevents simultaneous-contrast color shift and keeps bright white chrome from overpowering photographic highlights or vector artwork.
 - **Image Is the Hero:** At rest, chrome stays minimal and low-contrast; when zoomed or in Fullscreen, controls recede cleanly. Importantly, the **image canvas never dims in `:backdrop` (unfocused) state**, so a user comparing artwork side-by-side with `Code.app` or `Settings.app` always sees true color and brightness.
-- **First-Class GVEC v1 & Transparency Support:** Transparent PNGs and `.gvec` / `.gvecb` files display a subtle, image-bounded dark checkerboard backdrop (with instant backdrop switching for dark-on-transparent artwork). Vectors re-rasterize analytically in linear light at the exact physical Q16.16 Retina resolution for any zoom level.
+- **First-Class VEX v1 & Transparency Support:** Transparent PNGs and `.vex` / `.vexb` files display a subtle, image-bounded dark checkerboard backdrop (with instant backdrop switching for dark-on-transparent artwork). Vectors re-rasterize analytically in linear light at the exact physical Q16.16 Retina resolution for any zoom level.
 - **Zero-Friction Direct Manipulation:** Drag-and-drop any image anywhere onto the window to open it, scroll-zoom anchored under the cursor, drag to pan when zoomed, double-click for Fullscreen, and step seamlessly through sibling images in the same folder.
 
 ---
@@ -34,7 +34,7 @@ All dimensions are expressed in logical points (`pt`), scaled uniformly by Poryg
 | **HeaderBar height** | `40 pt` | Compact dark neutral CSD bar with `1 px` top inner highlight and `1 px` bottom hairline |
 | **Bottom Toolbar height** | `38 pt` | Flush dark neutral `ActionBar` in windowed mode; transforms into floating `.overlay-toolbar` pill in Fullscreen |
 | **Window buttons** | Close-left (`×`), Maximize-right (`□`) | Strict 1:1 Pantheon CSD placement (`8 pt` edge padding, `6 pt` control spacing) |
-| **App icon** | `multimedia-photo-viewer` (`icon.gvec`) | Used in Pelipper dock, Wingull launcher, and Multitasking View |
+| **App icon** | `multimedia-photo-viewer` (`icon.vex`) | Used in Pelipper dock, Wingull launcher, and Multitasking View |
 
 ### 2.2 Master Window Wireframe (Windowed Mode — `1000 × 680 pt`)
 
@@ -48,7 +48,7 @@ All dimensions are expressed in logical points (`pt`), scaled uniformly by Poryg
 │                      │                                │                      │
 │                      │         Centered Image         │                      │  #1A1A1A Studio Canvas
 │                      │      (or Checkerboard Box      │                      │  (16–24 pt fit gutter)
-│                      │       for Alpha / GVEC)        │                      │
+│                      │       for Alpha / VEX)         │                      │
 │                      │                                │                      │
 │                      └────────────────────────────────┘                      │
 │                                                                              │
@@ -93,8 +93,8 @@ The HeaderBar uses a calm, nearly flat dark neutral surface (`#222222` → `#1F1
 | Region | Order | Control | Widget Type | Symbolic Icon (`16 pt`) | Shortcut / Tooltip | Dynamic State |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
 | **Start** | 1 | Close Window | CSD Window Button | `window-close-symbolic` | `"Close"` (`Ctrl+W` / `Esc` in direct mode optional; `Ctrl+Q` quits) | Always enabled |
-| **Start** | 2 | Open Image | Flat Icon Button | `document-open-symbolic` | `"Open Image…"` (`Ctrl+O`) | Always enabled; opens native file chooser filtered to supported raster & GVEC formats |
-| **Center** | 3 | Title & Metadata Badge | Horizontal Flex Cluster (`gap: 8 pt`) | — | Filename tooltip shows full path | **Filename:** `13 pt` SemiBold `#F0F0F0`, middle-ellipsized (`…`).<br>**Dimensions & Zoom Badge:** compact subtle pill (`11 pt` Inter tabular-nums `#A8A8A8`, `background: rgba(255,255,255,0.06)`, `border-radius: 4 pt`, `padding: 2 pt 6 pt`), e.g. `1920 × 1080 · 100%` or `128 × 128 · GVEC · Fit`. Hidden in Empty/Welcome state (HeaderBar simply shows `"Image Viewer"`). |
+| **Start** | 2 | Open Image | Flat Icon Button | `document-open-symbolic` | `"Open Image…"` (`Ctrl+O`) | Always enabled; opens native file chooser filtered to supported raster & VEX formats |
+| **Center** | 3 | Title & Metadata Badge | Horizontal Flex Cluster (`gap: 8 pt`) | — | Filename tooltip shows full path | **Filename:** `13 pt` SemiBold `#F0F0F0`, middle-ellipsized (`…`).<br>**Dimensions & Zoom Badge:** compact subtle pill (`11 pt` Inter tabular-nums `#A8A8A8`, `background: rgba(255,255,255,0.06)`, `border-radius: 4 pt`, `padding: 2 pt 6 pt`), e.g. `1920 × 1080 · 100%` or `128 × 128 · VEX · Fit`. Hidden in Empty/Welcome state (HeaderBar simply shows `"Image Viewer"`). |
 | **End** | 4 | Image Properties (Info) | Flat Toggle Button | `dialog-information-symbolic` | `"Image Properties"` (`I` / `Ctrl+I`) | Checked recessed state while Info Popover is open; disabled (`0.35` opacity) when no image is loaded |
 | **End** | 5 | Actions & Wallpaper Menu | Flat Menu Button | `open-menu-symbolic` (or `view-more-symbolic`) | `"Image Actions"` (`F10`) | Opens anchored Actions popover (Section 3.3); items requiring an image disable cleanly in Welcome state |
 | **End** | 6 | Maximize / Restore | CSD Window Button | `window-maximize-symbolic` / `window-restore-symbolic` | `"Maximize"` / `"Restore"` | Always enabled |
@@ -117,8 +117,8 @@ In windowed mode, the bottom toolbar docks flush along the bottom edge of the wi
 | **Start** | 7 | Fullscreen Toggle | `view-fullscreen-symbolic` | `"Fullscreen"` (`F11`) | Replaced by `view-pin-symbolic` + `window-restore-symbolic` inside Fullscreen overlay bar |
 | **End** | 8 | Zoom Out | `zoom-out-symbolic` | `"Zoom Out"` (`Ctrl+-`, `-`) | Steps down zoom curve; disabled at minimum zoom (`10%`) |
 | **End** | 9 | Linked Zoom Snap (`Fit` / `100%`) | `zoom-fit-best-symbolic` + `"Fit"` / `"100%"` | **`Fit`** (`Ctrl+0`, `F`)<br>**`100%`** (`Ctrl+1`, `1`) | Linked 2-segment capsule (`height: 26 pt`, `border-radius: 4 pt`, `1 px` border). Active segment shows recessed highlight + crisp `#FFFFFF` label (`11 pt` Medium tabular-nums). Shows active state on `Fit` when fitted, or on `100%` when at exact 1:1 scale; neither checked at arbitrary custom zoom. |
-| **End** | 10 | Zoom Slider | `<slider>` (`128 pt` wide) | `"Adjust Zoom"` (`Ctrl+Scroll`) | Continuous logarithmic zoom mapping (`10%` – `800%` raster / `1600%` GVEC). Active trough uses `@accent`; collapses cleanly (`display: none`) when window width `< 680 pt` (and omitted in compact Fullscreen pill). |
-| **End** | 11 | Zoom In | `zoom-in-symbolic` | `"Zoom In"` (`Ctrl++`, `+`) | Steps up zoom curve; disabled at max zoom (`800%` raster / `1600%` GVEC) |
+| **End** | 10 | Zoom Slider | `<slider>` (`128 pt` wide) | `"Adjust Zoom"` (`Ctrl+Scroll`) | Continuous logarithmic zoom mapping (`10%` – `800%` raster / `1600%` VEX). Active trough uses `@accent`; collapses cleanly (`display: none`) when window width `< 680 pt` (and omitted in compact Fullscreen pill). |
+| **End** | 11 | Zoom In | `zoom-in-symbolic` | `"Zoom In"` (`Ctrl++`, `+`) | Steps up zoom curve; disabled at max zoom (`800%` raster / `1600%` VEX) |
 
 ### 3.3 Actions & Wallpaper Menu Popover
 
@@ -126,14 +126,14 @@ Anchored below the HeaderBar Actions button (`open-menu-symbolic`), `220 pt` wid
 
 ```text
 ╭──────────────────────────────╮
-│  🖼  Set as Wallpaper         │  → Requires desktop wallpaper grant / IPC to Rayquaza
+│  🖼  Set as Wallpaper         │  → Requires desktop wallpaper grant / IPC to Emerald
 │──────────────────────────────│
 │  📋  Copy Image       Ctrl+C  │  → Copies rendered pixel buffer to clipboard
 │  📄  Copy File Path           │  → Copies canonical path to clipboard
 │  📁  Show in Files            │  → Opens parent folder with file selected
 │──────────────────────────────│
 │  Backdrop                     │  ← Section label (11 pt Bold, #8A8A8A)
-│  [ Dark ▦ | Light ▦ | ◼ | ◻ ]│  ← 4-segment <mode-buttons> for alpha/GVEC inspection
+│  [ Dark ▦ | Light ▦ | ◼ | ◻ ]│  ← 4-segment <mode-buttons> for alpha/VEX inspection
 │──────────────────────────────│
 │  ↺  Reset View         Ctrl+0 │  → Resets rotation (0°) and zoom to Fit/100%
 │  ⛶  Fullscreen           F11  │
@@ -141,7 +141,7 @@ Anchored below the HeaderBar Actions button (`open-menu-symbolic`), `220 pt` wid
 ╰──────────────────────────────╯
 ```
 
-- **Set as Wallpaper:** Enabled for raster images (`PNG`, `JPEG`, `BMP`) and rasterized GVEC graphics. Invokes Rayquaza's wallpaper update path (updating `/settings/desktop.toml` and notifying Porygon) and confirms with a brief non-blocking bottom-center `<toast>` (`"Wallpaper updated"` + `"Undo"` action, `3500 ms`).
+- **Set as Wallpaper:** Enabled for raster images (`PNG`, `JPEG`, `BMP`) and rasterized VEX graphics. Invokes Emerald's wallpaper update path (updating `/settings/desktop.toml` and notifying Porygon) and confirms with a brief non-blocking bottom-center `<toast>` (`"Wallpaper updated"` + `"Undo"` action, `3500 ms`).
 - **Canvas Context Menu (Right-Click):** Mirrors the core image actions (`Set as Wallpaper`, `Copy Image`, `Show in Files`, `Rotate Left / Right`, `Image Properties`, `Fullscreen`) for direct pointer ergonomics.
 
 ---
@@ -157,22 +157,22 @@ The image viewport fills all remaining space between the HeaderBar and Bottom To
 3. **Never Blur Small Raster Images on Open (`scale_up_to_viewport = false`):**
    - If a raster image's physical dimensions exceed the fitted viewport bounds, it opens in **Fit** mode scaled cleanly to fit within the gutter.
    - If a raster image is **smaller** than the fitted viewport (e.g., a `256 × 256` icon or `400 × 300` screenshot), it opens at **`100%` (1:1 crisp pixel mapping)** rather than blurry upscaling. Pressing `Fit` explicitly still scales to fill if requested.
-4. **GVEC v1 Vector Crispness:**
-   - Because `.gvec` and `.gvecb` files are resolution-independent analytic vectors (`docs/spec/13-gvec-vector-format.md`), they open fitted cleanly to a comfortable preview size (defaulting to Fit up to `400%` of native `canvas W × H`, or `100%` if native canvas is large) and **re-rasterize cleanly via `user/lib/gfx/vector*.asm`** in linear light at the exact physical Q16.16 Retina target size on every settled zoom level (`10%` – `1600%`).
+4. **VEX v1 Vector Crispness:**
+   - Because `.vex` and `.vexb` files are resolution-independent analytic vectors (`docs/spec/13-vex-vector-format.md`), they open fitted cleanly to a comfortable preview size (defaulting to Fit up to `400%` of native `canvas W × H`, or `100%` if native canvas is large) and **re-rasterize cleanly via `user/lib/gfx/vector*.asm`** in linear light at the exact physical Q16.16 Retina target size on every settled zoom level (`10%` – `1600%`).
    - During rapid interactive slider drag or scroll-zoom, the viewer blits a fast scaled preview of the cached bitmap for 60 fps responsiveness, then immediately schedules a crisp high-quality linear-light / analytic vector settle pass within `60 ms` of input idle.
 5. **Raster Magnification Pixel Inspection:**
    - Zoom `10% – 399%`: High-quality linear-light bilinear/box filtering (zero dark gamma fringes).
    - Zoom `>= 400%` (up to `800%`): Automatic crisp **nearest-neighbor** pixel rendering so designers and developers can inspect exact pixel edges.
 
-### 4.2 Transparency Checkerboard Backdrop (Alpha PNGs & GVEC)
+### 4.2 Transparency Checkerboard Backdrop (Alpha PNGs & VEX)
 
-Whenever an image has an alpha channel (`has_alpha == true`, including transparent PNGs and all GVEC v1 vectors):
+Whenever an image has an alpha channel (`has_alpha == true`, including transparent PNGs and all VEX v1 vectors):
 
 - **Bounded to Image Frame Only:** The checkerboard is rendered **strictly inside the exact rendered bounding rectangle of the image** — never across the entire window canvas — so the user immediately perceives the true artboard bounds and margins of transparent icons or vectors.
 - **Subtle Dark Default Tile Grid:**
   - Tile size: **`8 × 8 pt`** logical squares (stays constant in logical `pt` across zoom levels so tiles never strobe or alias when zooming!).
   - Dark Checkerboard (default): **`#202020`** and **`#2A2A2A`** (subtle `10`-step luminance delta — clearly signals transparency without visual vibration or distracting from translucent shadows/anti-aliasing).
-  - Light Checkerboard (selectable in Actions menu): **`#DFDFDF`** and **`#EFEFEF`** (essential for inspecting dark-stroke `.gvec` symbolic icons or dark-ink transparent PNGs).
+  - Light Checkerboard (selectable in Actions menu): **`#DFDFDF`** and **`#EFEFEF`** (essential for inspecting dark-stroke `.vex` symbolic icons or dark-ink transparent PNGs).
   - Solid Dark (`#1A1A1A`) and Solid Light (`#F5F5F5`) options allow clean silhouette evaluation without pattern noise.
 - **Image-Bound Hairline:** Transparent artboards receive a subtle `1 px` outer boundary hairline (`rgba(255, 255, 255, 0.12)` on Dark canvas / `rgba(0, 0, 0, 0.12)` on Light canvas) so completely transparent margins remain clearly delimited.
 
@@ -228,7 +228,7 @@ Clicking the Info toggle button (`dialog-information-symbolic`) or pressing `I` 
 │  [◎ f/2.8]   [⌖ 35 mm]   [⏱ 1/250 s]    │  ← Compact FlowBox EXIF badges
 │  [ISO 160]   [± 0.0 EV]  [⚡ Did not fire]│    (16 pt symbolic icon + value)
 ├──────────────────────────────────────────┤
-│  GVEC Vector                             │  ← Shown only for .gvec / .gvecb
+│  VEX Vector                              │  ← Shown only for .vex / .vexb
 │     Canvas:  128 × 128 pt (v1 Text)      │
 │   Elements:  14 shapes · 2 gradients     │
 │   Symbolic:  Yes (uses current tint)     │
@@ -236,7 +236,7 @@ Clicking the Info toggle button (`dialog-information-symbolic`) or pressing `I` 
 ```
 
 - **Typography & Alignment (mirroring upstream `Properties.vala` + `BasicProperties.vala`):**
-  - **Header Block:** Filename (`13 pt` Bold `#F2F2F2`, `wrap`, selectable) paired with a compact uppercase format chip (`PNG`, `JPEG`, `BMP`, `GVEC`, `GVECB` — `10 pt` Bold Roboto Mono, `padding: 2 pt 5 pt`, `border-radius: 3 pt`, `background: rgba(255, 255, 255, 0.08)`). Summary line directly below (`11 pt` Regular `#A3A3A3`, tabular-nums): `<W> × <H> · <MP> · <FileSize>` (for GVEC: `<W> × <H> pt · Vector · <FileSize>`).
+  - **Header Block:** Filename (`13 pt` Bold `#F2F2F2`, `wrap`, selectable) paired with a compact uppercase format chip (`PNG`, `JPEG`, `BMP`, `VEX`, `VEXB` — `10 pt` Bold Roboto Mono, `padding: 2 pt 5 pt`, `border-radius: 3 pt`, `background: rgba(255, 255, 255, 0.08)`). Summary line directly below (`11 pt` Regular `#A3A3A3`, tabular-nums): `<W> × <H> · <MP> · <FileSize>` (for VEX: `<W> × <H> pt · Vector · <FileSize>`).
   - **Key-Value Grid:** 2 columns (`grid-columns: 84pt 1fr`, `gap: 4pt 8pt`).
     - Keys: `11 pt` Regular `#8E8E8E`, right-aligned (`text-align: end`), non-selectable.
     - Values: `12 pt` Regular `#E6E6E6`, left-aligned (`text-align: start`), selectable (`text-overflow: wrap` or middle-ellipsized path with click-to-copy affordance). Empty fields are **omitted completely** (never display `"Unknown"` or `"N/A"` clutter).
@@ -247,7 +247,7 @@ Clicking the Info toggle button (`dialog-information-symbolic`) or pressing `I` 
     - `iso-symbolic` (ISO)
     - `exposure-bias-symbolic` (Exposure Bias)
     - `flash-symbolic` (Flash)
-  - **GVEC v1 Inspector Block (when viewing `.gvec` / `.gvecb`):** Shows native `canvas W × H`, encoding (`GVEC v1 Text` vs `GVECB v1 Binary`), operation/gradient count, and whether `current` symbolic tinting is used (offering an inline dark/light/accent tint preview toggle right in the popover!).
+  - **VEX v1 Inspector Block (when viewing `.vex` / `.vexb`):** Shows native `canvas W × H`, encoding (`VEX v1 Text` vs `VEXB v1 Binary`), operation/gradient count, and whether `current` symbolic tinting is used (offering an inline dark/light/accent tint preview toggle right in the popover!).
 
 ### 5.2 Empty / Welcome State Visual Design
 
@@ -259,16 +259,16 @@ Displayed when `ImageViewer.app` is launched without a file argument (for exampl
 ├──────────────────────────────────────────────────────────────────────────────┤
 │                                                                              │
 │                                    ┌──┐                                      │
-│                                    │🖼│  (64 × 64 pt GVEC icon)              │
+│                                    │🖼│  (64 × 64 pt VEX icon)               │
 │                                    └──┘                                      │
 │                               No Image Open                                  │  22 pt Light #F0F0F0
 │              Open an image file or drop one onto this window.                │  13 pt Regular #9E9E9E
 │                                                                              │
-│                      [PNG]  [JPEG]  [BMP]  [GVEC]                            │  10 pt Mono chips
+│                      [PNG]  [JPEG]  [BMP]  [VEX]                             │  10 pt Mono chips
 │                                                                              │
 │            ╭──────────────────────────────────────────────────╮              │
 │            │  📂  Open Image…                                 │  ← Hover row │
-│            │      Choose a photo or GVEC graphic to view.     │              │
+│            │      Choose a photo or VEX graphic to view.      │              │
 │            ╰──────────────────────────────────────────────────╯              │
 │            ╭──────────────────────────────────────────────────╮              │
 │            │  ◷   Open Last Viewed                            │  ← Conditional│
@@ -283,7 +283,7 @@ Displayed when `ImageViewer.app` is launched without a file argument (for exampl
 - **Copy Hierarchy:**
   - Title: **`No Image Open`** (`22 pt` Regular/Light Inter, `#F0F0F0`, centered).
   - Subtitle: **`Open an image file or drop one onto this window.`** (`13 pt` Regular Inter, `#9E9E9E`, centered, `margin-top: 4 pt`).
-  - Format Chips: Subtle inline row (`gap: 6 pt`, `margin-top: 12 pt`) of `PNG`, `JPEG`, `BMP`, `GVEC` badges (`10 pt` Roboto Mono, `#888888`, `background: rgba(255, 255, 255, 0.05)`, `border: 1 px rgba(255, 255, 255, 0.08)`, `border-radius: 4 pt`, `padding: 2 pt 6 pt`).
+  - Format Chips: Subtle inline row (`gap: 6 pt`, `margin-top: 12 pt`) of `PNG`, `JPEG`, `BMP`, `VEX` badges (`10 pt` Roboto Mono, `#888888`, `background: rgba(255, 255, 255, 0.05)`, `border: 1 px rgba(255, 255, 255, 0.08)`, `border-radius: 4 pt`, `padding: 2 pt 6 pt`).
 - **Welcome Action Rows (`margin-top: 20 pt`, `gap: 6 pt`):**
   - Classic elementary frameless action rows (`padding: 10 pt 12 pt`, `border-radius: 6 pt`, transparent at rest, `background: rgba(255, 255, 255, 0.06)` + `1 px rgba(255, 255, 255, 0.10)` border on `:hover`, accent focus ring on keyboard `:focus`).
   - Leading `32 × 32 pt` icon (`document-open`, `document-open-recent`) + vertical text stack (`13 pt` SemiBold `#F0F0F0` title + `11 pt` Regular `#9E9E9E` description).
@@ -292,7 +292,7 @@ Displayed when `ImageViewer.app` is launched without a file argument (for exampl
 ### 5.3 Drag-and-Drop Overlay & Unreadable File Error State
 
 - **Drag-and-Drop Hover Feedback:** Dragging any file over the Welcome view or an open image displays a crisp inset drop cue inside the canvas: `2 px` solid `@accent` inner border (`margin: 12 pt`, `border-radius: 8 pt`), soft dark scrim (`rgba(26, 26, 26, 0.65)`), and a centered pill (`"Drop to view image"` with `image-x-generic-symbolic` icon). Dropping immediately opens the image and refreshes the sibling folder list.
-- **Unreadable / Corrupt / Unsupported File State:** If an opened file is missing, damaged, or unsupported, the canvas renders a calm centered alert layout (`48 × 48 pt` `dialog-warning` icon, `18 pt` Medium title `"Unable to Open Image"`, concise plain-English reason e.g. `"“archive.raw” uses an unsupported format."` or `"This GVEC file contains a syntax error on line 14."`, and a secondary **`Open Another Image…`** button).
+- **Unreadable / Corrupt / Unsupported File State:** If an opened file is missing, damaged, or unsupported, the canvas renders a calm centered alert layout (`48 × 48 pt` `dialog-warning` icon, `18 pt` Medium title `"Unable to Open Image"`, concise plain-English reason e.g. `"“archive.raw” uses an unsupported format."` or `"This VEX file contains a syntax error on line 14."`, and a secondary **`Open Another Image…`** button).
 
 ---
 
@@ -300,7 +300,7 @@ Displayed when `ImageViewer.app` is launched without a file argument (for exampl
 
 ### 6.1 Primary Palette — Dark Neutral Studio Mode (Default)
 
-Even when Rayquaza's global theme is Light Mode, `ImageViewer.app` opens in **Dark Neutral Studio Mode** so image chroma and luminance are evaluated against a true neutral surround. Every surface token is strictly achromatic (`R = G = B`):
+Even when Emerald's global theme is Light Mode, `ImageViewer.app` opens in **Dark Neutral Studio Mode** so image chroma and luminance are evaluated against a true neutral surround. Every surface token is strictly achromatic (`R = G = B`):
 
 | Semantic Token | Dark Studio Default | Optional Light Mode Override | Contrast / Role |
 | :--- | :---: | :---: | :--- |
@@ -321,7 +321,7 @@ Even when Rayquaza's global theme is Light Mode, `ImageViewer.app` opens in **Da
 | `@text-secondary` | `#A3A3A3` | `#555555` | Dimensions, metadata values, descriptions (`>= 6.1:1` on `#222222`) |
 | `@text-muted` | `#8A8A8A` | `#666666` | Metadata keys, sibling counters (`>= 4.6:1` on `#282828`) |
 | `@text-backdrop` | `rgba(240, 240, 240, 0.55)` | `rgba(26, 26, 26, 0.50)` | Unfocused HeaderBar chrome only |
-| `@checker-a` / `@checker-b` | `#202020` / `#2A2A2A` | `#DFDFDF` / `#EFEFEF` | Alpha / GVEC image-bounded `8 × 8 pt` checkerboard |
+| `@checker-a` / `@checker-b` | `#202020` / `#2A2A2A` | `#DFDFDF` / `#EFEFEF` | Alpha / VEX image-bounded `8 × 8 pt` checkerboard |
 | `@accent` | Active Aqua Accent (`300`/`500`) | Active Aqua Accent (`500`/`700`) | Focus rings, slider active fill, drag-drop border, active menu |
 
 ### 6.2 Contrast & Accessibility Invariants
@@ -397,7 +397,7 @@ The entire layout uses strictly the **24 UIML tags** and **26 scoped CSS propert
             <label class="format-chip">PNG</label>
             <label class="format-chip">JPEG</label>
             <label class="format-chip">BMP</label>
-            <label class="format-chip">GVEC</label>
+            <label class="format-chip">VEX</label>
           </box>
           <box class="welcome-actions">
             <button id="welcome-open" class="welcome-row" icon="document-open" on-click="on_open">Open Image…</button>

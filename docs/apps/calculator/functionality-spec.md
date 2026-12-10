@@ -365,7 +365,7 @@ Each window holds one `double memory_value` initialized to `0.0` (and boolean `h
 - Memory operations (`MS`, `M+`, `M−`) and `GT` do not add history records.
 
 ### 6.2 Presentation & Interaction
-Clicking the Header Bar **History** button opens the History view (a transient `HistoryDialog` in upstream; may be presented as a popover or transient dialog in Rayquaza while preserving all semantics below):
+Clicking the Header Bar **History** button opens the History view (a transient `HistoryDialog` in upstream; may be presented as a popover or transient dialog in Emerald while preserving all semantics below):
 - **Title & guidance:** Title `"History"`, explanatory text `"Insert a previous expression or result into the current calculation."`
 - **Two-column scrollable tape** (no column headers, minimum height `125` px):
   - **Column 0** (`min_width = 200` px): Original expression (`exp`)

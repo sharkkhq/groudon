@@ -436,7 +436,7 @@ region text
         end
 
         if arch == 0 or nfiles == 0 then
-            out_cstr(2, "usage: gcheck gex --arch <x86_64|aarch64> [--kind <kernel|user>] <file.gex> [...]\n")
+            out_cstr(2, "usage: gcheck gex --arch <x86_64|aarch64> [--kind <kernel|user>] <file.exe> [...]\n")
             return 1
         end
 
@@ -701,7 +701,7 @@ region text
         end
 
         if img_path == nil or kern_path == nil then
-            out_cstr(2, "usage: gcheck arm64-image --image <Image> --kernel-elf <groudon-arm64.gex>\n")
+            out_cstr(2, "usage: gcheck arm64-image --image <Image> --kernel-elf <ruby-arm64.exe>\n")
             return 1
         end
 
@@ -1382,11 +1382,11 @@ region text
     // ========================================================================
 
     function print_usage()
-        out_cstr(2, "gcheck — Groudon Native Static Verification Gate Suite\n")
+        out_cstr(2, "gcheck — Ruby Native Static Verification Gate Suite\n")
         out_cstr(2, "Usage:\n")
-        out_cstr(2, "  gcheck gex --arch <x86_64|aarch64> [--kind <kernel|user>] <file.gex> [...]\n")
+        out_cstr(2, "  gcheck gex --arch <x86_64|aarch64> [--kind <kernel|user>] <file.exe> [...]\n")
         out_cstr(2, "  gcheck uefi --arch <x86_64|aarch64> <BOOT.EFI>\n")
-        out_cstr(2, "  gcheck arm64-image --image <Image> --kernel-elf <groudon-arm64.gex>\n")
+        out_cstr(2, "  gcheck arm64-image --image <Image> --kernel-elf <ruby-arm64.exe>\n")
         out_cstr(2, "  gcheck g1 [--kyogre <path>] [--spine <src/spine.asm>]\n")
         out_cstr(2, "  gcheck lint [--root <dir>]\n")
     end

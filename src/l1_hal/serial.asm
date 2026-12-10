@@ -25,7 +25,7 @@ if_arch x86
     DEFAULT_UART_ADDR = COM1_DEFAULT_PORT
 elseif_arch aarch64
     DEFAULT_UART_KIND = bi.UART_KIND_PL011
-    DEFAULT_UART_ADDR = typ.GROUDON_EARLY_UART_VA
+    DEFAULT_UART_ADDR = typ.RUBY_EARLY_UART_VA
 end
 
 region rodata
@@ -176,7 +176,7 @@ region text
 
     // init(arg0=uart_kind, arg1=uart_addr_or_va)
     // Safely disables UART when uart_kind == UART_KIND_NONE (zero hardware access).
-    // For MMIO UARTs, maps physical addresses to GROUDON_EARLY_UART_VA + (addr & 0xfff) while preserving higher-half VAs.
+    // For MMIO UARTs, maps physical addresses to RUBY_EARLY_UART_VA + (addr & 0xfff) while preserving higher-half VAs.
     align 4
     contract init
         inputs    abi.arg0, abi.arg1
@@ -205,7 +205,7 @@ region text
             when bi.UART_KIND_PL011, bi.UART_KIND_NS16550_MMIO then
                 if addr_v >=s 0 then
                     addr_v &= typ.PAGE_OFFSET_MASK
-                    movi @tmp, typ.GROUDON_EARLY_UART_VA
+                    movi @tmp, typ.RUBY_EARLY_UART_VA
                     addr_v |= tmp
                 end
             end

@@ -1,8 +1,8 @@
-// user/tools/gcheck/core/check_bins.hydro — Pure Dual-Arch Binary Verifiers for gcheck
+// user/tools/gcheck/core/check_bins.hydro — Pure Dual-Arch Ruby Binary Verifiers for gcheck
 // Enforces 100% of:
-//   1. tools/ci/check_gex_wx.py   (G3 GEX1 strict W^X + CRC32C + segment/entry verification)
+//   1. tools/ci/check_gex_wx.py   (G3 GEX1/EXE strict W^X + CRC32C + segment/entry verification)
 //   2. tools/ci/check_pe_uefi.py  (M2 100% PIC PE32+ UEFI Application strict W^X + 0 imports + 0 abs relocs)
-//   3. tools/ci/check_arm64_image.py (Linux ARM64 Image header + verbatim embedded kernel GEX1)
+//   3. tools/ci/check_arm64_image.py (Linux ARM64 Image header + verbatim embedded Ruby kernel EXE/GEX1)
 // Zero OS dependencies, --no-simd, contract-proven on sysv_x64 & aapcs64.
 // Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gcheck/core/check_bins.hydro -o user/tools/gcheck/core/check_bins.asm
 

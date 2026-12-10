@@ -899,7 +899,7 @@ region text, align=16
 
     // register_temp_slab(channel_h, port_slot_ptr, byte_count, out_va_ptr, out_aligned_ptr)
     //   -> (ret0 = slab_id, ret1 = status)
-    // Creates a VmObj, maps it RW in HANDLE_SELF_SPACE, and registers it with storage.gex via GRANT_MOVE.
+    // Creates a VmObj, maps it RW in HANDLE_SELF_SPACE, and registers it with storage.exe via GRANT_MOVE.
     align 4
     register_temp_slab:
         do

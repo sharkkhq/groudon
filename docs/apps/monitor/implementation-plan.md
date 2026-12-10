@@ -1,4 +1,4 @@
-# Monitor (`Monitor.app`) — Idiomatic Groudon / Rayquaza Implementation Plan
+# Monitor (`Monitor.app`) — Idiomatic Ruby / Emerald Implementation Plan
 
 > **Status:** Ready for Implementation  
 > **Target Component:** `user/apps/monitor/{app.toml,view.uiml,style.css,main.lua}` → `/apps/Monitor.app`  
@@ -9,7 +9,7 @@
 
 ## 1. Architectural Alignment & Explicit Refusal Boundary
 
-`Monitor.app` runs as an independently isolated **Kahlua 5.5** application (`1 MiB` isolated heap, fuel-metered callbacks, own `Proc` / `VmSpace` / `Job` / handle table) hosted on the shared read-only `milotic.gex` runner.
+`Monitor.app` runs as an independently isolated **Kahlua 5.5** application (`1 MiB` isolated heap, fuel-metered callbacks, own `Proc` / `VmSpace` / `Job` / handle table) hosted on the shared read-only `milotic.exe` runner.
 
 ### Authorized Native Host Surface (Zero New Syscalls Required)
 All telemetry, discovery, and UI interactions bind strictly to existing `user/milotic/runner_core.hydro` / `user/milotic/milotic.asm` natives:
@@ -21,18 +21,18 @@ All telemetry, discovery, and UI interactions bind strictly to existing `user/mi
 
 ### Explicit Refusals (What We Will Never Implement)
 1. **No Linux/POSIX/systemd cruft:** Zero `/proc` parsing, zero `systemd-journald` **Logs** tab, zero `lm-sensors`, zero D-Bus / Wingpanel daemon coupling, zero `UID` / `SIGTERM` / `fork()` assumptions.
-2. **No fabricated telemetry (Honesty Invariant):** Zero synthetic CPU `%`, zero fake RAM usage percentages, zero dummy sparkline sine waves, zero invented PIDs. Every numeric value comes directly from `GroudonSysPage` (`ui_sys_info()`), real GFS metadata (`fs_volume_info()` + `ui_list_dir()`), or discovered `/apps/*.app` bundles.
+2. **No fabricated telemetry (Honesty Invariant):** Zero synthetic CPU `%`, zero fake RAM usage percentages, zero dummy sparkline sine waves, zero invented PIDs. Every numeric value comes directly from `RubySysPage` (`ui_sys_info()`), real GFS metadata (`fs_volume_info()` + `ui_list_dir()`), or discovered `/apps/*.app` bundles.
 3. **No Spec 15 browser creep:** Zero new UIML tags outside the 24 finite tags, zero CSS properties outside the 26 allowlisted properties (no `font-variant-numeric`, no `@media`, no `:nth-child()`, no descendant selectors).
 
 ---
 
 ## 2. Delta Analysis vs. Current `user/apps/monitor/`
 
-| Area | Current Implementation (`user/apps/monitor/`) | Target Implementation (Pantheon 1:1 + Groudon Native) |
+| Area | Current Implementation (`user/apps/monitor/`) | Target Implementation (Pantheon 1:1 + Ruby Native) |
 | :--- | :--- | :--- |
 | **Window Geometry** | `760 × 520` (`min 620 × 420`) | **`800 × 640`** (`min 640 × 460`, `id="monitor-window"`) |
 | **HeaderBar** | 3 tabs (`Resources\|Applications\|System`), labeled `Refresh` button, no search, no menu | **2-mode Pantheon HeaderBar**: start-packed `<search-field>` (visible in `Processes` only, `Ctrl+F`), centered `<mode-buttons>` (`Processes\|System`), trailing flat `view-refresh-symbolic` (`F5`) + `open-menu-symbolic` (`F10`) menu |
-| **Processes / Apps View** | Single-column unsearchable card stack with no sorting, no selection, and no inspector | **`<split-pane>` workspace**: sortable 3-column table (`Name`, `Runtime`, `Capabilities`) with `24pt` GVEC icons + live search + zebra rows + clickable selection feeding a **`300pt` Inspector Drawer** (`48pt` icon, identifier, isolation model, exact capability pills, bundle size, pinned `.suggested` `Launch` bar) + bottom **`30pt` summary statusbar** with `Info` (`Ctrl+I`) toggle |
+| **Processes / Apps View** | Single-column unsearchable card stack with no sorting, no selection, and no inspector | **`<split-pane>` workspace**: sortable 3-column table (`Name`, `Runtime`, `Capabilities`) with `24pt` VEX icons + live search + zebra rows + clickable selection feeding a **`300pt` Inspector Drawer** (`48pt` icon, identifier, isolation model, exact capability pills, bundle size, pinned `.suggested` `Launch` bar) + bottom **`30pt` summary statusbar** with `Info` (`Ctrl+I`) toggle |
 | **System / Resources View** | Split redundantly across Tab 1 (`Resources`) and Tab 3 (`System`) with no per-directory GFS breakdown | **Single cohesive 2-column Pantheon card grid**: **Processor**, **Memory**, **GFS Copy-on-Write Storage** (color-coded Orange/Aqua capacity bar, exact used/free blocks, `/apps`·`/home`·`/settings` breakdown), and **Kernel & Desktop Stack** (6 core layers + green security invariant badges) |
 | **Theming & Numerics** | Static `@accent-bg` security pills; proportional Inter numbers | Full **Light/Dark WCAG AA (`>= 4.5:1`)** via Milotic dynamic tokens + `.theme-dark` class synced in `on_appearance_changed`; tabular alignment via `font-family: mono` (Roboto Mono) |
 | **Keyboard Shortcuts** | Only `f5`, `r`, `1`, `2`, `3` | Full matrix: `1`/`2` (`Ctrl+1`/`Ctrl+2`), `Ctrl+F`, `Ctrl+I`, `F5`/`Ctrl+R`, `F10`, `Up`/`Down`/`Home`/`End`, `Enter`, `Esc`, `Ctrl+Q` |
@@ -85,7 +85,7 @@ Inspection of `user/lib/milotic/{layout.hydro,render.hydro}` revealed two tiny, 
   - `Sort by Name` / `Sort by Runtime` / `Sort by Capabilities`
   - Separator (`"-"`)
   - `Copy System Summary` (`edit-copy-symbolic` / `dialog-information-symbolic` → `ui_clipboard_copy`)
-  - `About System Monitor` (`dialog-information-symbolic` → `ui_show_dialog` summarizing Groudon OS & W^X posture)
+  - `About System Monitor` (`dialog-information-symbolic` → `ui_show_dialog` summarizing Ruby OS & W^X posture)
 
 ### 4.2 View 1: Processes / Applications (`#view-processes`)
 
@@ -101,18 +101,18 @@ Wrapped in a vertical `<box id="view-processes" class="proc-page">`:
      - **Scrollable Table Viewport (`<scroll-view id="proc-scroll" class="view">`):**
        - **Empty Search State (`#proc-empty`, `.hidden` by default):** Centered `48pt` `edit-find-symbolic` + `"No Matching Applications"` (`15pt` SemiBold) + `"No bundles match your search query."` (`caption`) + `<button on-click="on_clear_search">Clear Search</button>`.
        - **Row List (`<list-box id="proc-list" class="proc-list"/>`):** Dynamically populated via `ui_clear` + `ui_add` with fixed-height `44pt` rows (`.proc-row.row-even` / `.proc-row.row-odd`, plus `.row-selected` on active row; clicking fires `on_select_row`, double-clicking fires `on_launch_row`, right-clicking fires `on_row_context_menu`):
-         - **Col 1 (`Name`, `grow: 1`):** `24pt` GVEC icon (`icons.gvp`) + vertical stack of friendly bundle title (`13pt` SemiBold, e.g., `Files`, `Terminal`, `System Monitor`) and dim subtext (`11pt` monospace, e.g., `/apps/Files.app · 18 KiB`).
-         - **Col 2 (`Runtime`, `112pt`):** Compact runtime pill (`Kahlua 5.5` or `Native GEX1`).
+         - **Col 1 (`Name`, `grow: 1`):** `24pt` VEX icon (`icons.vpk`) + vertical stack of friendly bundle title (`13pt` SemiBold, e.g., `Files`, `Terminal`, `System Monitor`) and dim subtext (`11pt` monospace, e.g., `/apps/Files.app · 18 KiB`).
+         - **Col 2 (`Runtime`, `112pt`):** Compact runtime pill (`Kahlua 5.5` or `Native EXE1`).
          - **Col 3 (`Capabilities`, `128pt`):** Monospace-aligned count & posture summary (`Least Priv` / `1 extra cap` / `2 extra caps`, with full list in tooltip and Inspector Drawer).
    - **Trailing Pane — `300pt` Inspector Drawer (`#inspector-pane`, `background: @sidebar-bg`):**
      - **Scrollable Body (`<scroll-view id="inspector-scroll" class="inspector-scroll">`):**
-       - **Header Row:** `48pt` GVEC icon (`#insp-icon`) + title (`#insp-name`, `16pt` Bold) + monospace path (`#insp-path`, `11pt` `@text-secondary`).
+       - **Header Row:** `48pt` VEX icon (`#insp-icon`) + title (`#insp-name`, `16pt` Bold) + monospace path (`#insp-path`, `11pt` `@text-secondary`).
        - **Identity Pills (`wrap: wrap`, `gap: 6pt`):**
-         - `IDENTIFIER` (`#insp-id`, e.g., `groudon.files`, monospace)
-         - `RUNTIME` (`#insp-runtime`, `Kahlua 5.5` / `Native GEX1`)
+         - `IDENTIFIER` (`#insp-id`, e.g., `ruby.files`, monospace)
+         - `RUNTIME` (`#insp-runtime`, `Kahlua 5.5` / `Native EXE1`)
          - `BUNDLE SIZE` (`#insp-size`, tabular IEC bytes from `ui_list_dir("/apps")` or `Launcher` if unmounted)
        - **1pt Separator**
-       - **Isolation Model Block:** `ISOLATION MODEL` micro-heading + concise plain-English summary (`#insp-isolation`, e.g., `"Independent Proc, VmSpace, Job quota & 1 MiB Kahlua heap; shares only immutable RO milotic.gex code pages (0 RWX)."`).
+       - **Isolation Model Block:** `ISOLATION MODEL` micro-heading + concise plain-English summary (`#insp-isolation`, e.g., `"Independent Proc, VmSpace, Job quota & 1 MiB Kahlua heap; shares only immutable RO milotic.exe code pages (0 RWX)."`).
        - **1pt Separator**
        - **Granted Capabilities Section:** `GRANTED CAPABILITIES` micro-heading + `#insp-caps-list` container populated with clean pill rows:
          - Baseline Slots 3–6 pills (`H_APP_WINDOW`, `H_APP_FONTS (RO)`, `H_APP_ICONS (RO)`, `H_APP_BUNDLE (RO)`) styled neutrally.
@@ -142,7 +142,7 @@ Inside `<scroll-view id="view-system">` → `<box class="sys-content">` → `<gr
      - `IDLE POSTURE` (`Port-Blocked · 0%`)
      - `DISPLAY SCALE` (`#cpu-scale-val`, Q16.16 live `1.0x`–`3.0x`)
      - `SCHEDULER` (`Job-Fair SMP`)
-   - Footer caption `#cpu-summary` (`Live GroudonSysPage • ...`).
+   - Footer caption `#cpu-summary` (`Live RubySysPage • ...`).
 
 2. **Card 2 — Memory (Top-Right):**
    - Header: `applications-system-symbolic` (`20pt`) + `Memory` (`14pt` SemiBold) + subtitle `Strict W^X VmSpace Paging` + trailing badge `#ram-badge` (`256 MiB`).
@@ -150,7 +150,7 @@ Inside `<scroll-view id="view-system">` → `<box class="sys-content">` → `<gr
    - 2×2 Metadata Tiles (`.meta-tile`):
      - `PAGE SECURITY` (`0 RWX Pages`)
      - `ISOLATION` (`Per-App VmSpace`)
-     - `SHARED CODE` (`RO milotic.gex`)
+     - `SHARED CODE` (`RO milotic.exe`)
      - `ADMISSION` (`Zero Overcommit`)
    - Footer caption `#ram-summary`.
 
@@ -165,14 +165,14 @@ Inside `<scroll-view id="view-system">` → `<box class="sys-content">` → `<gr
    - **Per-Directory Breakdown List (`#gfs-dir-breakdown`):** Computed in the same single recursive BFS `ui_list_dir` pass (zero extra syscalls) by attributing every visited file to its top-level root (`/apps`, `/home`, `/settings`, and `/` or `/.trash` when non-empty). Displays compact rows (`folder-symbolic` `14pt` + directory name + right-aligned monospace `<files> files · <bytes>`).
 
 4. **Card 4 — Kernel & Desktop Stack (Bottom-Right):**
-   - Header: `<vector src="icon.gvec" width="28" height="28"/>` + `Kernel & Desktop Stack` (`14pt` SemiBold) + `#sys-banner-line` (`Groudon OS 0.1.0`) + trailing `#os-ver-badge`.
+   - Header: `<vector src="icon.vex" width="28" height="28"/>` + `Kernel & Desktop Stack` (`14pt` SemiBold) + `#sys-banner-line` (`Ruby OS 0.1.0`) + trailing `#os-ver-badge`.
    - Compact 6-row architecture reference (`.stack-row`, `1pt @border-subtle` dividers):
-     - **Groudon Kernel** — `Monolithic Kyogre .asm (<= 30K LOC)` · badge `L0–L5 DAG`
+     - **Ruby Kernel** — `Monolithic Kyogre .asm (<= 30K LOC)` · badge `L0–L5 DAG`
      - **`overseer`** — `PID 1 hardware & capability supervisor` · badge `PID 1`
      - **Porygon** — `Pure-CSD compositor, 2-credit pacing` · badge `Kyogre .asm`
      - **Milotic** — `Spec 15 UIML (24 tags) & CSS (26 props)` · badge `Hydro`
      - **Kahlua 5.5** — `Fuel-metered Lua 5.5, 1 MiB app heap` · badge `Isolated`
-     - **GVEC v1** — `12-bit linear-light vector & GVP2 icons` · badge `Linear-Light`
+     - **VEX v1** — `12-bit linear-light vector & VPK2 icons` · badge `Linear-Light`
    - **Verified Green Security Invariant Badges (`.sec-badge-row`, wrapped):**
      - `object-select-symbolic` (`14pt`) + `0 RWX Pages`
      - `object-select-symbolic` (`14pt`) + `Stack <= 12 KiB`
@@ -183,10 +183,10 @@ Inside `<scroll-view id="view-system">` → `<box class="sys-content">` → `<gr
 
 ## 5. Verified Icon Map, Light/Dark WCAG AA Tokens & Keyboard Matrix
 
-### 5.1 Verified `icons.gvp` Inventory (Zero Missing Icons)
-Every icon referenced in `view.uiml` and `main.lua` is verified present in `assets/rayquaza/icons/{SOURCES.txt,aliases.toml}`:
+### 5.1 Verified `icons.vpk` Inventory (Zero Missing Icons)
+Every icon referenced in `view.uiml` and `main.lua` is verified present in `assets/emerald/icons/{SOURCES.txt,aliases.toml}`:
 - **HeaderBar & Controls:** `view-refresh-symbolic`, `open-menu-symbolic`, `edit-find-symbolic`, `pane-hide-symbolic`, `pane-show-symbolic`, `system-run-symbolic`, `dialog-information-symbolic` (`info-symbolic`).
-- **System Cards & Statusbar:** `computer-symbolic`, `applications-system-symbolic` (`preferences-system-symbolic`), `drive-harddisk-symbolic`, `application-x-executable-symbolic`, `folder-symbolic`, `object-select-symbolic` (`emblem-ok-symbolic`), `security-high-symbolic`, plus Monitor's bundled `icon.gvec`.
+- **System Cards & Statusbar:** `computer-symbolic`, `applications-system-symbolic` (`preferences-system-symbolic`), `drive-harddisk-symbolic`, `application-x-executable-symbolic`, `folder-symbolic`, `object-select-symbolic` (`emblem-ok-symbolic`), `security-high-symbolic`, plus Monitor's bundled `icon.vex`.
 - **App Bundle Row Icons (`24pt` table / `48pt` inspector):** `accessories-calculator`, `utilities-terminal`, `accessories-text-editor`, `system-file-manager`, `preferences-system`, `multimedia-photo-viewer`, `utilities-system-monitor`, `applications-development`, `preferences-desktop`, fallback `application-x-executable`.
 
 ### 5.2 Light/Dark Theme Contrast & Tabular Numerics (`style.css`)
@@ -225,7 +225,7 @@ Milotic consumes printable keys while `#proc-search` has focus and forwards shor
    - Optionally add 6-line `st.bg_top` fill override on `Tag.ProgressBar` in `render.hydro` for the Orange GFS storage bar.
    - Rebuild Milotic `.asm` artifacts via Hydro compiler and verify `x86_64` + `aarch64`.
 2. **Step 2 — App Catalog & Metadata Registry (`user/apps/monitor/main.lua`):**
-   - Maintain a clean metadata table for known Rayquaza `/apps/*.app` bundles (`identifier`, `display_name`, `runtime_label`, `isolation_desc`, `extra_caps`, `icon`) enriched at runtime by live `ui_list_dir("/apps")` file sizes and discovery of any user-dropped third-party `.app` bundles (defaulting gracefully to `Kahlua 5.5`, `groudon.app.<slug>`, `Least Privilege`).
+   - Maintain a clean metadata table for known Emerald `/apps/*.app` bundles (`identifier`, `display_name`, `runtime_label`, `isolation_desc`, `extra_caps`, `icon`) enriched at runtime by live `ui_list_dir("/apps")` file sizes and discovery of any user-dropped third-party `.app` bundles (defaulting gracefully to `Kahlua 5.5`, `ruby.app.<slug>`, `Least Privilege`).
    - Add deterministic single-pass BFS GFS scanner that computes both volume totals (`files`, `dirs`, `used_blocks`, `free_blocks`) and per-root breakdowns (`/apps`, `/home`, `/settings`, `/`, `/.trash`).
    - Add pure Lua sorting (`name`, `runtime`, `caps`, asc/desc), case-insensitive substring filtering, stable selection tracking by bundle key, and Inspector Drawer population.
 3. **Step 3 — Declarative Markup (`user/apps/monitor/view.uiml`):**
@@ -237,7 +237,7 @@ Milotic consumes printable keys while `#proc-search` has focus and forwards shor
    - Wire `on_tab_change`, `on_search_input`, `on_search_submit`, `on_clear_search`, `on_sort_name`/`runtime`/`caps`, `on_select_row`, `on_launch_row`, `on_launch_selected`, `on_row_context_menu`, `on_toggle_inspector`, `on_open_menu`, `on_menu_action`, `on_appearance_changed`, and `on_key`.
 6. **Step 6 — Execute Validation Checklist & Multi-Repo Commit.**
 
-*(Future Tier 1/2 Readiness: When `port_timer` periodic ticks and kernel `SYSINFO_*` / `proc_list()` bindings land in `milotic.gex`, the exact same 2-mode HeaderBar, `<split-pane>` table, `300pt` Inspector Drawer, `30pt` statusbar, and 2-column System cards accept live CPU/Memory rows and sparkline `<canvas>` strips with zero layout redesign.)*
+*(Future Tier 1/2 Readiness: When `port_timer` periodic ticks and kernel `SYSINFO_*` / `proc_list()` bindings land in `milotic.exe`, the exact same 2-mode HeaderBar, `<split-pane>` table, `300pt` Inspector Drawer, `30pt` statusbar, and 2-column System cards accept live CPU/Memory rows and sparkline `<canvas>` strips with zero layout redesign.)*
 
 ---
 
@@ -247,7 +247,7 @@ Every item below MUST be executed and verified green before marking the mileston
 
 ### A. Build, Contracts & Dual-Arch Gates
 - [ ] `make check` passes cleanly (`G0`–`G5` kernel gates: `<= 30,000 LOC`, `stack_max <= 12 KiB`, `0` RWX pages, acyclic `L0`–`L5` DAG).
-- [ ] `make all` succeeds cleanly for **both `x86_64` and `aarch64`** (including `milotic.gex`, `Monitor.app` GRD1 bundle packing, and disk image generation).
+- [ ] `make all` succeeds cleanly for **both `x86_64` and `aarch64`** (including `milotic.exe`, `Monitor.app` GRD1 bundle packing, and disk image generation).
 - [ ] Zero UIML parse errors or Spec 15 CSS diagnostics at load time (`runner.diag` clean; live nodes `< 1024`, compiled rules `< 1024`).
 - [ ] `user/apps/monitor/app.toml` retains minimal least-privilege grants (`permissions = ["system_settings", "storage_folder"]`) with zero ambient root.
 
@@ -268,4 +268,4 @@ Every item below MUST be executed and verified green before marking the mileston
 - [ ] **Resource & Fuel Hygiene:** Rapid search typing, repeated `F5` refreshes, and switching tabs/selections cause zero Kahlua fuel exhaustion, zero arena overflows, and 0% idle CPU (`Port`-blocked wait loop).
 
 ### D. Multi-Repo Git Hygiene
-- [ ] Commit and push submodule changes inside `user/lib/milotic` (if modified) and `user/apps/monitor` FIRST, then commit and push updated submodule pointers + `docs/apps/monitor/implementation-plan.md` in the root repository to both `groudon-os` and `origin`.
+- [ ] Commit and push submodule changes inside `user/lib/milotic` (if modified) and `user/apps/monitor` FIRST, then commit and push updated submodule pointers + `docs/apps/monitor/implementation-plan.md` in the root repository to `sharkkhq/ruby` (`origin`).

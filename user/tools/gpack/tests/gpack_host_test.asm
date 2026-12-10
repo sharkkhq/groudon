@@ -1,5 +1,5 @@
 // user/tools/gpack/tests/gpack_host_test.asm — Native Linux x86_64 Host Test Suite (`build/gpack_host_test`)
-// Build: ../kyogre/kyogre build --target sysv_x64 -I . -o build/gpack_host_test user/tools/gpack/tests/gpack_host_test.asm
+// Build: .kyogre-pinned/kyogre build --target sysv_x64 -I . -o build/gpack_host_test user/tools/gpack/tests/gpack_host_test.asm
 
 org 0x400000
 
@@ -16,7 +16,7 @@ import "user/lib/gfx/color.asm" as color
 import "user/lib/gfx/surface.asm" as surface
 import "user/lib/gfx/blur_shadow.asm" as effects
 import "user/lib/gfx/font.asm" as font
-import "user/gvec/vector.asm" as vec
+import "user/vex/vector.asm" as vec
 import "user/lib/milotic/types.asm" as mtypes
 import "user/lib/milotic/uiml.asm" as muiml
 import "user/lib/milotic/css.asm" as mcss

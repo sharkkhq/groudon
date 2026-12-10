@@ -1,4 +1,4 @@
-// user/agent/agent.asm — Groudon Isolated AI Agent Harness (GEX_KIND_USER, 100% PIC, Dual-Arch)
+// user/agent/agent.asm — Ruby Isolated AI Agent Harness (GEX_KIND_USER, 100% PIC, Dual-Arch)
 // Pure Single-Port Non-Blocking Network State Machine (ZERO busy yield-polling!)
 // Strict Capability Isolation:
 //   - Holds ZERO physical console handles and ZERO writable workspace handles!

@@ -1,4 +1,4 @@
-// user/agent/agent_core.hydro — Groudon Isolated AI Agent Core State Machine (v2)
+// user/agent/agent_core.hydro — Ruby Isolated AI Agent Core State Machine (v2)
 // Pure freestanding portable Hydro (zero syscalls, zero heap, dual-arch sysv_x64 & aapcs64).
 // Implements:
 //   - Bounded 32-turn / 64 KiB Conversation Context Ring with automatic 75% compaction + disclosure marker
@@ -895,7 +895,7 @@ region text
             when .Read then
                 n = jutil.buf_push_cstr(buf, 0, 256, "{\"id\":\"t2\",\"name\":\"read_file\",\"args\":{\"path\":\"startup.lua\"}}")
             else
-                n = jutil.buf_push_cstr(buf, 0, 256, "{\"id\":\"t3\",\"name\":\"write_file\",\"args\":{\"path\":\"note.txt\",\"content\":\"hello from groudon ai\\n\"}}")
+                n = jutil.buf_push_cstr(buf, 0, 256, "{\"id\":\"t3\",\"name\":\"write_file\",\"args\":{\"path\":\"note.txt\",\"content\":\"hello from ruby ai\\n\"}}")
             end
             ctx_append(st, .ToolCall, st.active_turn_id, buf, n as u32)
             agent_emit_frame(st, pag.AGENT_MSG_TOOL_CALL as u16, st.active_turn_id, buf, n)
@@ -1137,7 +1137,7 @@ region text
 
         match st.mock_step
         when 1 then
-            agent_emit_frame(st, pag.AGENT_MSG_TEXT_DELTA as u16, st.active_turn_id, "Groudon agent: ", 15)
+            agent_emit_frame(st, pag.AGENT_MSG_TEXT_DELTA as u16, st.active_turn_id, "Ruby agent: ", 12)
             st.mock_step = 2
             st.want_timer_ms = 5
             return 1

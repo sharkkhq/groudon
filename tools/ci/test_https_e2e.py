@@ -2,12 +2,12 @@
 """Live Bare-Metal QEMU Direct HTTPS / TLS 1.3 End-to-End Test (Wave 3C).
 Proves the ENTIRE bare-metal HTTPS stack inside 4-CPU QEMU with ZERO host HTTP proxy:
   overseer (VirtIO-RNG -> Slot 5 RO entropy VMO)
-    -> agent.gex (std/net/tls13.asm + X.509 P-256 verification + AEAD)
-    -> netd.gex (VirtIO-Net TCP over QEMU SLIRP 10.0.2.2)
+    -> agent.exe (std/net/tls13.asm + X.509 P-256 verification + AEAD)
+    -> network.exe (VirtIO-Net TCP over QEMU SLIRP 10.0.2.2)
     -> Real Python ssl.SSLContext (TLS 1.3) OpenAI-compatible chunked SSE server!
 
-Builds a temporary test `agent_tls_e2e.gex` in /tmp/opencode using a fresh ephemeral P-256 test CA
-(never modifying `user/lib/tls_roots.asm` or the production `agent.gex` binary!).
+Builds a temporary test `agent_tls_e2e.exe` in /tmp/opencode using a fresh ephemeral P-256 test CA
+(never modifying `user/lib/tls_roots.asm` or the production `agent.exe` binary!).
 
 Verifies:
   1. Direct HTTPS/TLS 1.3 handshake + encrypted HTTP POST + decrypted SSE streaming ("Hello over TLS 1.3!").
@@ -105,14 +105,14 @@ def generate_test_pki(
         "basicConstraints=CA:FALSE\n"
         "keyUsage=digitalSignature\n"
         "extendedKeyUsage=serverAuth\n"
-        "subjectAltName=DNS:groudon.test\n"
+        "subjectAltName=DNS:ruby.test\n"
     )
     subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(ca_key)], check=True, stderr=subprocess.DEVNULL)
     ca_csr = tmpdir / "ca.csr"
     ca_ext = tmpdir / "ca.ext"
     ca_ext.write_text("basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n")
     subprocess.run([
-        "openssl", "req", "-new", "-key", str(ca_key), "-subj", "/CN=Groudon E2E Test CA", "-out", str(ca_csr),
+        "openssl", "req", "-new", "-key", str(ca_key), "-subj", "/CN=Ruby E2E Test CA", "-out", str(ca_csr),
     ], check=True, stderr=subprocess.DEVNULL)
     subprocess.run([
         "openssl", "x509", "-req", "-in", str(ca_csr), "-signkey", str(ca_key), "-sha256",
@@ -121,7 +121,7 @@ def generate_test_pki(
     ], check=True, stderr=subprocess.DEVNULL)
     subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(srv_key)], check=True, stderr=subprocess.DEVNULL)
     subprocess.run([
-        "openssl", "req", "-new", "-key", str(srv_key), "-subj", "/CN=groudon.test", "-out", str(srv_csr),
+        "openssl", "req", "-new", "-key", str(srv_key), "-subj", "/CN=ruby.test", "-out", str(srv_csr),
     ], check=True, stderr=subprocess.DEVNULL)
     subprocess.run([
         "openssl", "x509", "-req", "-in", str(srv_csr), "-CA", str(ca_crt), "-CAkey", str(ca_key),
@@ -218,12 +218,12 @@ class MockHttpsSseServer:
 def main() -> int:
     t0 = time.monotonic()
     kyogre = str(find_kyogre())
-    with temp_dir(prefix="groudon_https_") as td:
+    with temp_dir(prefix="ruby_https_") as td:
         tmp = pathlib.Path(td)
         agent_src = pathlib.Path("user/agent/agent.asm").read_text()
         ca_crt, srv_crt, srv_key = generate_test_pki(tmp, guest_epoch=read_guest_unix_epoch(agent_src))
 
-        # Build temp test root CA module + temp agent_tls_e2e.gex + temp initrd (prod binaries untouched!)
+        # Build temp test root CA module + temp agent_tls_e2e.exe + temp initrd (prod binaries untouched!)
         test_roots_asm = tmp / "tls_roots_test.asm"
         subprocess.run(
             [sys.executable, "tools/mkroots.py", "--pem", str(ca_crt), "-o", str(test_roots_asm)],
@@ -233,21 +233,21 @@ def main() -> int:
         agent_test_src.write_text(
             agent_src.replace('import "user/lib/tls_roots.asm" as tlsr', f'import "{test_roots_asm}" as tlsr')
         )
-        agent_gex = tmp / "agent_tls_e2e.gex"
+        agent_exe = tmp / "agent_tls_e2e.exe"
         subprocess.run([
             kyogre, "build", "--emit", "gex", "--target", "sysv_x64", "--prune",
-            "-o", str(agent_gex), str(agent_test_src),
+            "-o", str(agent_exe), str(agent_test_src),
         ], check=True)
-        subprocess.run(["build/gcheck", "gex", "--arch", "x86_64", "--kind", "user", str(agent_gex)], check=True)
+        subprocess.run(["build/gcheck", "gex", "--arch", "x86_64", "--kind", "user", str(agent_exe)], check=True)
 
         test_initrd = tmp / "initrd_https_e2e.img"
         subprocess.run([
             "build/gpack-tool", "initrd", "-o", str(test_initrd),
-            "overseer.gex=build/x64/overseer.gex",
-            "m4_check.gex=build/x64/m4_check.gex",
-            "network.gex=build/x64/network.gex",
-            "shell.gex=build/x64/shell.gex",
-            f"agent.gex={agent_gex}",
+            "overseer.exe=build/x64/overseer.exe",
+            "m4_check.exe=build/x64/m4_check.exe",
+            "network.exe=build/x64/network.exe",
+            "shell.exe=build/x64/shell.exe",
+            f"agent.exe={agent_exe}",
             "boot.toml=user/boot.toml",
             "startup.lua=user/startup.lua",
         ], check=True)
@@ -259,7 +259,7 @@ def main() -> int:
             cmd = qemu_cmd("x86_64") + [
                 "-M", "q35", "-cpu", "qemu64,+smep,+smap,+nx",
                 "-smp", "4", "-m", "256M",
-                "-kernel", "build/groudon-pvh.elf",
+                "-kernel", "build/ruby-pvh.elf",
                 "-initrd", str(test_initrd),
                 "-object", "rng-random,id=rng0,filename=/dev/urandom",
                 "-device", "virtio-rng-pci,rng=rng0,disable-legacy=on",
@@ -272,9 +272,9 @@ def main() -> int:
             out = ""
             try:
                 fd = p.stdout.fileno()
-                ok, out = read_until(fd, "groudon> ", out, timeout=8.0)
+                ok, out = read_until(fd, "ruby> ", out, timeout=8.0)
                 if not ok:
-                    raise RuntimeError("did not reach groudon> prompt")
+                    raise RuntimeError("did not reach ruby> prompt")
 
                 # 1. Bare IP HTTPS without SNI MUST fail closed!
                 pos = len(out)
@@ -284,10 +284,10 @@ def main() -> int:
                 if not ok:
                     raise RuntimeError("bare IP HTTPS without SNI did not fail closed")
 
-                # 2. Valid HTTPS with SNI=groudon.test -> live RFC 8446 TLS 1.3 handshake + decrypted SSE!
+                # 2. Valid HTTPS with SNI=ruby.test -> live RFC 8446 TLS 1.3 handshake + decrypted SSE!
                 pos = len(out)
                 p.stdin.write(
-                    f"ai setup https://10.0.2.2:{srv.port}/v1/chat/completions gpt-tls sk-tls-key groudon.test\n".encode()
+                    f"ai setup https://10.0.2.2:{srv.port}/v1/chat/completions gpt-tls sk-tls-key ruby.test\n".encode()
                 )
                 p.stdin.flush()
                 ok, out = read_since(fd, pos, "mode=https", out, timeout=5.0)
@@ -299,7 +299,7 @@ def main() -> int:
                 ok, out = read_since(fd, pos, "Hello over direct TLS 1.3!", out, timeout=12.0)
                 if not ok:
                     raise RuntimeError("direct TLS 1.3 HTTPS stream did not deliver 'Hello over direct TLS 1.3!'")
-                ok, out = read_since(fd, out.rfind("Hello over direct TLS 1.3!"), "groudon> ", out, timeout=5.0)
+                ok, out = read_since(fd, out.rfind("Hello over direct TLS 1.3!"), "ruby> ", out, timeout=5.0)
                 if not ok:
                     raise RuntimeError("did not reach prompt after TLS 1.3 TURN_DONE")
 
@@ -346,7 +346,7 @@ def main() -> int:
             cmd_norng = qemu_cmd("x86_64") + [
                 "-M", "q35", "-cpu", "qemu64,+smep,+smap,+nx",
                 "-smp", "4", "-m", "256M",
-                "-kernel", "build/groudon-pvh.elf",
+                "-kernel", "build/ruby-pvh.elf",
                 "-initrd", str(test_initrd),
                 "-netdev", "user,id=net0",
                 "-device", "virtio-net-pci,netdev=net0,disable-legacy=on",
@@ -357,10 +357,10 @@ def main() -> int:
             out = ""
             try:
                 fd = p.stdout.fileno()
-                ok, out = read_until(fd, "groudon> ", out, timeout=8.0)
+                ok, out = read_until(fd, "ruby> ", out, timeout=8.0)
                 pos = len(out)
                 p.stdin.write(
-                    f"ai setup https://10.0.2.2:{srv.port}/v1/chat/completions gpt-tls sk-tls-key groudon.test\n".encode()
+                    f"ai setup https://10.0.2.2:{srv.port}/v1/chat/completions gpt-tls sk-tls-key ruby.test\n".encode()
                 )
                 p.stdin.flush()
                 ok, out = read_since(fd, pos, "mode=https", out, timeout=5.0)

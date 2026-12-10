@@ -1,5 +1,5 @@
 // user/apps/info.asm — Standalone Disk-Backed System Info App (100% PIC, Dual-Arch)
-// NOT bundled in initrd! Executed from disk via `run /apps/info.gex`.
+// NOT bundled in initrd! Executed from disk via `run /System/Commands/info.exe`.
 // Confined strictly to Slot 4 (pane console) and Slot 5 (pane control) inside a 4 MiB Job.
 
 import "l0/syscalls.asm" as sc
@@ -15,9 +15,9 @@ export _start
 
 region rodata, alloc, align=8
     if_arch x86
-        msg_hdr:  byte "Groudon 0.1.0\nArchitecture: x86_64\nUptime: ", 0
+        msg_hdr:  byte "Ruby 0.1.0\nArchitecture: x86_64\nUptime: ", 0
     elseif_arch aarch64
-        msg_hdr:  byte "Groudon 0.1.0\nArchitecture: aarch64\nUptime: ", 0
+        msg_hdr:  byte "Ruby 0.1.0\nArchitecture: aarch64\nUptime: ", 0
     end
     msg_tail:     byte " ms\nIsolation: 4 MiB memory limit (no disk or device access)\n", 0
 end

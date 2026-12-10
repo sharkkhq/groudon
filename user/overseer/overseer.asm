@@ -1,9 +1,9 @@
-// user/overseer/overseer.asm — Groudon Bare-Metal PID 1 (overseer) & M4/B3 Userspace Verification Suite
+// user/overseer/overseer.asm — Ruby Bare-Metal PID 1 (overseer) & M4/B3 Userspace Verification Suite
 // Spec: docs/spec/12-overseer-bare-metal-init.md, 09-bringup-milestones-and-verification.md §3
 // Compiled with NO `org` -> emits GEX_KIND_USER + GEX_F_PIC strict W^X userspace image!
 // Pre-wired boot handles:
 //   Slot 0 = Self Proc, Slot 1 = Self VmSpace, Slot 2 = Root Job,
-//   Slot 3 = Sealed m4_check.gex VmObj, Slot 4 = Console Stream
+//   Slot 3 = Sealed m4_check.exe VmObj, Slot 4 = Console Stream
 
 import "l0/types.asm" as typ
 import "l0/mm_types.asm" as mm
@@ -71,7 +71,7 @@ msg_m7_2:       byte "[OVERSEER] PASS M7 2/4 ring_monotonic_index_and_midbatch_t
 msg_m7_3:       byte "[OVERSEER] PASS M7 3/4 smp_toctou_mutator_torture_4cpu\n", 0
 msg_m7_4:       byte "[OVERSEER] PASS M7 4/4 spsc_ring_vs_submit_batch_2x_benchmark\n", 0
 msg_m7_all:     byte "[OVERSEER] ALL M7 SPSC PORT RING + HYDRO PILOT CHECKS PASSED!\n", 0
-msg_k_online:   byte "[overseer] Groudon overseer ready\n", 0
+msg_k_online:   byte "[overseer] Ruby overseer ready\n", 0
 msg_k_spawn:    byte "[overseer] starting shell\n", 0
 msg_k_crash:    byte "[overseer] shell crashed; restarting\n", 0
 msg_k_clean:    byte "[overseer] shell exited; powering off\n", 0
@@ -92,13 +92,13 @@ str_verb_spawn_pfx: byte "start ", 0
 str_verb_spawn_clock: byte "start clock", 0
 str_verb_spawn_kahlua: byte "start lua", 0
 str_verb_spawn_bin: byte "start /System/Commands/", 0
-str_agent_gex:  byte "agent.gex", 0
-str_netd_gex:   byte "network.gex", 0
-str_storage_gex: byte "storage.gex", 0
+str_agent_gex:  byte "agent.exe", 0
+str_netd_gex:   byte "network.exe", 0
+str_storage_gex: byte "storage.exe", 0
 str_init_lua:   byte "startup.lua", 0
-str_clock_gex:  byte "clock.gex", 0
-str_kahlua_gex: byte "lua.gex", 0
-str_ray_gex:    byte "rayquaza.gex", 0
+str_clock_gex:  byte "clock.exe", 0
+str_kahlua_gex: byte "lua.exe", 0
+str_ray_gex:    byte "emerald.exe", 0
 msg_k_agent:    byte "[overseer] AI helper ready (no file or screen access)\n", 0
 msg_k_netd:     byte "[overseer] network ready\n", 0
 msg_k_ray:      byte "[overseer] desktop session ready\n", 0
@@ -111,7 +111,7 @@ str_gfs_sub:    byte "sub", 0
 str_gfs_bad1:   byte "/etc", 0
 str_gfs_bad2:   byte "../x", 0
 str_gfs_bad3:   byte "a/../b", 0
-str_gfs_v1:     byte "GROUDON-GFS-V1!", 0
+str_gfs_v1:     byte "RUBY-OS-GFS-V1!", 0
 str_gfs_v2:     byte "ATOMIC-PAIR-OK!", 0
 str_gfs_cut1:   byte "CUT1-UNSEEN-!!", 0
 str_gfs_torn:   byte "TORN-SB-BAD-!!", 0
@@ -235,14 +235,14 @@ end
 
 region text, exec, align=16
     // overseer_scale_quota(arg0=min_bytes, arg1=ram_shift, arg2=max_bytes) -> ret0=page-aligned quota
-    // Scales Job memory quota proportionally from live GroudonSysPage.mem_total_bytes!
+    // Scales Job memory quota proportionally from live RubySysPage.mem_total_bytes!
     align 4
     overseer_scale_quota:
         do
             let in_min @ abi.arg0, in_sh @ abi.arg1, in_max @ abi.arg2
             let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
             movi @t0, typ.SYSPAGE_VA
-            t1 = mem64[t0 + spg.GroudonSysPage.mem_total_bytes]
+            t1 = mem64[t0 + spg.RubySysPage.mem_total_bytes]
             if_arch x86
                 mov ecx, @in_sh:32
                 shr @t1, cl
@@ -455,21 +455,21 @@ _start:
         end
 
         // =====================================================================
-        // TEST 1: GroudonSysPage RO Mapping + SeqLock Clock Monotonicity
+        // TEST 1: RubySysPage RO Mapping + SeqLock Clock Monotonicity
         // =====================================================================
         movi @r_a, typ.SYSPAGE_VA
-        t0 = mem64[r_a + spg.GroudonSysPage.magic]
+        t0 = mem64[r_a + spg.RubySysPage.magic]
         movi @t1, spg.SYSPAGE_MAGIC
         if t0 ~= t1 then
             a0 = '1'
             invoke fail_step
         end
-        t0:32 = mem32[r_a + spg.GroudonSysPage.abi_version]
+        t0:32 = mem32[r_a + spg.RubySysPage.abi_version]
         if t0:32 ~= spg.SYSPAGE_ABI_VERSION then
             a0 = '1'
             invoke fail_step
         end
-        t0:32 = mem32[r_a + spg.GroudonSysPage.page_size]
+        t0:32 = mem32[r_a + spg.RubySysPage.page_size]
         movi @t1, typ.PAGE_SIZE
         if t0:32 ~= t1:32 then
             a0 = '1'
@@ -2652,7 +2652,7 @@ _start:
 
                 // -------------------------------------------------------------
                 // M6 TEST 3/7: Partition Scoping (DEV_OP_BLK_SCOPE) + Userspace
-                //              storage.gex Format (entry_arg=1), Storage Protocol v1
+                //              storage.exe Format (entry_arg=1), Storage Protocol v1
                 //              VolumeInfo/Create/AtomicWrite/Open/List/MapAsMemory,
                 //              derive_root Confinement, MVCC Transaction, & Unmount!
                 // -------------------------------------------------------------
@@ -2721,7 +2721,7 @@ _start:
                 a1 := r_a
                 invoke usys.u_syscall5
 
-                // 3b. Open full DEV_KIND_BLK, load storage.gex from initrd, & format fresh 4 MiB GFS v1!
+                // 3b. Open full DEV_KIND_BLK, load storage.exe from initrd, & format fresh 4 MiB GFS v1!
                 a0 = sc.SYS_DEV_OPEN
                 a1 = devt.DEV_KIND_BLK
                 a2 = 0
@@ -2753,7 +2753,7 @@ _start:
                 addr @t0, k_storage_img_h
                 mem64[t0] = r0
 
-                // Spawn storage.gex with entry_arg = 1 (format fresh GFS v1 volume!)
+                // Spawn storage.exe with entry_arg = 1 (format fresh GFS v1 volume!)
                 a1 := r0
                 a0 := r_a
                 a2 = 1
@@ -2801,7 +2801,7 @@ _start:
                 end
                 r_c := r0                               // sub_dir_id
 
-                // Atomic write "alpha.txt" = "GROUDON-GFS-V1!" (15 B)
+                // Atomic write "alpha.txt" = "RUBY-OS-GFS-V1!" (15 B)
                 a0 := r_b
                 addr @a1, m6_stor_port
                 addr @a2, str_gfs_alpha
@@ -2883,7 +2883,7 @@ _start:
                     invoke fail_step
                 end
                 r_e := r0                               // mapped VA
-                t0 = mem64[r_e]                         // first 8 bytes = "GROUDON-"
+                t0 = mem64[r_e]                         // first 8 bytes = "RUBY-OS-"
                 addr @a1, str_gfs_v1
                 t1 = mem64[a1]
                 if t0 ~= t1 then
@@ -2994,7 +2994,7 @@ _start:
                     invoke fail_step
                 end
 
-                // Cleanly unmount & stop storage.gex before remount persistence test!
+                // Cleanly unmount & stop storage.exe before remount persistence test!
                 a0 := r_b
                 addr @a1, m6_stor_port
                 invoke storage.unmount_volume
@@ -3013,7 +3013,7 @@ _start:
                 invoke log_cstr
 
                 // -------------------------------------------------------------
-                // M6 TEST 4/7: Respawn storage.gex (entry_arg=0 Mount!) on SAME
+                // M6 TEST 4/7: Respawn storage.exe (entry_arg=0 Mount!) on SAME
                 //              Disk, Verify Full Crash-Safe Persistence, Readback,
                 //              rename_child, delete_child, & Clean Unmount!
                 // -------------------------------------------------------------
@@ -3030,7 +3030,7 @@ _start:
                 end
                 r_b := r0                               // remounted stor_cli
 
-                // Verify alpha.txt persisted with exact bytes "GROUDON-GFS-V1!"
+                // Verify alpha.txt persisted with exact bytes "RUBY-OS-GFS-V1!"
                 a0 := r_b
                 addr @a1, m6_stor_port
                 a2 = 0
@@ -3186,7 +3186,7 @@ _start:
                     invoke fail_step
                 end
 
-                // Cleanly unmount & tear down storage.gex Job + handles before Tests 5/6/7!
+                // Cleanly unmount & tear down storage.exe Job + handles before Tests 5/6/7!
                 a0 := r_b
                 addr @a1, m6_stor_port
                 invoke storage.unmount_volume
@@ -3924,7 +3924,7 @@ _start:
 
                 a0 = sc.SYS_PROC_SPAWN
                 movi @a1, H_ROOT_JOB
-                movi @a2, H_CHECK_IMG                   // Slot 3 = netd.gex in mode >= 4!
+                movi @a2, H_CHECK_IMG                   // Slot 3 = network.exe in mode >= 4!
                 addr @a3, desc_buf
                 invoke usys.u_syscall5
                 if r1 ~= err.OK then
@@ -3933,7 +3933,7 @@ _start:
                 end
                 r_d := r0                               // netd1_h
 
-                // Wait for Round-Trip #1 payload ("GROUDON-NETD-1!") forwarded over ByteStream!
+                // Wait for Round-Trip #1 payload ("RUBY-OS-NETD-1!") forwarded over ByteStream!
             .na_wait1:
                 a0 = sc.SYS_STREAM_READ
                 a1 := r_b
@@ -3951,7 +3951,7 @@ _start:
                     invoke fail_step
                 end
                 addr @t0, m5_rx_buf
-                t1 = mem8[t0 + 13]                      // '1' in "GROUDON-NETD-1!"
+                t1 = mem8[t0 + 13]                      // '1' in "RUBY-OS-NETD-1!"
                 if t1 ~= '1' then
                     a0 = 'N'
                     invoke fail_step
@@ -4037,7 +4037,7 @@ _start:
                 end
                 r_d := r0                               // netd2_h
 
-                // Wait for Round-Trip #2 payload ("GROUDON-NETD-2!") from Guest B via restarted netd!
+                // Wait for Round-Trip #2 payload ("RUBY-OS-NETD-2!") from Guest B via restarted netd!
             .na_wait2:
                 a0 = sc.SYS_STREAM_READ
                 a1 := r_b
@@ -4051,7 +4051,7 @@ _start:
                     goto .na_wait2
                 end
                 addr @t0, m5_rx_buf
-                t1 = mem8[t0 + 13]                      // '2' in "GROUDON-NETD-2!"
+                t1 = mem8[t0 + 13]                      // '2' in "RUBY-OS-NETD-2!"
                 if t1 ~= '2' then
                     a0 = 'R'
                     invoke fail_step
@@ -5265,7 +5265,7 @@ _start:
 
     // overseer_spawn_storage(arg0=blk_h, arg1=img_h, arg2=entry_arg, arg3=out_job_ptr, arg4=out_proc_ptr)
     //   -> (ret0=cli_chan_h, ret1=err.OK or negative err)
-    // Spawns userspace storage.gex in a RAM-scaled child Job (32..256 MiB, shift=3, cpu_weight=100,
+    // Spawns userspace storage.exe in a RAM-scaled child Job (32..256 MiB, shift=3, cpu_weight=100,
     // max_handles=128) with stack_bytes=65536, Slot 3 = blk_h (GRANT_DUP), Slot 4 = stor_srv (GRANT_MOVE).
     align 4
     overseer_spawn_storage:
@@ -5319,7 +5319,7 @@ _start:
                 end
                 mem64[stack + frame.job_h] = r0
 
-                movi @a0, 33554432                      // 32..256 MiB RAM-scaled cap for storage.gex
+                movi @a0, 33554432                      // 32..256 MiB RAM-scaled cap for storage.exe
                 a1 = 3
                 movi @a2, 268435456
                 invoke overseer_scale_quota
@@ -5341,7 +5341,7 @@ _start:
                     goto .fail
                 end
 
-                // Pre-wire storage.gex HandleGrant[2]:
+                // Pre-wire storage.exe HandleGrant[2]:
                 //   Slot 3 = blk_h    (GRANT_DUP,  RIGHT_ALL)
                 //   Slot 4 = stor_srv (GRANT_MOVE, RIGHT_ALL)
                 addr @t0, grants_buf
@@ -5432,7 +5432,7 @@ _start:
         end
 
     // overseer_load_gfs_gex(arg0=rel_ptr, arg1=rel_len) -> ret0=sealed_exec_vmo_h (0 on error)
-    // Loads a disk-backed GEX1 binary from userspace storage.gex (e.g. "System/Commands/hello.gex") via
+    // Loads a disk-backed GEX1 binary from userspace storage.exe (e.g. "System/Commands/hello.exe") via
     // Storage Protocol v1 open_path + map_file_as_memory: validates GEX1 header & file_bytes,
     // copies into a fresh anonymous VmObj, unmaps both, closes fvmo, and calls SYS_VMOBJ_SEAL_EXEC(..., 0).
     // Guarantees zero leaked handles or VM mappings on EVERY success and error exit path!
@@ -5460,7 +5460,7 @@ _start:
                     goto .fail
                 end
 
-                // 1. Resolve file on storage.gex via Storage Protocol v1 open_path
+                // 1. Resolve file on storage.exe via Storage Protocol v1 open_path
                 addr @a1, k_storage_port
                 a2 = 0
                 a3 := rel_p
@@ -6020,7 +6020,7 @@ _start:
                     goto .fail
                 end
 
-                // 2. Match exact builtin allowlist ("clock", "lua") OR explicit disk path "/System/Commands/<name>.gex"!
+                // 2. Match exact builtin allowlist ("clock", "lua") OR explicit disk path "/System/Commands/<name>.exe"!
                 addr @a0, k_msg_buf
                 a1 := mlen
                 addr @a2, str_verb_spawn_clock
@@ -6039,7 +6039,7 @@ _start:
                         t1 = mem64[t0]
                         mem64[stack + frame.img_h] = t1
                     else
-                        // Explicit disk-backed GEX1 path: "start /System/Commands/<name>.gex" (28..240 bytes)
+                        // Explicit disk-backed GEX1 path: "start /System/Commands/<name>.exe" (28..240 bytes)
                         if mlen >=u 28 then
                             if mlen <=u 240 then
                                 addr @a0, k_msg_buf
@@ -6048,9 +6048,9 @@ _start:
                                 invoke overseer_streq
                                 if r0 ~= 0 then
                                     // Validate single component k_msg_buf[23..mlen):
-                                    // - first char != '.' (prevents '.gex', '.', '..')
+                                    // - first char != '.' (prevents '.exe', '.', '..')
                                     // - every char in [A-Za-z0-9._-] (rejects '/', '..', NUL, spaces)
-                                    // - ends with exact ".gex"
+                                    // - ends with exact ".exe"
                                     addr @a0, k_msg_buf
                                     t0 = mem8[a0 + 23]
                                     if t0 == '.' then
@@ -6095,19 +6095,19 @@ _start:
                                         goto .fail
                                     end
                                     t0 = mem8[a0 + 1]
-                                    if t0 ~= 'g' then
-                                        goto .fail
-                                    end
-                                    t0 = mem8[a0 + 2]
                                     if t0 ~= 'e' then
                                         goto .fail
                                     end
-                                    t0 = mem8[a0 + 3]
+                                    t0 = mem8[a0 + 2]
                                     if t0 ~= 'x' then
                                         goto .fail
                                     end
+                                    t0 = mem8[a0 + 3]
+                                    if t0 ~= 'e' then
+                                        goto .fail
+                                    end
 
-                                    // Pass relative GFS path "System/Commands/<name>.gex" = &k_msg_buf[7], len = mlen - 7
+                                    // Pass relative GeodeFS path "System/Commands/<name>.exe" = &k_msg_buf[7], len = mlen - 7
                                     addr @a0, k_msg_buf
                                     a0 += 7
                                     a1 = mlen
@@ -6388,7 +6388,7 @@ _start:
                 addr @t0, k_ray_sh_con
                 mem64[t0] = t1
 
-                // Pre-carve & cache sealed agent.gex, netd.gex, and NX data VMO init.lua from Slot 5 RO initrd!
+                // Pre-carve & cache sealed agent.exe, network.exe, and NX data VMO init.lua from Slot 5 RO initrd!
                 addr @a0, str_agent_gex
                 invoke overseer_load_initrd_gex
                 addr @t0, k_agent_img_h
@@ -6426,7 +6426,7 @@ _start:
                 mem64[t0] = r0
 
                 // Open DEV_KIND_BLK ONCE with flags = 0 (non-exclusive; NEVER auto-format!)
-                // Spawn long-lived userspace storage.gex (entry_arg = 0 read-only probe/mount) & probe get_volume_info!
+                // Spawn long-lived userspace storage.exe (entry_arg = 0 read-only probe/mount) & probe get_volume_info!
                 a0 = sc.SYS_DEV_OPEN
                 a1 = devt.DEV_KIND_BLK
                 a2 = 0
@@ -6504,7 +6504,7 @@ _start:
                     mem64[t0] = r0
                 end
 
-                // Open canonical seat DEV_KIND_INPUT ONCE (granted to fbterm.gex as Slot 6!)
+                // Open canonical seat DEV_KIND_INPUT ONCE (granted to fbterm.exe as Slot 6!)
                 a0 = sc.SYS_DEV_OPEN
                 a1 = devt.DEV_KIND_INPUT
                 a2 = 0
@@ -6529,7 +6529,7 @@ _start:
                 addr @a0, msg_k_spawn
                 invoke log_cstr
 
-                // 0a. If netd.gex and DEV_KIND_NET are both available, spawn netd in its own 16 MiB Job!
+                // 0a. If network.exe and DEV_KIND_NET are both available, spawn netd in its own 16 MiB Job!
                 addr @t0, k_netd_img_h
                 a0 = mem64[t0]
                 addr @t0, k_net_dev_h
@@ -6704,7 +6704,7 @@ _start:
                 end
             .netd_done:
 
-                // 0b. If agent.gex is cached, spawn isolated agent.gex in its own 16 MiB Job (ZERO console/fs/dev handles!)
+                // 0b. If agent.exe is cached, spawn isolated agent.exe in its own 16 MiB Job (ZERO console/fs/dev handles!)
                 addr @t0, k_agent_img_h
                 t1 = mem64[t0]
                 if t1 ~= 0 then
@@ -6866,14 +6866,14 @@ _start:
                         invoke overseer_kill_job
                     end
                 else
-                    // No agent.gex -> close unused net_a_cli if netd was spawned
+                    // No agent.exe -> close unused net_a_cli if netd was spawned
                     addr @a0, k_net_a_cli
                     invoke overseer_close_h
                 end
             .agent_done:
 
-                // 0b. If DEV_KIND_DISPLAY & rayquaza.gex are present, delegate the desktop session to rayquaza.gex!
-                //     Anti-systemd invariant: overseer hands out scoped handles only; rayquaza owns the entire GUI session.
+                // 0b. If DEV_KIND_DISPLAY & emerald.exe are present, delegate the desktop session to emerald.exe!
+                //     Anti-systemd invariant: overseer hands out scoped handles only; emerald owns the entire GUI session.
                 addr @t0, k_ray_img_h
                 t1 = mem64[t0]
                 if t1 ~= 0 then
@@ -6890,8 +6890,8 @@ _start:
                             goto .ray_done
                         end
                         addr @t0, m5_ends
-                        r_b = mem64[t0 + 0]                 // ray_shell_end -> Slot 7 of rayquaza (for Terminal.app)
-                        r_c = mem64[t0 + 8]                 // shell_console_end -> Slot 4 of shell.gex
+                        r_b = mem64[t0 + 0]                 // ray_shell_end -> Slot 7 of emerald (for Terminal.app)
+                        r_c = mem64[t0 + 8]                 // shell_console_end -> Slot 4 of shell.exe
 
                         a0 = sc.SYS_CHAN_CREATE
                         movi @a1, H_ROOT_JOB
@@ -6912,7 +6912,7 @@ _start:
                         t1 = mem64[t0 + 0]
                         addr @a0, k_ray_ctl_h
                         mem64[a0] = t1
-                        r_e = mem64[t0 + 8]                 // ray_overseer_ctl -> Slot 8 of rayquaza
+                        r_e = mem64[t0 + 8]                 // ray_overseer_ctl -> Slot 8 of emerald
 
                         a0 = sc.SYS_JOB_CREATE
                         movi @a1, H_ROOT_JOB
@@ -6935,7 +6935,7 @@ _start:
                         addr @t0, k_ray_job_h
                         mem64[t0] = r0
 
-                        movi @a0, 67108864                  // 64..512 MiB RAM-scaled cap for entire Rayquaza session Job tree
+                        movi @a0, 67108864                  // 64..512 MiB RAM-scaled cap for entire Emerald session Job tree
                         a1 = 1
                         movi @a2, 536870912
                         invoke overseer_scale_quota
@@ -6954,7 +6954,7 @@ _start:
                         addr @a2, quota_buf
                         invoke usys.u_syscall5
 
-                        // Derive a fresh Storage Protocol v1 ChannelEnd for rayquaza.gex Slot 6 if disk is ready!
+                        // Derive a fresh Storage Protocol v1 ChannelEnd for emerald.exe Slot 6 if disk is ready!
                         addr @t0, k_ray_gfs_cli
                         t1 = 0
                         mem64[t0] = t1
@@ -6971,7 +6971,7 @@ _start:
                             end
                         end
 
-                        // Grants for rayquaza.gex:
+                        // Grants for emerald.exe:
                         //   Slot 3 = DISPLAY (DUP), Slot 5 = INITRD RO (DUP), Slot 7 = r_b SHELL_IO (MOVE),
                         //   Slot 8 = r_e OVERSEER_CTL (MOVE), Slot 9 = H_CONSOLE SERIAL (DUP),
                         //   optional Slot 4 = INPUT (DUP), optional Slot 6 = GFS_ROOT ChannelEnd (MOVE)
@@ -7093,7 +7093,7 @@ _start:
                             mem64[t0] = r_c
                             addr @t0, k_ray_gfs_cli
                             t1 = 0
-                            mem64[t0] = t1                  // moved into rayquaza Slot 6
+                            mem64[t0] = t1                  // moved into emerald Slot 6
                             addr @a0, msg_k_ray
                             invoke log_cstr
                         else
@@ -7118,7 +7118,7 @@ _start:
                 end
             .ray_done:
 
-                // 1. Bounded child Job for shell.gex (48 MiB memory quota for 4 panes + Kahlua VM!)
+                // 1. Bounded child Job for shell.exe (48 MiB memory quota for 4 panes + Kahlua VM!)
                 a0 = sc.SYS_JOB_CREATE
                 movi @a1, H_ROOT_JOB
                 a2 = 0
@@ -7130,7 +7130,7 @@ _start:
                 addr @t0, k_job_h
                 mem64[t0] = r0
 
-                movi @a0, 50331648                          // 48..512 MiB RAM-scaled cap for shell.gex
+                movi @a0, 50331648                          // 48..512 MiB RAM-scaled cap for shell.exe
                 a1 = 3
                 movi @a2, 536870912
                 invoke overseer_scale_quota
@@ -7166,7 +7166,7 @@ _start:
                 addr @t0, k_ctl_h
                 mem64[t0] = r_b
 
-                // Derive a fresh Storage Protocol v1 ChannelEnd for shell.gex Slot 7 if disk is ready!
+                // Derive a fresh Storage Protocol v1 ChannelEnd for shell.exe Slot 7 if disk is ready!
                 addr @t0, k_shell_gfs_cli
                 t1 = 0
                 mem64[t0] = t1
@@ -7313,7 +7313,7 @@ _start:
                 a0 = sc.SYS_PROC_SPAWN
                 addr @t0, k_job_h
                 a1 = mem64[t0]
-                movi @a2, H_CHECK_IMG                       // Slot 3 = shell.gex!
+                movi @a2, H_CHECK_IMG                       // Slot 3 = shell.exe!
                 addr @a3, desc_buf
                 invoke usys.u_syscall5
                 if r1 ~= err.OK then
@@ -7352,7 +7352,7 @@ _start:
                 a5 = 0
                 invoke usys.u_syscall5
 
-                // Bind optional k_ray_ctl_h (key=3) so rayquaza.gex can request clean power off!
+                // Bind optional k_ray_ctl_h (key=3) so emerald.exe can request clean power off!
                 addr @t0, k_ray_ctl_h
                 a2 = mem64[t0]
                 if a2 ~= 0 then
@@ -7621,14 +7621,14 @@ _start:
                     t1 += 1
                     mem64[t0] = t1
 
-                    // storage.gex auto-aborts any uncommitted transactions when the crashed shell's
+                    // storage.exe auto-aborts any uncommitted transactions when the crashed shell's
                     // ChannelEnd closes; .spawn_shell derives a fresh ChannelEnd cleanly!
                     goto .spawn_shell
                 end
                 goto .sup_loop
 
             .sup_exit:
-                // Cleanly unmount & shut down storage.gex on system power-off so all pending frees
+                // Cleanly unmount & shut down storage.exe on system power-off so all pending frees
                 // and dirty checkpoints flush durably to media before PID 1 exits!
                 addr @t0, k_storage_chan_h
                 a0 = mem64[t0]

@@ -58,7 +58,7 @@ SYS_STREAM_WRITE     = 0x44
 SYS_STREAM_READ      = 0x45
 SYS_STREAM_HALF_CLOSE = 0x46
 
-// Storage & FS (0x50..0x5F) — retired; served in userspace by storage.gex over ChannelEnd/VmObj
+// Storage & FS (0x50..0x5F) — retired; served in userspace by storage.exe over ChannelEnd/VmObj
 // (0x50..0x58 reserved and return ERR_UNSUPPORTED)
 
 // Devices (0x60..0x6F)

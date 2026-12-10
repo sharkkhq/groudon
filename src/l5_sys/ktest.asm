@@ -41,10 +41,10 @@ region rodata
     align 8
 if_arch x86
 msg_m0_ok:
-    byte "[GROUDON] M0 OK arch=x86_64 kphys=", 0
+    byte "[RUBY] M0 OK arch=x86_64 kphys=", 0
 elseif_arch aarch64
 msg_m0_ok:
-    byte "[GROUDON] M0 OK arch=aarch64 kphys=", 0
+    byte "[RUBY] M0 OK arch=aarch64 kphys=", 0
 end
 msg_ksize:
     byte " ksize=", 0
@@ -115,13 +115,13 @@ name_k3_tickless:
 name_k4_baremetal:
     byte "k4_baremetal_triad_nvme_xhci_e1000e_rtc_rng", 0
 str_overseer_gex:
-    byte "overseer.gex", 0
+    byte "overseer.exe", 0
 str_m4check_gex:
-    byte "m4_check.gex", 0
+    byte "m4_check.exe", 0
 str_netd_gex:
-    byte "network.gex", 0
+    byte "network.exe", 0
 str_shell_gex:
-    byte "shell.gex", 0
+    byte "shell.exe", 0
 end
 
 region text
@@ -294,13 +294,13 @@ region text
     test_boot_info_sanity:
         do
             let boot @ abi.arg0, tmp @ abi.arg1, r0 @ abi.ret0, m @ abi.t0
-            tmp = mem64[boot + bi.GroudonBootInfo.magic]
-            movi @m, bi.GROUDON_BOOT_MAGIC
+            tmp = mem64[boot + bi.RubyBootInfo.magic]
+            movi @m, bi.RUBY_BOOT_MAGIC
             if tmp ~= m then
                 r0 = err.ERR_INVAL
                 ret
             end
-            tmp:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+            tmp:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
             if tmp:32 == 0 then
                 r0 = err.ERR_INVAL
                 ret
@@ -547,7 +547,7 @@ region text
                 res = err.ERR_INVAL
 
                 // 1. W|X mapping MUST be rejected with ERR_INVAL
-                movi @a0, typ.GROUDON_VMALLOC_BASE
+                movi @a0, typ.RUBY_VMALLOC_BASE
                 movi @a1, 0x200000
                 a2 = mm.VM_PROT_READ | mm.VM_PROT_WRITE | mm.VM_PROT_EXEC
                 a3 = typ.MEM_ATTR_WB
@@ -558,7 +558,7 @@ region text
                 end
 
                 // 2. Unaligned VA MUST be rejected with ERR_INVAL
-                movi @a0, typ.GROUDON_VMALLOC_BASE
+                movi @a0, typ.RUBY_VMALLOC_BASE
                 a0 += 13
                 movi @a1, 0x200000
                 a2 = mm.VM_PROT_READ | mm.VM_PROT_WRITE
@@ -577,7 +577,7 @@ region text
                 end
 
                 // 4. Probe 4 KiB unmapped bottom guard page of active BSP stack slot 0 -> ERR_FAULT
-                movi @a0, typ.GROUDON_KSTACK_BASE
+                movi @a0, typ.RUBY_KSTACK_BASE
                 a0 += 0xff8
                 invoke uacc.uaccess_probe_read64
                 a1 = err.ERR_FAULT
@@ -586,7 +586,7 @@ region text
                 end
 
                 // 5. Probe 44 KiB unmapped top guard above slot 0 (+0x5000) -> ERR_FAULT
-                movi @a0, typ.GROUDON_KSTACK_BASE
+                movi @a0, typ.RUBY_KSTACK_BASE
                 a1 = mm.KSTACK_TOP_OFF
                 a0 += a1
                 invoke uacc.uaccess_probe_read64
@@ -768,7 +768,7 @@ end
                         if r1 ~= err.OK then
                             goto .done
                         end
-                        movi @a3, typ.GROUDON_HHDM_BASE
+                        movi @a3, typ.RUBY_HHDM_BASE
                         a3 += r0
                         a0 := idx
                         if idx == 1 then
@@ -926,7 +926,7 @@ end
 
                 // 4. VMM leaf validation security rejections:
                 // 4a. PA >= 2^48 MUST be rejected with ERR_INVAL
-                movi @a0, typ.GROUDON_VMALLOC_BASE
+                movi @a0, typ.RUBY_VMALLOC_BASE
                 movi @a1, 0x0001000000000000
                 a2 = mm.VM_PROT_READ | mm.VM_PROT_WRITE
                 a3 = typ.MEM_ATTR_WB
@@ -948,7 +948,7 @@ end
                 end
 
                 // 4c. Unknown prot bits MUST be rejected with ERR_INVAL
-                movi @a0, typ.GROUDON_VMALLOC_BASE
+                movi @a0, typ.RUBY_VMALLOC_BASE
                 movi @a1, 0x200000
                 a2 = mm.VM_PROT_READ | 0x80
                 a3 = typ.MEM_ATTR_WB
@@ -1289,7 +1289,7 @@ end
                     goto .cleanup
                 end
                 mem64[stack + frame.wr_pa] = r0
-                movi @wva, typ.GROUDON_HHDM_BASE
+                movi @wva, typ.RUBY_HHDM_BASE
                 wva += r0
 
                 a0 = 1
@@ -1299,7 +1299,7 @@ end
                     goto .cleanup
                 end
                 mem64[stack + frame.rd_pa] = r0
-                movi @rva, typ.GROUDON_HHDM_BASE
+                movi @rva, typ.RUBY_HHDM_BASE
                 rva += r0
 
                 // Fill write page with deterministic non-zero 4096-byte pattern
@@ -1621,7 +1621,7 @@ end
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
                 boot = in_boot
-                t0 = mem64[boot + bi.GroudonBootInfo.flags]
+                t0 = mem64[boot + bi.RubyBootInfo.flags]
                 t1 = bi.BOOT_FLAG_UEFI | bi.BOOT_FLAG_FB
                 a0 = t0
                 a0 &= t1
@@ -1634,7 +1634,7 @@ end
                 a0 = t0
                 a0 &= bi.BOOT_FLAG_ACPI
                 if a0 ~= 0 then
-                    a1 = mem64[boot + bi.GroudonBootInfo.rsdp_phys]
+                    a1 = mem64[boot + bi.RubyBootInfo.rsdp_phys]
                     if a1 == 0 then
                         r0 = err.ERR_INVAL
                         goto .done
@@ -1643,7 +1643,7 @@ end
                 a0 = t0
                 a0 &= bi.BOOT_FLAG_DTB
                 if a0 ~= 0 then
-                    a1 = mem64[boot + bi.GroudonBootInfo.dtb_phys]
+                    a1 = mem64[boot + bi.RubyBootInfo.dtb_phys]
                     if a1 == 0 then
                         r0 = err.ERR_INVAL
                         goto .done
@@ -1651,8 +1651,8 @@ end
                 end
 
                 // Validate GOP linear framebuffer geometry
-                fb_pa = mem64[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.phys]
-                fb_sz = mem64[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.size]
+                fb_pa = mem64[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.phys]
+                fb_sz = mem64[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.size]
                 if fb_pa == 0 then
                     r0 = err.ERR_INVAL
                     goto .done
@@ -1663,11 +1663,11 @@ end
                     r0 = err.ERR_INVAL
                     goto .done
                 end
-                a0:32 = mem32[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.width]
-                a1:32 = mem32[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.height]
-                a2:32 = mem32[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.pitch]
-                t0 = mem16[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.format]
-                t1 = mem16[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.bpp]
+                a0:32 = mem32[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.width]
+                a1:32 = mem32[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.height]
+                a2:32 = mem32[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.pitch]
+                t0 = mem16[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.format]
+                t1 = mem16[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.bpp]
                 if a0 == 0 then
                     r0 = err.ERR_INVAL
                     goto .done
@@ -1714,17 +1714,17 @@ end
                 end
 
                 // Verify mmap contains MEM_REGION_FRAMEBUFFER covering [fb_pa, fb_pa + fb_sz)
-                a0 = mem64[boot + bi.GroudonBootInfo.mmap_phys]
-                movi @t0, typ.GROUDON_HHDM_BASE
+                a0 = mem64[boot + bi.RubyBootInfo.mmap_phys]
+                movi @t0, typ.RUBY_HHDM_BASE
                 a0 += t0
-                a1:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+                a1:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
                 a2 = fb_pa
                 a2 += fb_sz
                 while a1 ~= 0 do
-                    t0:32 = mem32[a0 + bi.GroudonMemRegion.kind]
+                    t0:32 = mem32[a0 + bi.RubyMemRegion.kind]
                     if t0:32 == bi.MEM_REGION_FRAMEBUFFER then
-                        t0 = mem64[a0 + bi.GroudonMemRegion.base]
-                        t1 = mem64[a0 + bi.GroudonMemRegion.len]
+                        t0 = mem64[a0 + bi.RubyMemRegion.base]
+                        t1 = mem64[a0 + bi.RubyMemRegion.len]
                         t1 += t0
                         if fb_pa >=u t0 then
                             if a2 <=u t1 then
@@ -1733,7 +1733,7 @@ end
                             end
                         end
                     end
-                    a0 += bi.GroudonMemRegion.SIZE
+                    a0 += bi.RubyMemRegion.SIZE
                     a1 -= 1
                 end
                 r0 = err.ERR_INVAL
@@ -1743,7 +1743,7 @@ end
         end
 
     // test_m4_ring3_overseer(arg0=boot_va, arg1=overseer_mode [1=M4, 2=M5], cpu) -> ret0=OK(0) or error
-    // Attaches GRD1 initrd, boots Ring-3/EL0 PID 1 (overseer.gex) across all 4 SMP cores, awaits exit code 0!
+    // Attaches GRD1 initrd, boots Ring-3/EL0 PID 1 (overseer.exe) across all 4 SMP cores, awaits exit code 0!
     align 4
 if_arch aarch64
     contract test_m4_ring3_overseer
@@ -1772,8 +1772,8 @@ end
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(mode_s: u64), align 16
                 boot = in_boot
                 mem64[stack + frame.mode_s] = in_mode
-                a0 = mem64[boot + bi.GroudonBootInfo.initrd_phys]
-                a1 = mem64[boot + bi.GroudonBootInfo.initrd_size]
+                a0 = mem64[boot + bi.RubyBootInfo.initrd_phys]
+                a1 = mem64[boot + bi.RubyBootInfo.initrd_size]
                 invoke initrd.initrd_attach
                 if r0 ~= err.OK then
                     goto .done
@@ -1806,7 +1806,7 @@ end
                 a0 := r0
                 invoke core.core_init
 
-                // Spawn PID 1 (overseer.gex) with entry_arg = mode_s (1=M4, 2=M5)
+                // Spawn PID 1 (overseer.exe) with entry_arg = mode_s (1=M4, 2=M5)
                 a0 = 0
                 a1 := kva
                 a2 := klen
@@ -1822,10 +1822,10 @@ end
                 // Pre-wire PID 1 grants: Slot 3 = sealed child GEX, Slot 4 = Console Stream, Slot 5 = RO initrd VmObj!
                 a0 := cva
                 a1 := clen
-                a2 = mem64[boot + bi.GroudonBootInfo.initrd_phys]
-                movi @a3, typ.GROUDON_HHDM_BASE
+                a2 = mem64[boot + bi.RubyBootInfo.initrd_phys]
+                movi @a3, typ.RUBY_HHDM_BASE
                 a2 += a3
-                a3 = mem64[boot + bi.GroudonBootInfo.initrd_size]
+                a3 = mem64[boot + bi.RubyBootInfo.initrd_size]
                 invoke core.core_grant_pid1_boot_handles
                 if r0 ~= err.OK then
                     goto .done
@@ -1906,10 +1906,10 @@ end
                 bflags = in_flags
 
                 // Check cmdline for --ktest[=m0|m1]
-                a0 = mem64[boot + bi.GroudonBootInfo.cmdline_phys]
-                a1 = mem64[boot + bi.GroudonBootInfo.cmdline_len]
+                a0 = mem64[boot + bi.RubyBootInfo.cmdline_phys]
+                a1 = mem64[boot + bi.RubyBootInfo.cmdline_len]
                 if a0 ~= 0 then
-                    movi @t0, typ.GROUDON_HHDM_BASE
+                    movi @t0, typ.RUBY_HHDM_BASE
                     a0 += t0
                 end
                 invoke cmdline_find_ktest
@@ -1917,12 +1917,12 @@ end
 
                 if suite <s 0 then
                     // If an initrd is attached with no --ktest flag -> normal bare-metal OS boot to PID 1 overseer!
-                    t0 = mem64[boot + bi.GroudonBootInfo.initrd_size]
+                    t0 = mem64[boot + bi.RubyBootInfo.initrd_size]
                     if t0 ~= 0 then
                         a0 := boot
                         invoke dev.dev_init
                         a0 := boot
-                        a1 = 0                          // mode 0 = interactive PID 1 overseer + shell.gex!
+                        a1 = 0                          // mode 0 = interactive PID 1 overseer + shell.exe!
                         invoke test_m4_ring3_overseer
                         if r0 == err.OK then
                             suite = typ.KTEST_EXIT_PASS
@@ -1937,15 +1937,15 @@ end
                     // Standard M0 heartbeat mode (no --ktest flag and no initrd)
                     addr @a0, msg_m0_ok
                     invoke serial.write_cstr
-                    a0 = mem64[boot + bi.GroudonBootInfo.kernel_phys_base]
+                    a0 = mem64[boot + bi.RubyBootInfo.kernel_phys_base]
                     invoke serial.write_hex64
                     addr @a0, msg_ksize
                     invoke serial.write_cstr
-                    a0 = mem64[boot + bi.GroudonBootInfo.kernel_size]
+                    a0 = mem64[boot + bi.RubyBootInfo.kernel_size]
                     invoke serial.write_hex64
                     addr @a0, msg_mmap
                     invoke serial.write_cstr
-                    a0:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+                    a0:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
                     invoke serial.write_hex64
                     addr @a0, msg_nl
                     invoke serial.write_cstr

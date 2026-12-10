@@ -1,28 +1,28 @@
-# Code.app — Idiomatic Groudon / Rayquaza Implementation Plan
+# Code.app — Idiomatic Ruby / Emerald Implementation Plan
 
-**Target Component:** `/apps/Code.app` (`user/apps/code/{code_core.hydro, code.asm, app.toml, icon.gvec}`)  
-**Authoritative References:** `AGENTS.md`, `docs/apps/code/functionality-spec.md`, `docs/apps/code/design-spec.md`, `docs/spec/13-gvec-vector-format.md`, `user/lib/rayquaza/{protocol,client}.asm`  
-**Architecture:** Pure **Hydro** editor/UI core (`code_core.hydro` → portable `code_core.asm`) + thin **Kyogre `.asm`** host (`code.asm` → dual-arch `x86_64` + `aarch64` `GEX1` binary `main.gex`).  
+**Target Component:** `/apps/Code.app` (`user/apps/code/{code_core.hydro, code.asm, app.toml, icon.vex}`)  
+**Authoritative References:** `AGENTS.md`, `docs/apps/code/functionality-spec.md`, `docs/apps/code/design-spec.md`, `docs/spec/13-vex-vector-format.md`, `user/lib/emerald/{protocol,client}.asm`  
+**Architecture:** Pure **Hydro** editor/UI core (`code_core.hydro` → portable `code_core.asm`) + thin **Kyogre `.asm`** host (`code.asm` → dual-arch `x86_64` + `aarch64` `GEX1` binary `main.exe`).  
 **Non-Negotiable Invariants:** Zero GTK / GtkSourceView / libgit2 / POSIX / D-Bus cruft; zero heap (`malloc`) allocations; 0% idle CPU (`SYS_PORT_WAIT` blocking loop); damage-only RO-VMO `present_damage`; strict W^X (`0` RWX pages); dual-arch `kyogre check --contracts --target sysv_x64,aapcs64` proofs; strict least-privilege handles (Slots `0..6` + `storage_folder` Slot `7`).
 
 ---
 
 ## 1. Current Baseline & High-Impact Delta Matrix
 
-The existing `user/apps/code/` implementation already delivers a strong native foundation: 6-tab editing (`32 KiB` per tab in static BSS), chunked GFS CoW save/load (`resolve_parent_dir`, `gfs_load_path`, `gfs_save_file`), undo/redo groups, inline Find/Replace, inline Open/Save-As path bar, unsaved-changes confirmation banner, right-click editor menu, overlay vertical scrollbar, 7-language basic highlighting, and transactional `_gfx_vec_render` GVEC preview.
+The existing `user/apps/code/` implementation already delivers a strong native foundation: 6-tab editing (`32 KiB` per tab in static BSS), chunked GFS CoW save/load (`resolve_parent_dir`, `gfs_load_path`, `gfs_save_file`), undo/redo groups, inline Find/Replace, inline Open/Save-As path bar, unsaved-changes confirmation banner, right-click editor menu, overlay vertical scrollbar, 7-language basic highlighting, and transactional `_gfx_vec_render` VEX preview.
 
-The table below isolates every concrete delta required to reach 1:1 elementary OS 8 Code craft and Groudon's Live GVEC v1 workflow:
+The table below isolates every concrete delta required to reach 1:1 elementary OS 8 Code craft and Ruby's Live VEX v1 workflow:
 
 | Subsystem | Current State (`code_core.hydro` / `code.asm`) | Target Upgrade (Delta) |
 | :--- | :--- | :--- |
-| **HeaderBar** | `38 pt`; `[Close][Sidebar] — 1-line title — [Reload][Preview][Save][Max]`; Preview always shown; no Open/New/Find/Settings menu. | Authentic **`44 pt`** Pantheon CSD HeaderBar: `[Close][Sidebar][Open][New][Save]` \| **2-line centered** filename (`•`) + folder subtitle \| `[Preview (only .gvec)][Find][Settings ⚙][Max]`. |
+| **HeaderBar** | `38 pt`; `[Close][Sidebar] — 1-line title — [Reload][Preview][Save][Max]`; Preview always shown; no Open/New/Find/Settings menu. | Authentic **`44 pt`** Pantheon CSD HeaderBar: `[Close][Sidebar][Open][New][Save]` \| **2-line centered** filename (`•`) + folder subtitle \| `[Preview (only .vex)][Find][Settings ⚙][Max]`. |
 | **Format & Settings Popover** | None. Only follows system Light/Dark (`st.theme`) with fixed `13 ppem` mono font. | Anchored `248 pt` popover: **Zoom `− \| 100% \| +`** (`7–72 pt`, `Ctrl+-/0/+` & `Ctrl+Wheel`), **Follow System Style** toggle, **4 circular color scheme swatches** (**elementary Light**, **Solarized Light**, **elementary Dark**, **Solarized Dark**), quick editor switches (*Line Width Guide 80*, *Smart Cut/Copy*, *Reload / Save As*). |
 | **TabBar & Seamless Merge** | `30 pt`; active tab uses `#FFFFFF`/`#1E1E1E` + 2px bottom accent stripe; `×` on right; `+` after tabs; no closed-tab history. | **`32 pt`** Pantheon TabBar: **active tab background merges seamlessly with active scheme `canvas_bg`** (zero bottom border), leading `+`, leading `×` / modified `•` per tab, trailing **Closed Tabs** (`document-open-recent-symbolic`) history popover + **`Ctrl+Shift+T`** restore (16-entry MRU ring). |
-| **Empty State (`WelcomeView`)** | Closing last tab resets slot 0 to `untitled.lua`; `tab_count` is never `0`. | Closing last tab transitions cleanly to **`tab_count == 0`** (`WelcomeView`): hides TabBar/FindBar/Preview, centers `"No Files Open"` with 3 `48 pt` GVEC action tiles (**New File**, **Open File**, **Browse Sidebar**), accepts `EVENT_DROP`. |
+| **Empty State (`WelcomeView`)** | Closing last tab resets slot 0 to `untitled.lua`; `tab_count` is never `0`. | Closing last tab transitions cleanly to **`tab_count == 0`** (`WelcomeView`): hides TabBar/FindBar/Preview, centers `"No Files Open"` with 3 `48 pt` VEX action tiles (**New File**, **Open File**, **Browse Sidebar**), accepts `EVENT_DROP`. |
 | **Smart Editing Engine** | Basic arrows, `Home`/`End` col 0/EOL, selection-only Cut/Copy, fixed 4-space Tab, 32-slot undo ring. | **Smart Home/End**, **Smart Cut/Copy** (whole-line when no selection, 1 KiB clipboard-safe guard), **Duplicate Line/Sel (`Ctrl+D`)**, **Move Line(s) Up/Down (`Alt+Up/Down`)**, **Comment Toggle (`Ctrl+/`, `Ctrl+M`)**, **Matching Bracket highlight + jump (`Ctrl+Shift+I`)**, **Go To Line (`Ctrl+I`)**, `Ctrl+N`/`Ctrl+G`/`Ctrl+Tab`/`Ctrl+Left|Right`, `Tab`/`Shift+Tab` indent/unindent, `UNDO_CAP = 64`. |
-| **StatusBar (`26 pt`)** | `24 pt` non-interactive concatenated string (`Ln, Col \| Lang \| UTF-8 · LF`). | Interactive **`26 pt` StatusBar** with hoverable pills: **`Ln, Col`** (clicks open Go To Line), **`4 Spaces`** toggle (`4 Spaces` / `2 Spaces` / `4 Tabs`), **`Language`** badge picker (all 7 langs + Plain Text), **`UTF-8 · LF/CRLF`**, right-aligned status / GVEC diagnostic LED. |
-| **Live GVEC v1 Preview** | Always-on checkerboard only; diagnostic text printed in footer but not clickable; no error underline in editor; fixed 42% width. | **`28 pt` preview header with 3-segment backdrop switcher** (`Checkerboard` \| `Light` \| `Dark` with matching `current` tint), `canvas W×H` caption, **clickable Spec 13 `Ln:Col` error jump** + red gutter error dot & underline in editor, resizable right splitter (`180–420 pt`). |
-| **Syntax Palettes & 7-Lang Lexer** | 2 generic Light/Dark themes (6 token colors); GVEC lexer misses `//` comments, `@ref`, and Spec 13 opcodes. | Exact **elementary Light / Solarized Light / elementary Dark / Solarized Dark** palettes (12 semantic token roles + bracket/search/margin/error colors) mapped cleanly across `.lua`, `.hydro`, `.asm`, `.toml`, `.uiml`, `.css`, `.gvec`. |
+| **StatusBar (`26 pt`)** | `24 pt` non-interactive concatenated string (`Ln, Col \| Lang \| UTF-8 · LF`). | Interactive **`26 pt` StatusBar** with hoverable pills: **`Ln, Col`** (clicks open Go To Line), **`4 Spaces`** toggle (`4 Spaces` / `2 Spaces` / `4 Tabs`), **`Language`** badge picker (all 7 langs + Plain Text), **`UTF-8 · LF/CRLF`**, right-aligned status / VEX diagnostic LED. |
+| **Live VEX v1 Preview** | Always-on checkerboard only; diagnostic text printed in footer but not clickable; no error underline in editor; fixed 42% width. | **`28 pt` preview header with 3-segment backdrop switcher** (`Checkerboard` \| `Light` \| `Dark` with matching `current` tint), `canvas W×H` caption, **clickable Spec 13 `Ln:Col` error jump** + red gutter error dot & underline in editor, resizable right splitter (`180–420 pt`). |
+| **Syntax Palettes & 7-Lang Lexer** | 2 generic Light/Dark themes (6 token colors); VEX lexer misses `//` comments, `@ref`, and Spec 13 opcodes. | Exact **elementary Light / Solarized Light / elementary Dark / Solarized Dark** palettes (12 semantic token roles + bracket/search/margin/error colors) mapped cleanly across `.lua`, `.hydro`, `.asm`, `.toml`, `.uiml`, `.css`, `.vex`. |
 | **Host (`code.asm`)** | `EVENT_CLOSE_REQUESTED` exits immediately bypassing unsaved prompt; `EVENT_DROP` ignored; missing formal `contract` blocks on local routines; `min_height = 280`. | Route `EVENT_CLOSE_REQUESTED` through `core.request_close_window`; handle `EVENT_DROP` (kind `2` file path) to open dropped files; update window geometry (`850×550`, min `450×400`); add dual-arch `contract` blocks to all `code.asm` routines. |
 
 ---
@@ -53,14 +53,14 @@ PREVIEW_DEF_PT       = 260      // Resizable 180..420 pt
 - **`ClosedTabEntry` (68 bytes, `const assert(sizeof(ClosedTabEntry) == 68)`):**
   - `path_len: u32`, `path: [64]u8` (ring of 16 entries = `1,088 B` inside `State`).
 - **Additions to `TabDoc`:**
-  - `gvec_diag_err: u32`, `gvec_diag_line: u32`, `gvec_diag_col: u32` — persisted from last transactional `_gfx_vec_render` so clicking the preview diagnostic footer or painting the gutter error marker requires zero re-parsing.
-  - `gvec_canvas_w: u16`, `gvec_canvas_h: u16` — parsed quickly from `canvas W H` line for preview caption (`canvas 64×64`).
-  - `eol_crlf: u8`, `indent_spaces: u8` (default `1`), `indent_width: u8` (default `4`), `preview_wanted: u8` (per-tab GVEC preview memory).
+  - `vex_diag_err: u32`, `vex_diag_line: u32`, `vex_diag_col: u32` — persisted from last transactional `_gfx_vec_render` so clicking the preview diagnostic footer or painting the gutter error marker requires zero re-parsing.
+  - `vex_canvas_w: u16`, `vex_canvas_h: u16` — parsed quickly from `canvas W H` line for preview caption (`canvas 64×64`).
+  - `eol_crlf: u8`, `indent_spaces: u8` (default `1`), `indent_width: u8` (default `4`), `preview_wanted: u8` (per-tab VEX preview memory).
 - **Additions to `State`:**
   - Appearance & Zoom: `follow_system_style: u8` (default `1`), `scheme_override: u8` (`0..3`), `mono_pt: u8` (default `10`, range `7..72`), `show_margin_80: u8` (default `0`), `smart_cut_copy: u8` (default `1`).
   - Popover & Input: `popover_mode: u8`, `popover_hover: i8`, `goto_len: u8`, `goto_buf: [16]u8`.
   - Closed-tab history: `closed_count: u8`, `closed_tabs: [16]ClosedTabEntry`.
-  - Live GVEC Preview: `preview_backdrop: u8` (`0=Checkerboard`, `1=Light`, `2=Dark`), `preview_w_pt: i32` (default `260`), `preview_drag: u8`, `preview_footer_hot: u8`.
+  - Live VEX Preview: `preview_backdrop: u8` (`0=Checkerboard`, `1=Light`, `2=Dark`), `preview_w_pt: i32` (default `260`), `preview_drag: u8`, `preview_footer_hot: u8`.
   - Bracket match cache (recomputed on caret move): `bracket_pos_a: i32`, `bracket_pos_b: i32`, `bracket_mismatch: u8`.
   - Hover tracking: `status_hover: u8` (`0=none`, `1=lncol`, `2=indent`, `3=lang`, `4=eol`), `welcome_hover: i8` (`-1`, `0..2`).
   - Header subtitle buffer: `subtitle_len: u32`, `subtitle: [64]u8`.
@@ -102,14 +102,14 @@ Expand `ThemeColors` with full semantic roles and implement `resolve_theme(st, t
 | `tok_prop` *(attrs/preproc/`@ref`)* | `0xFFA56DE2` | `0xFF6C71C4` | `0xFFCD9EF7` | `0xFF6C71C4` |
 | `tok_error` | `0xFFC6262E` | `0xFFDC322F` | `0xFFED5353` | `0xFFDC322F` |
 
-*(Note: `sel_bg` dynamically takes the live Porygon Aqua accent RGB from `_gfx_accent_shade(st.accent, SHADE_500)` for elementary Light/Dark so changing Rayquaza Accent in Settings.app immediately reflects in Code selections.)*
+*(Note: `sel_bg` dynamically takes the live Porygon Aqua accent RGB from `_gfx_accent_shade(st.accent, SHADE_500)` for elementary Light/Dark so changing Emerald Accent in Settings.app immediately reflects in Code selections.)*
 
 ### 3.2 7-Language Lexer Upgrades (`paint_code_line`)
 
-1. **GVEC v1 (`.gvec`, Spec 13 alignment):**
+1. **VEX v1 (`.vex`, Spec 13 alignment):**
    - Recognize `//` as authoritative line comment (keep `# ` fallback for legacy sample lines while treating `#RRGGBB`/`#RRGGBBAA` strictly as `tok_number`).
    - Recognize `@identifier` references as `tok_prop`.
-   - Split GVEC keywords cleanly: structural (`gvec`, `canvas`, `linear`, `radial`, `stop`, `end`, `push`, `pop`, `clip`, `path`) → `tok_keyword`; shape/path primitives (`rect`, `roundrect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `move`, `quad`, `cubic`, `arc`, `close`, `M/L/H/V/Q/C/A/Z`) → `tok_type`; paint/style/transform (`fill`, `stroke`, `width`, `stroke_width`, `cap`, `line_cap`, `join`, `line_join`, `miter`, `dash`, `rule`, `opacity`, `blend`, `translate`, `scale`, `rotate`, `matrix`, `blur`, `shadow`, `space`) → `tok_prop`; `current`/`none` → `tok_number`.
+   - Split VEX keywords cleanly: structural (`vex`, `canvas`, `linear`, `radial`, `stop`, `end`, `push`, `pop`, `clip`, `path`) → `tok_keyword`; shape/path primitives (`rect`, `roundrect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `move`, `quad`, `cubic`, `arc`, `close`, `M/L/H/V/Q/C/A/Z`) → `tok_type`; paint/style/transform (`fill`, `stroke`, `width`, `stroke_width`, `cap`, `line_cap`, `join`, `line_join`, `miter`, `dash`, `rule`, `opacity`, `blend`, `translate`, `scale`, `rotate`, `matrix`, `blur`, `shadow`, `space`) → `tok_prop`; `current`/`none` → `tok_number`.
 2. **Hydro (`.hydro`) & Kyogre ASM (`.asm`):**
    - Hydro: keywords → `tok_keyword`; primitive types (`u8..u64`, `i8..i64`, `bool`, `usize`) → `tok_type`; `const`/`contract`/`extern`/`export`/`import`/`region` → `tok_prop`; identifiers followed by `(` → `tok_ident`.
    - ASM: control/instructions (`do`, `end`, `if`, `while`, `frame`, `let`, `ret`, `invoke`, `tail_invoke`, `goto`, `movi`, `addr`, `addr_stack`) → `tok_keyword`; `struct`, `enum`, `abi.*` → `tok_type`; directives (`import`, `export`, `contract`, `assert`, `region`, `emit`, `reserve`, `inputs`, `outputs`, `clobbers`, `stack_max`, `stack_net`) → `tok_prop`.
@@ -135,7 +135,7 @@ Expand `ThemeColors` with full semantic roles and implement `resolve_theme(st, t
      - When `tab_count == 0`: single-line `"Code"` (`FACE_SANS_BOLD`, `13 pt`), Porygon title `"Code"`.
      - When `tab_count > 0`: line 1 = `<name>` + trailing ` •` if modified (`FACE_SANS_BOLD`, `13 pt`); line 2 = parent directory of `tab.path` (e.g., `/apps/Code.app`, `/settings`, or `Scratch` if untitled) in `FACE_SANS_REGULAR` `11 pt` muted. Porygon window title = `<name> — Code`.
    - End group (right-to-left):
-     - `Maximize/Restore` (`window-maximize-symbolic` / `window-restore-symbolic`), `Settings Menu` (`open-menu-symbolic`, toggles `POP_SETTINGS`), `Find` (`edit-find-symbolic`, depressed when `find_mode != 0`, toggles Find bar), and **conditional** `Preview` (`view-dual-symbolic` + `"Preview"` compact pill when `log_w >= 640`, icon-only below `640 pt`) rendered & hit-tested **only** when `tab_count > 0 && cur_tab(st).lang == LANG_GVEC`.
+     - `Maximize/Restore` (`window-maximize-symbolic` / `window-restore-symbolic`), `Settings Menu` (`open-menu-symbolic`, toggles `POP_SETTINGS`), `Find` (`edit-find-symbolic`, depressed when `find_mode != 0`, toggles Find bar), and **conditional** `Preview` (`view-dual-symbolic` + `"Preview"` compact pill when `log_w >= 640`, icon-only below `640 pt`) rendered & hit-tested **only** when `tab_count > 0 && cur_tab(st).lang == LANG_VEX`.
 2. **4-Scheme Palette Engine (`resolve_theme`):**
    - Implement the exact 4-scheme matrix from §3.1 and upgrade `paint_code_line` across all 7 languages (§3.2).
    - Add optional column-80 right-margin hairline (`show_margin_80 == 1`) in `paint_body`.
@@ -165,7 +165,7 @@ Expand `ThemeColors` with full semantic roles and implement `resolve_theme(st, t
    - Guard every `cur_tab(st)` consumer (`on_key`, `on_pointer`, `paint_body`, `paint_status`) with `if st.tab_count == 0 then ... end` so zero out-of-bounds tab access is possible.
    - Add `paint_welcome(st, surf_dst, res, tc)` centered over `@surface_content` (`#FFFFFF` Light / `#1E1E1E` Dark):
      - Heading: `"No Files Open"` (`24 pt` Semibold) + `"Open a file to begin editing."` (`14 pt` Regular muted).
-     - 3 hoverable `340 × 64 pt` tiles (`border-radius: 6 pt`) with `48 pt` GVEC icons (`document-new`, `document-open`, `folder-open` / `open-project`):
+     - 3 hoverable `340 × 64 pt` tiles (`border-radius: 6 pt`) with `48 pt` VEX icons (`document-new`, `document-open`, `folder-open` / `open-project`):
        1. **New File** → `open_scratch_tab(st)`
        2. **Open File** → `open_path_bar(st, 1)`
        3. **Browse Sidebar** → `st.sidebar_open = 1; st.dirty_full = 1`
@@ -195,7 +195,7 @@ Add missing HID constants (`HID_KEY_G = 0x0A`, `HID_KEY_I = 0x0C`, `HID_KEY_K = 
    - Down (`ln_last + 1 < line_count`): detach line `ln_last + 1`, delete it, re-insert before `ln_first`, shift `cursor_pos` & `sel_anchor` by `+next_line_bytes`.
    - Wrapped in a single atomic `group_id`.
 5. **Comment Toggle (`Ctrl+/` and `Ctrl+M`, `toggle_comment`):**
-   - Line prefix lookup by `tab.lang`: `LANG_LUA → "--"`, `LANG_HYDRO | LANG_ASM | LANG_GVEC → "//"`, `LANG_TOML → "#"`; block delimiters for `LANG_UIML` (`<!-- ` / ` -->`) and `LANG_CSS` (`/* ` / ` */`); no-op on `LANG_PLAIN`.
+   - Line prefix lookup by `tab.lang`: `LANG_LUA → "--"`, `LANG_HYDRO | LANG_ASM | LANG_VEX → "//"`, `LANG_TOML → "#"`; block delimiters for `LANG_UIML` (`<!-- ` / ` -->`) and `LANG_CSS` (`/* ` / ` */`); no-op on `LANG_PLAIN`.
    - Scan `[ln_first .. ln_last]` to compute `all_commented` and `min_indent` across non-empty lines.
    - Edit lines bottom-to-top (preserving earlier offsets!) in a single `group_id`: uncomment by stripping `<prefix> ` (or `<prefix>`), or comment by inserting `<prefix> ` at `ls + min_indent`.
 6. **Matching Bracket Highlight & Jump (`update_bracket_match`, `Ctrl+Shift+I`):**
@@ -207,9 +207,9 @@ Add missing HID constants (`HID_KEY_G = 0x0A`, `HID_KEY_I = 0x0C`, `HID_KEY_K = 
    - Opens compact bottom-anchored popover above the StatusBar `Ln, Col` pill (`POP_GOTO_LINE`), pre-filled with `<line>.<col>`.
    - Parses `<line>`, `<line>:<col>`, or `<line>.<col>` (1-based, clamped to `[1..line_count]` and `[1..line_len+1]`), sets `cursor_pos = sel_anchor`, centers target line in viewport (`scroll_line = target - visible_lines/2`), closes popover, and refocuses editor.
 8. **Ergonomic Alignment Shortcuts:**
-   - `Ctrl+N` (alongside `Ctrl+T`) → New Scratch Tab; `Ctrl+G` / `Ctrl+Shift+G` → Find Next/Prev; `Ctrl+Tab` / `Ctrl+Shift+Tab` → Next/Prev Tab; `Ctrl+Left` / `Ctrl+Right` (with optional `Shift`) → word navigation; `Tab` / `Shift+Tab` → multi-line indent/unindent honoring `tab.indent_spaces` & `tab.indent_width`; `F9` / `Ctrl+\` (alongside `Ctrl+B`) → Toggle Sidebar; `Ctrl+Shift+P` (alongside `Ctrl+P`) → Toggle GVEC Preview.
+   - `Ctrl+N` (alongside `Ctrl+T`) → New Scratch Tab; `Ctrl+G` / `Ctrl+Shift+G` → Find Next/Prev; `Ctrl+Tab` / `Ctrl+Shift+Tab` → Next/Prev Tab; `Ctrl+Left` / `Ctrl+Right` (with optional `Shift`) → word navigation; `Tab` / `Shift+Tab` → multi-line indent/unindent honoring `tab.indent_spaces` & `tab.indent_width`; `F9` / `Ctrl+\` (alongside `Ctrl+B`) → Toggle Sidebar; `Ctrl+Shift+P` (alongside `Ctrl+P`) → Toggle VEX Preview.
 
-### Step 4 — Upgraded 26 pt StatusBar & Live GVEC v1 Preview UX
+### Step 4 — Upgraded 26 pt StatusBar & Live VEX v1 Preview UX
 **Files:** `user/apps/code/code_core.hydro`
 
 1. **Interactive `26 pt` StatusBar (`STATUS_HEIGHT_PT = 26`, `paint_status`, `hit_status_bar`):**
@@ -217,20 +217,20 @@ Add missing HID constants (`HID_KEY_G = 0x0A`, `HID_KEY_I = 0x0C`, `HID_KEY_K = 
    - When `tab_count > 0`: render left-aligned interactive pills separated by `1 px` half-height hairlines (`@border_subtle`) with hover fill (`@row_hover_bg`) and depressed active tint when its popover is open:
      - **Pill 1 — Cursor & Selection:** `Ln <L>, Col <C>` (when selection active, append ` · <N> chars` or ` · <K> lines`). Click → opens `POP_GOTO_LINE`.
      - **Pill 2 — Indentation:** `4 Spaces` / `2 Spaces` / `4 Tabs` (`tab.indent_spaces`, `tab.indent_width`). Click → cycles `4 Spaces → 2 Spaces → 4 Tabs` (or opens `POP_INDENT` with *Spaces vs Tabs* + *Width 2/4/8*).
-     - **Pill 3 — Language Badge:** `Lua` / `Hydro` / `Kyogre ASM` / `TOML` / `UIML` / `CSS` / `GVEC v1` / `Plain Text`. Click → opens `POP_LANG_PICKER` (8 radio rows) immediately updating `tab.lang`, syntax colors, and HeaderBar `Preview` button visibility.
+     - **Pill 3 — Language Badge:** `Lua` / `Hydro` / `Kyogre ASM` / `TOML` / `UIML` / `CSS` / `VEX v1` / `Plain Text`. Click → opens `POP_LANG_PICKER` (8 radio rows) immediately updating `tab.lang`, syntax colors, and HeaderBar `Preview` button visibility.
      - **Pill 4 — Encoding & EOL:** `UTF-8 · LF` (or `UTF-8 · CRLF` detected on load).
-     - **Right Trail — Diagnostics / Transient Status:** Shows live GVEC status LED + `"Valid GVEC v1"` / `"GVEC Error Ln N:C"` when editing `.gvec`, or transient status (`"Saved startup.lua"`, `"Read-Only"`, `"Undo"`).
-2. **Live GVEC v1 Preview Upgrades (`paint_gvec_preview`, `on_pointer`):**
-   - **Mini-header (`28 pt`):** `"GVEC v1 PREVIEW"` left-aligned + **3-segment backdrop toggle** `[ ▤ | ☀ | ☾ ]` right-aligned (`preview_backdrop = 0 | 1 | 2`):
+     - **Right Trail — Diagnostics / Transient Status:** Shows live VEX status LED + `"Valid VEX v1"` / `"VEX Error Ln N:C"` when editing `.vex`, or transient status (`"Saved startup.lua"`, `"Read-Only"`, `"Undo"`).
+2. **Live VEX v1 Preview Upgrades (`paint_vex_preview`, `on_pointer`):**
+   - **Mini-header (`28 pt`):** `"VEX v1 PREVIEW"` left-aligned + **3-segment backdrop toggle** `[ ▤ | ☀ | ☾ ]` right-aligned (`preview_backdrop = 0 | 1 | 2`):
      - `0` (*Checkerboard*): `8 pt` alternating checkerboard + `rspec.tint_argb = tc.canvas_fg`.
      - `1` (*Light*): `#FFFFFF` solid stage + `rspec.tint_argb = 0xFF222222`.
      - `2` (*Dark*): `#1E1E1E` solid stage + `rspec.tint_argb = 0xFFF2F2F2`.
    - **Resizable Right Splitter:** `6 pt` hit-target at `x = ed_right` (`CURSOR_EW_RESIZE`), clamping `preview_w_pt` in `180..420 pt` (and `<= 45%` of center+right width).
    - **Canvas Caption:** Quick single-pass scan of active buffer for `canvas <W> <H>` renders muted `11 pt` monospace `"canvas W×H"` `8 pt` below the preview card.
    - **Clickable Spec 13 `Ln:Col` Error Jump & Editor Sync:**
-     - Persist `_gfx_vec_render` return code + `diag.line` + `diag.column` into `tab.gvec_diag_err/line/col`.
-     - Clicking the `28 pt` preview diagnostic footer when `gvec_diag_err != 0 && gvec_diag_line > 0` jumps directly to `(gvec_diag_line - 1, gvec_diag_col - 1)`, centers the line in viewport, and sets `st.dirty_body = 1`.
-     - When `tab.lang == LANG_GVEC && tab.gvec_diag_err != 0 && tab.gvec_diag_line > 0`, `paint_body` draws a `6 pt` Strawberry red (`tc.tok_error`) diagnostic dot in the gutter margin of that line and a `2 px` red underline across the line's non-whitespace span.
+     - Persist `_gfx_vec_render` return code + `diag.line` + `diag.column` into `tab.vex_diag_err/line/col`.
+     - Clicking the `28 pt` preview diagnostic footer when `vex_diag_err != 0 && vex_diag_line > 0` jumps directly to `(vex_diag_line - 1, vex_diag_col - 1)`, centers the line in viewport, and sets `st.dirty_body = 1`.
+     - When `tab.lang == LANG_VEX && tab.vex_diag_err != 0 && tab.vex_diag_line > 0`, `paint_body` draws a `6 pt` Strawberry red (`tc.tok_error`) diagnostic dot in the gutter margin of that line and a `2 px` red underline across the line's non-whitespace span.
 
 ### Step 5 — Host Polish & Contract Hygiene (`user/apps/code/code.asm`)
 **Files:** `user/apps/code/code.asm`, `Makefile` (optional W^X check hook on `Code.app`)
@@ -249,9 +249,9 @@ Add missing HID constants (`HID_KEY_G = 0x0A`, `HID_KEY_I = 0x0C`, `HID_KEY_K = 
 ## 5. Risk & Constraint Guardrails
 
 - **Hydro Register / Stack Discipline:** Keep local stack buffers compact (`<= 128 B` per function) and avoid deep call chains inside `paint_body` so generated portable `.asm` stays well within `stack_max` budgets on both `sysv_x64` and `aapcs64`.
-- **GVEC Scratch Headroom (`2 MiB`):** Keep `max_card <= 480 px` physical pixels at 2× Retina so `vector.render` never exhausts `vec_scratch[VEC_SCRATCH_BYTES]`.
-- **1 KiB Inline Clipboard Guard:** `window.clipboard_set` (`user/lib/rayquaza/client.asm:506`) caps inline transfers at `1024 B`. Smart Cut (`Ctrl+X` with no selection) MUST route through the existing `sel_len > 1024` check in `code.asm` so lines `> 1024 B` are never destructively deleted before copying.
-- **No Duplication:** Never reimplement font rasterization, color ramps, SDF boxes, shadows, or GVEC parsing inside `code_core.hydro`; delegate strictly to `user/lib/gfx/{math,color,surface,blur_shadow,font,vector}.asm` and `std/gfx/blit.asm`.
+- **VEX Scratch Headroom (`2 MiB`):** Keep `max_card <= 480 px` physical pixels at 2× Retina so `vector.render` never exhausts `vec_scratch[VEC_SCRATCH_BYTES]`.
+- **1 KiB Inline Clipboard Guard:** `window.clipboard_set` (`user/lib/emerald/client.asm:506`) caps inline transfers at `1024 B`. Smart Cut (`Ctrl+X` with no selection) MUST route through the existing `sel_len > 1024` check in `code.asm` so lines `> 1024 B` are never destructively deleted before copying.
+- **No Duplication:** Never reimplement font rasterization, color ramps, SDF boxes, shadows, or VEX parsing inside `code_core.hydro`; delegate strictly to `user/lib/gfx/{math,color,surface,blur_shadow,font,vector}.asm` and `std/gfx/blit.asm`.
 
 ---
 
@@ -270,20 +270,20 @@ No step is complete until **every** item below passes with real command output:
   ```
 - [ ] **Dual-arch `GEX1` + `.app` bundle builds:**
   ```sh
-  make build/x64/code.gex build/arm64/code.gex build/x64/apps/Code.app build/arm64/apps/Code.app
+  make build/x64/code.exe build/arm64/code.exe build/x64/apps/Code.app build/arm64/apps/Code.app
   ```
 - [ ] **Strict W^X verification (`0` RWX segments/pages on both architectures):**
   ```sh
-  python3 tools/ci/check_gex_wx.py --arch x86_64 --kind user build/x64/code.gex
-  python3 tools/ci/check_gex_wx.py --arch aarch64 --kind user build/arm64/code.gex
+  python3 tools/ci/check_gex_wx.py --arch x86_64 --kind user build/x64/code.exe
+  python3 tools/ci/check_gex_wx.py --arch aarch64 --kind user build/arm64/code.exe
   ```
 - [ ] **Full repository & kernel G0–G5 regression gate:**
   ```sh
   make check && make all
   ```
 
-### 6.2 Functional & Visual Verification (QEMU Rayquaza Desktop — `make test-rayquaza` & `make run-gui`)
-- [ ] **HeaderBar (`44 pt`):** Close, Sidebar toggle, Open, New, Save (dimmed when clean, accented when modified), centered 2-line title + folder subtitle, conditional `Preview` pill (visible ONLY on `.gvec` tabs), Find toggle, Settings gear, Maximize.
+### 6.2 Functional & Visual Verification (QEMU Emerald Desktop — `make test-emerald` & `make run-gui`)
+- [ ] **HeaderBar (`44 pt`):** Close, Sidebar toggle, Open, New, Save (dimmed when clean, accented when modified), centered 2-line title + folder subtitle, conditional `Preview` pill (visible ONLY on `.vex` tabs), Find toggle, Settings gear, Maximize.
 - [ ] **Format & Settings Popover:** Zoom `− / 100% / +` + `Ctrl+-`/`Ctrl+0`/`Ctrl++` + `Ctrl+Wheel` smoothly resize code (`7..72 pt`); Follow System Style toggle switches Light/Dark live; all 4 swatches (**elementary Light**, **Solarized Light**, **elementary Dark**, **Solarized Dark**) immediately recolor chrome + canvas + syntax tokens.
 - [ ] **TabBar & `WelcomeView`:** Active tab background merges seamlessly with active scheme canvas (`#f7efe1`, `#fdf6e3`, `#212730`, `#002b36`) with zero bottom seam; closing last tab reveals centered `WelcomeView` (`New File`, `Open File`, `Browse Sidebar`); `Ctrl+Shift+T` and trailing Closed Tabs popover restore closed files.
 - [ ] **Smart Editing (single-step `Ctrl+Z` / `Ctrl+Shift+Z` verified for each):**
@@ -291,13 +291,13 @@ No step is complete until **every** item below passes with real command output:
   - [ ] Smart `Ctrl+C` / `Ctrl+X` copies/cuts full line when no selection (and refuses destructive cut if line `> 1024 B`).
   - [ ] `Ctrl+D` duplicates line (no sel), inline slice (1-line sel), or line block (multi-line sel).
   - [ ] `Alt+Up` / `Alt+Down` moves current line or selected block cleanly.
-  - [ ] `Ctrl+/` toggles language-aware comments across `.lua`, `.hydro`, `.asm`, `.toml`, `.uiml`, `.css`, `.gvec`.
+  - [ ] `Ctrl+/` toggles language-aware comments across `.lua`, `.hydro`, `.asm`, `.toml`, `.uiml`, `.css`, `.vex`.
   - [ ] Matching `()` / `[]` / `{}` highlight live; `Ctrl+Shift+I` jumps to paired bracket.
   - [ ] `Ctrl+I` and clicking `Ln, Col` in StatusBar open Go To Line and jump/center cleanly.
-- [ ] **StatusBar (`26 pt`):** `Ln, Col` jump, `4 Spaces` toggle, `Language` switcher (switching a scratch tab to `GVEC v1` reveals HeaderBar `Preview`), `UTF-8 · LF`, and right diagnostic/status readout.
-- [ ] **Live GVEC v1 Preview:** Opening `icon.gvec` auto-reveals preview; backdrop switcher (`Checkerboard` | `Light` | `Dark`) updates stage and `current` symbolic tint; introducing a syntax error shows exact Spec 13 `Ln:Col` without crashing or clearing valid state; clicking the error footer jumps caret to `Ln:Col` and underlines the offending line in the editor.
+- [ ] **StatusBar (`26 pt`):** `Ln, Col` jump, `4 Spaces` toggle, `Language` switcher (switching a scratch tab to `VEX v1` reveals HeaderBar `Preview`), `UTF-8 · LF`, and right diagnostic/status readout.
+- [ ] **Live VEX v1 Preview:** Opening `icon.vex` auto-reveals preview; backdrop switcher (`Checkerboard` | `Light` | `Dark`) updates stage and `current` symbolic tint; introducing a syntax error shows exact Spec 13 `Ln:Col` without crashing or clearing valid state; clicking the error footer jumps caret to `Ln:Col` and underlines the offending line in the editor.
 - [ ] **GFS Persistence, Safety & Resource Hygiene:** CoW Save (`Ctrl+S`), Save As (`Ctrl+Shift+S`), Reload (`Ctrl+R`), unsaved-changes guard on both tab close and compositor `EVENT_CLOSE_REQUESTED`, `1.0×` & `2.0×` Retina live scaling without clipping, and `0%` idle CPU while blocked in `SYS_PORT_WAIT`.
 
 ### 6.3 Multi-Repo Commit & Push Discipline (`AGENTS.md §6`)
-- [ ] Commit and push inside `user/apps/code` (`groudon-os/code`) first.
-- [ ] Commit and push updated submodule pointer + `docs/apps/code/implementation-plan.md` in root repo to both `groudon-os` and `origin`.
+- [ ] Commit and push inside `user/apps/code` (`sharkkhq/code`) first.
+- [ ] Commit and push updated submodule pointer + `docs/apps/code/implementation-plan.md` in root repo to `sharkkhq/ruby` (`origin`).

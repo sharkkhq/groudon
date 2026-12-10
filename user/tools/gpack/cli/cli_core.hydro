@@ -1,6 +1,6 @@
 // user/tools/gpack/cli/cli_core.hydro — Freestanding Dual-Arch CLI Logic for `gpack-tool`
 // Subcommands: initrd, app, verify, inspect, unpack, new
-// Compiled by: ../kyogre/hydro compile -t portable -I . user/tools/gpack/cli/cli_core.hydro -o user/tools/gpack/cli/cli_core.asm
+// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gpack/cli/cli_core.hydro -o user/tools/gpack/cli/cli_core.asm
 
 import "user/tools/gpack/core/grd1.hydro" as grd1
 import "user/tools/gpack/core/app_bundle.hydro" as bundle
@@ -142,7 +142,7 @@ region text
     end
 
     function runtime_name(rt: u32): *const u8
-        if rt == bundle.RUNTIME_GEX then return "gex" end
+        if rt == bundle.RUNTIME_EXE then return "exe" end
         if rt == bundle.RUNTIME_KAHLUA then return "kahlua" end
         return "invalid"
     end
@@ -864,7 +864,7 @@ region text
             out_bytes(1, &info.identifier[0], info.identifier_len as u64)
             out_cstr(1, "\nRuntime:     ")
             out_cstr(1, runtime_name(info.runtime))
-            if info.runtime == bundle.RUNTIME_GEX then
+            if info.runtime == bundle.RUNTIME_EXE then
                 if info.gex_arch == 1 then
                     out_cstr(1, " (x86_64, W^X verified)")
                 elseif info.gex_arch == 2 then
@@ -1024,7 +1024,7 @@ region text
     // ========================================================================
 
     function print_usage(fd: u64)
-        out_cstr(fd, "gpack — Groudon .app Bundle & GRD1 Archive Packer (zero-Python, freestanding)\n\n")
+        out_cstr(fd, "gpack — Ruby .app Bundle & GRD1 Archive Packer (zero-Python, freestanding)\n\n")
         out_cstr(fd, "Usage:\n")
         out_cstr(fd, "  gpack initrd -o <out.img> <name=path> [<name=path> ...]\n")
         out_cstr(fd, "  gpack app <src_dir> -o <out.app>\n")

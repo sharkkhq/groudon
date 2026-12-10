@@ -1,12 +1,12 @@
-// user/shell/shell.asm — Groudon Multi-Pane Serial Multiplexer & Interactive Shell (GEX_KIND_USER, 100% PIC)
+// user/shell/shell.asm — Ruby Multi-Pane Serial Multiplexer & Interactive Shell (GEX_KIND_USER, 100% PIC)
 // Single non-blocking Port event loop (capacity 32, ZERO nested PORT_WAIT calls).
 // Pre-wired handles granted by PID 1 overseer (user/lib/console_messages.asm):
 //   Slot 0 = Self Proc, Slot 1 = Self VmSpace, Slot 2 = Bounded Session Job (16 MiB),
 //   Slot 3 = overseer Control ChannelEnd (H_SHELL_OVERSEER),
 //   Slot 4 = Full-Duplex Console ByteStream (H_SHELL_CONSOLE),
-//   Slot 5 = Optional agent.gex ChannelEnd (H_SHELL_AGENT),
-//   Slot 6 = Optional netd.gex ChannelEnd (H_SHELL_NETD),
-//   Slot 7 = Optional GFS root DirHandle (H_SHELL_GFS_ROOT),
+//   Slot 5 = Optional agent.exe ChannelEnd (H_SHELL_AGENT),
+//   Slot 6 = Optional network.exe ChannelEnd (H_SHELL_NETD),
+//   Slot 7 = Optional GeodeFS (GFS) root DirHandle (H_SHELL_GFS_ROOT),
 //   Slot 8 = Optional initrd default init.lua RO VMO (H_SHELL_INIT_LUA).
 
 import "l0/types.asm" as typ
@@ -53,7 +53,7 @@ DRAW_COALESCE_NS   = 33000000       // 33 ms (~30 FPS dirty-diff coalescing)
 ESC_DISAMBIG_NS    = 25000000       // 25 ms ESC vs CSI disambiguation
 
 region rodata, alloc, align=8
-    msg_banner:     byte "\nWelcome to Groudon. Type 'help' to see commands.\n", 0
+    msg_banner:     byte "\nWelcome to Ruby. Type 'help' to see commands.\n", 0
     str_nat_mcnt:   byte "pane_count", 0
     str_nat_mspl:   byte "split_pane", 0
     str_nat_up:     byte "uptime_ms", 0
@@ -133,10 +133,10 @@ region rodata, alloc, align=8
     emit gfs.rodata
     emit errt.rodata
     emit mux.rodata
-    msg_prompt:     byte "groudon> ", 0
+    msg_prompt:     byte "ruby> ", 0
     msg_help:       byte "Files:   list/ls [dir], read/cat <file>, write <file> <text>, cp <src> <dst>,\n"
                     byte "         delete/rm <path>, newfolder/mkdir <path>, rename/mv <old> <new>, touch <file>\n"
-                    byte "Apps:    run [clock | lua | /System/Commands/<name>.gex | file.lua], open <app>, lua <code>\n"
+                    byte "Apps:    run [clock | lua | /System/Commands/<name>.exe | file.lua], open <app>, lua <code>\n"
                     byte "Panes:   panes/tmux [split right|down | list | focus <n> | close | peek <n> | off]\n"
                     byte "Network: network/ip/ifconfig <status | lookup <host> | time [ip] [port]>\n"
                     byte "AI:      ai <question | setup <url> <model> [key] | demo | stop>\n"
@@ -160,7 +160,7 @@ region rodata, alloc, align=8
     msg_mux_closed: byte "[panes] closed pane ", 0
     msg_mux_last:   byte "[panes] cannot close the last pane\n", 0
     msg_mux_exited: byte "[panes] app exited\n", 0
-    msg_run_usage:  byte "Usage: run [clock | lua | /System/Commands/<name>.gex | file.lua]\n", 0
+    msg_run_usage:  byte "Usage: run [clock | lua | /System/Commands/<name>.exe | file.lua]\n", 0
     msg_run_bltin:  byte "Built-in apps: clock, lua\n", 0
     msg_run_disk:   byte "System commands (/System/Commands/):\n", 0
     str_cmds_dir:   byte "System/Commands", 0
@@ -268,7 +268,7 @@ region rodata, alloc, align=8
     hint_size:      byte "size", 0
     msg_pwd:        byte "/\n", 0
     msg_clear_seq:  byte 27, "[2J", 27, "[H", 0
-    msg_uname:      byte "Groudon 0.1.0 bare-metal\n", 0
+    msg_uname:      byte "Ruby 0.1.0 bare-metal\n", 0
     msg_cp_usage:   byte "Usage: cp <source> <dest>\n", 0
     msg_cp_ok1:     byte "copied ", 0
     msg_cp_ok2:     byte " to ", 0
@@ -1124,7 +1124,7 @@ region text, exec, align=16
         end
 
     // is_protected_path(arg0=ptr, arg1=len) -> ret0 = 1 if invalid or protected
-    // ("Settings/startup.lua", "System/Commands/*", "Applications/*", "*.gex"), else 0
+    // ("Settings/startup.lua", "System/Commands/*", "Applications/*", "*.exe"), else 0
     align 4
     is_protected_path:
         do
@@ -1165,7 +1165,7 @@ region text, exec, align=16
                     r0 = 1
                     goto .done
                 end
-                // Hard-deny any "*.gex" executable suffix (case-insensitive)
+                // Hard-deny any "*.exe" executable suffix (case-insensitive)
                 if n >=u 4 then
                     t1 = p
                     t1 += n
@@ -1174,13 +1174,13 @@ region text, exec, align=16
                     if t0 == '.' then
                         t0 = mem8[t1 + 1]
                         t0 |= 0x20
-                        if t0 == 'g' then
+                        if t0 == 'e' then
                             t0 = mem8[t1 + 2]
                             t0 |= 0x20
-                            if t0 == 'e' then
+                            if t0 == 'x' then
                                 t0 = mem8[t1 + 3]
                                 t0 |= 0x20
-                                if t0 == 'x' then
+                                if t0 == 'e' then
                                     r0 = 1
                                     goto .done
                                 end

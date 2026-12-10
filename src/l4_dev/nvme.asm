@@ -443,9 +443,9 @@ region text
                         a1 := t0
                     end
                     t1 = mem64[arr + pg * 8]
-                    movi @t0, typ.GROUDON_HHDM_LIMIT
+                    movi @t0, typ.RUBY_HHDM_LIMIT
                     if t1 <u t0 then
-                        movi @a0, typ.GROUDON_HHDM_BASE
+                        movi @a0, typ.RUBY_HHDM_BASE
                         a0 += t1
                         a0 += off
                         a2 := dir
@@ -713,7 +713,7 @@ region text
                     goto .fail
                 end
                 mem64[q + NvmeQueue.sq_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
                 mem64[q + NvmeQueue.sq_va] = t0
 
@@ -724,7 +724,7 @@ region text
                     goto .fail
                 end
                 mem64[q + NvmeQueue.cq_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
                 mem64[q + NvmeQueue.cq_va] = t0
                 a0 := t0
@@ -750,7 +750,7 @@ region text
                     goto .fail
                 end
                 mem64[q + NvmeQueue.sq_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
                 mem64[q + NvmeQueue.sq_va] = t0
 
@@ -761,7 +761,7 @@ region text
                     goto .fail
                 end
                 mem64[q + NvmeQueue.cq_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
                 mem64[q + NvmeQueue.cq_va] = t0
                 a0 := t0
@@ -786,7 +786,7 @@ region text
                 end
                 addr @t0, nvme_ident_pa
                 mem64[t0] = r0
-                movi @t1, typ.GROUDON_HHDM_BASE
+                movi @t1, typ.RUBY_HHDM_BASE
                 t1 += r0
                 addr @t0, nvme_ident_va
                 mem64[t0] = t1
@@ -799,7 +799,7 @@ region text
                 end
                 addr @t0, nvme_prp_pa
                 mem64[t0] = r0
-                movi @t1, typ.GROUDON_HHDM_BASE
+                movi @t1, typ.RUBY_HHDM_BASE
                 t1 += r0
                 addr @t0, nvme_prp_va
                 mem64[t0] = t1

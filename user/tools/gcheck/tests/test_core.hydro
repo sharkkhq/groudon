@@ -150,8 +150,8 @@ region text
         local rep: bins.GexReport
 
         // Positive: x86_64 kernel
-        local k64_len: i64 = io.read_entire_file("build/groudon-x64.gex", bufs.in_buf, bufs.in_cap)
-        check(st, k64_len > 64, "read build/groudon-x64.gex")
+        local k64_len: i64 = io.read_entire_file("build/ruby-x64.exe", bufs.in_buf, bufs.in_cap)
+        check(st, k64_len > 64, "read build/ruby-x64.exe")
         if k64_len > 64 then
             check_eq_u32(
                 st,
@@ -262,8 +262,8 @@ region text
         end
 
         // Positive: aarch64 kernel
-        local ka64_len: i64 = io.read_entire_file("build/groudon-arm64.gex", bufs.in_buf, bufs.in_cap)
-        check(st, ka64_len > 64, "read build/groudon-arm64.gex")
+        local ka64_len: i64 = io.read_entire_file("build/ruby-arm64.exe", bufs.in_buf, bufs.in_cap)
+        check(st, ka64_len > 64, "read build/ruby-arm64.exe")
         if ka64_len > 64 then
             check_eq_u32(
                 st,
@@ -274,14 +274,14 @@ region text
         end
 
         // Positive: x86_64 user PIC GEX1 + negative non-zero image_base
-        local u64_len: i64 = io.read_entire_file("build/x64/overseer.gex", bufs.in_buf, bufs.in_cap)
-        check(st, u64_len > 64, "read build/x64/overseer.gex")
+        local u64_len: i64 = io.read_entire_file("build/x64/overseer.exe", bufs.in_buf, bufs.in_cap)
+        check(st, u64_len > 64, "read build/x64/overseer.exe")
         if u64_len > 64 then
             check_eq_u32(
                 st,
                 bins.check_gex_wx(bufs.in_buf, u64_len as u64, bins.ARCH_X86_64, bins.KIND_USER, &rep),
                 bins.OK,
-                "valid x86_64 user GEX1 (overseer.gex) passes"
+                "valid x86_64 user GEX1 (overseer.exe) passes"
             )
             copy_bytes(bufs.in2_buf, bufs.in_buf, u64_len as u64)
             write_le64(&bufs.in2_buf[24], 0x400000)
@@ -295,14 +295,14 @@ region text
         end
 
         // Positive: aarch64 user PIC GEX1
-        local ua64_len: i64 = io.read_entire_file("build/arm64/overseer.gex", bufs.in_buf, bufs.in_cap)
-        check(st, ua64_len > 64, "read build/arm64/overseer.gex")
+        local ua64_len: i64 = io.read_entire_file("build/arm64/overseer.exe", bufs.in_buf, bufs.in_cap)
+        check(st, ua64_len > 64, "read build/arm64/overseer.exe")
         if ua64_len > 64 then
             check_eq_u32(
                 st,
                 bins.check_gex_wx(bufs.in_buf, ua64_len as u64, bins.ARCH_AARCH64, bins.KIND_USER, &rep),
                 bins.OK,
-                "valid aarch64 user GEX1 (overseer.gex) passes"
+                "valid aarch64 user GEX1 (overseer.exe) passes"
             )
         end
     end
@@ -445,8 +445,8 @@ region text
         local rep: bins.Arm64ImageReport
 
         local img_len: i64 = io.read_entire_file("build/Image", bufs.in_buf, bufs.in_cap)
-        local kern_len: i64 = io.read_entire_file("build/groudon-arm64.gex", bufs.in2_buf, bufs.in2_cap)
-        check(st, img_len >= 64 and kern_len >= 64, "read build/Image and build/groudon-arm64.gex")
+        local kern_len: i64 = io.read_entire_file("build/ruby-arm64.exe", bufs.in2_buf, bufs.in2_cap)
+        check(st, img_len >= 64 and kern_len >= 64, "read build/Image and build/ruby-arm64.exe")
         if img_len >= 64 and kern_len >= 64 then
             local ilen: u64 = img_len as u64
             local klen: u64 = kern_len as u64
@@ -454,7 +454,7 @@ region text
                 st,
                 bins.check_arm64_image(bufs.in_buf, ilen, bufs.in2_buf, klen, &rep),
                 bins.OK,
-                "valid build/Image + verbatim groudon-arm64.gex passes"
+                "valid build/Image + verbatim ruby-arm64.exe passes"
             )
             local embed_off: u64 = rep.embed_off
 

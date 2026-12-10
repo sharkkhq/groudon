@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Automated Interactive Console Groundwork Test (make test-console).
-Boots Groudon with initrd and NO --ktest flag -> PID 1 overseer -> shell.gex,
+Boots Ruby with initrd and NO --ktest flag -> PID 1 overseer -> shell.exe,
 drives live stdin commands (help, status, crash -> auto-respawn, status, halt),
 and verifies event-driven Console RX, ChannelEnd control protocol, FaultRecord
 recovery, and clean VM shutdown (rc=33).
@@ -37,7 +37,7 @@ def main() -> int:
         "-cpu", "qemu64,+smep,+smap,+nx",
         "-smp", "4",
         "-m", "256M",
-        "-kernel", "build/groudon-pvh.elf",
+        "-kernel", "build/ruby-pvh.elf",
         "-initrd", "build/initrd-x64.img",
         "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
         "-serial", "stdio",
@@ -49,9 +49,9 @@ def main() -> int:
     out = ""
     try:
         fd = p.stdout.fileno()
-        ok, out = read_until(fd, "groudon> ", out, timeout=8.0)
+        ok, out = read_until(fd, "ruby> ", out, timeout=8.0)
         if not ok:
-            raise RuntimeError("did not reach initial groudon> prompt")
+            raise RuntimeError("did not reach initial ruby> prompt")
 
         # 1. Test `status` (ChannelEnd round-trip to PID 1 overseer, restarts=0)
         p.stdin.write(b"status\n")
@@ -68,7 +68,7 @@ def main() -> int:
             raise RuntimeError("overseer did not report shell crash & respawn")
         # Wait for the respawned shell's banner + prompt
         marker_pos = out.rfind("[overseer] shell crashed; restarting") + 1
-        while "groudon> " not in out[marker_pos:]:
+        while "ruby> " not in out[marker_pos:]:
             r, _, _ = select.select([fd], [], [], 0.2)
             if r:
                 chunk = os.read(fd, 4096)
@@ -76,7 +76,7 @@ def main() -> int:
                     break
                 out += chunk.decode("utf-8", errors="replace")
             if time.monotonic() - t0 > 15.0:
-                raise RuntimeError("respawned shell did not show groudon> prompt")
+                raise RuntimeError("respawned shell did not show ruby> prompt")
 
         # 3. Verify `status` now reports restarts=1!
         p.stdin.write(b"status\n")

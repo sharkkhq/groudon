@@ -1,4 +1,4 @@
-// user/shell/panes_core.hydro — Groudon 8-Pane Serial Multiplexer Core (Hydro -> Portable Dual-Arch Kyogre .asm)
+// user/shell/panes_core.hydro — Ruby 8-Pane Serial Multiplexer Core (Hydro -> Portable Dual-Arch Kyogre .asm)
 // Implements:
 //   - Up to 8 virtual screens (up to 200x64) with VT500 subset via std/tui/vt.asm
 //   - Bounded 256-line scrollback ring & 32-entry command history ring per pane
@@ -951,11 +951,11 @@ region text
         end
 
         // 4. Render 1-line status bar on row (h - 1):
-        //    "[Groudon Mux | panes:N | active:#K | Ctrl-A ?]"
+        //    "[Ruby Mux | panes:N | active:#K | Ctrl-A ?]"
         local srow: u32 = h - 1
         local bar: [64]u8
         local blen: u32 = 0
-        blen = _bar_append_cstr(&bar[0], blen, 64, "[Groudon Mux | panes:")
+        blen = _bar_append_cstr(&bar[0], blen, 64, "[Ruby Mux | panes:")
         blen = _bar_append_u32(&bar[0], blen, 64, ctx.pane_count)
         blen = _bar_append_cstr(&bar[0], blen, 64, " | active:#")
         blen = _bar_append_u32(&bar[0], blen, 64, ctx.active_pane)

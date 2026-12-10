@@ -1641,7 +1641,7 @@ if_arch x86
         end
 
 elseif_arch aarch64
-    // Raw lock-free early-UART (PL011 at GROUDON_EARLY_UART_VA) panic helpers with bounded wait (preserves x5=tf)
+    // Raw lock-free early-UART (PL011 at RUBY_EARLY_UART_VA) panic helpers with bounded wait (preserves x5=tf)
     align 4
     contract a64_panic_cstr
         inputs    abi.arg0
@@ -1653,7 +1653,7 @@ elseif_arch aarch64
     a64_panic_cstr:
         movz x2, 0x0000
         movk x2, 0xc800, lsl 32
-        movk x2, 0xffff, lsl 48                         // typ.GROUDON_EARLY_UART_VA
+        movk x2, 0xffff, lsl 48                         // typ.RUBY_EARLY_UART_VA
     .a64_pc_loop:
         ldrb w3, [x0], 1
         cbz w3, .a64_pc_done
@@ -1689,7 +1689,7 @@ elseif_arch aarch64
         bl a64_panic_cstr
         movz x2, 0x0000
         movk x2, 0xc800, lsl 32
-        movk x2, 0xffff, lsl 48                         // typ.GROUDON_EARLY_UART_VA
+        movk x2, 0xffff, lsl 48                         // typ.RUBY_EARLY_UART_VA
         mov w4, 16
     .a64_ph_loop:
         lsr x3, x1, 60

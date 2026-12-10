@@ -1,6 +1,6 @@
 # Calculator — Visual & UX Design Specification
 
-> **Clean-room visual and interaction specification** for Rayquaza's Calculator (`/apps/Calculator.app`), targeting 1:1 fidelity with elementary OS 8 (Pantheon Calculator) ergonomics, typography, spatial rhythm, and Light/Dark visual harmony on Milotic (UIML + Scoped CSS + Kahlua).
+> **Clean-room visual and interaction specification** for Emerald's Calculator (`/apps/Calculator.app`), targeting 1:1 fidelity with elementary OS 8 (Pantheon Calculator) ergonomics, typography, spatial rhythm, and Light/Dark visual harmony on Milotic (UIML + Scoped CSS + Kahlua).
 
 ---
 
@@ -246,7 +246,7 @@ All 24 Extended keys use the standard `65 × 43 pt` neutral keycap styling and r
 
 ### 7.1 Structure & Layout
 
-Upstream elementary OS 8 presents History in a compact transient dialog (`History`, non-deletable titlebar, `transient_for` the parent Calculator window). On Milotic/Rayquaza, this may be presented either as a faithful **transient modal sheet/dialog** or as a **compact popover anchored directly beneath the HeaderBar History button** — both must preserve the exact 3-zone structure, proportions, and controls below:
+Upstream elementary OS 8 presents History in a compact transient dialog (`History`, non-deletable titlebar, `transient_for` the parent Calculator window). On Milotic/Emerald, this may be presented either as a faithful **transient modal sheet/dialog** or as a **compact popover anchored directly beneath the HeaderBar History button** — both must preserve the exact 3-zone structure, proportions, and controls below:
 
 ```text
 ┌─────────────────────────────────────────────────────┐
@@ -280,7 +280,7 @@ Upstream elementary OS 8 presents History in a compact transient dialog (`Histor
 
 ## 8. Light & Dark Theme Token Harmony
 
-All colors bind to Rayquaza's calibrated elementary Light/Dark semantic tokens and Aqua accent ramps (`100 / 300 / 500 / 700 / 900`) — zero hardcoded single-theme hex literals in component rules.
+All colors bind to Emerald's calibrated elementary Light/Dark semantic tokens and Aqua accent ramps (`100 / 300 / 500 / 700 / 900`) — zero hardcoded single-theme hex literals in component rules.
 
 ### 8.1 Surface, Border & Text Tokens
 
@@ -338,9 +338,9 @@ All colors bind to Rayquaza's calibrated elementary Light/Dark semantic tokens a
 
 ---
 
-## 10. Milotic Implementation Notes (Rayquaza Alignment)
+## 10. Milotic Implementation Notes (Emerald Alignment)
 
-- **Bundle structure:** `/apps/Calculator.app` containing `app.toml`, `icon.gvec` (Mint 500 calculator icon), `view.uiml`, `style.css`, and `main.lua` (hosted on shared `milotic.gex` with least-privilege default handles only — no extra hardware or filesystem grants required beyond optional `/settings` preference persistence).
+- **Bundle structure:** `/apps/Calculator.app` containing `app.toml`, `icon.vex` (Mint 500 calculator icon), `view.uiml`, `style.css`, and `main.lua` (hosted on shared `milotic.exe` with least-privilege default handles only — no extra hardware or filesystem grants required beyond optional `/settings` preference persistence).
 - **UIML structure:**
   - `Window` (`resizable="false"`, `title="Calculator"`)
     - `HeaderBar` (`class="flat default-decoration"`, close-left only, right-end `IconButton` for History + `ToggleButton` for Extended)

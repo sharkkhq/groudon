@@ -78,7 +78,7 @@ region text
                 pinfo := r0
 
                 // Seed initial PSCI HVC flag from boot_info (overridden below if FADT or FDT /psci specifies)
-                t0 = mem64[boot + bi.GroudonBootInfo.flags]
+                t0 = mem64[boot + bi.RubyBootInfo.flags]
                 t0 &= bi.BOOT_FLAG_PSCI_HVC
                 if t0 ~= 0 then
                     t1 = mem64[pinfo + pt.PlatformInfo.flags]
@@ -87,7 +87,7 @@ region text
                 end
 
                 // ---- 1. ACPI Static Table Probing (RSDP -> XSDT/RSDT -> MADT/MCFG/HPET/FADT/SPCR) ----
-                a0 = mem64[boot + bi.GroudonBootInfo.rsdp_phys]
+                a0 = mem64[boot + bi.RubyBootInfo.rsdp_phys]
                 if a0 ~= 0 then
                     a1 = typ.PAGE_SIZE
                     invoke vmm.vmm_map_fw_ro
@@ -143,10 +143,10 @@ region text
                 end
 
                 // ---- 2. Bounds-Checked FDT Platform Probing (GIC, PCIe ECAM + MMIO ranges, PSCI, UART) ----
-                a0 = mem64[boot + bi.GroudonBootInfo.dtb_phys]
+                a0 = mem64[boot + bi.RubyBootInfo.dtb_phys]
                 if a0 ~= 0 then
                     mem64[stack + frame.dtb_pa] = a0
-                    a1 = mem64[boot + bi.GroudonBootInfo.dtb_size]
+                    a1 = mem64[boot + bi.RubyBootInfo.dtb_size]
                     if a1 == 0 then
                         a1 = typ.PAGE_SIZE
                         invoke vmm.vmm_map_fw_ro
@@ -169,7 +169,7 @@ region text
                         movi @t0, smp_hal.FDT_MAX_SIZE
                         if a1 <=u t0 then
                             mem64[stack + frame.tmp_len] = a1
-                            a0 = mem64[boot + bi.GroudonBootInfo.dtb_phys]
+                            a0 = mem64[boot + bi.RubyBootInfo.dtb_phys]
                             invoke vmm.vmm_map_fw_ro
                             if r1 == err.OK then
                                 mem64[stack + frame.tmp_va] = r0
@@ -202,8 +202,8 @@ region text
                     a1 = mem64[pinfo + pt.PlatformInfo.uart_pa]
                     if a0:32 ~= bi.UART_KIND_NONE then
                         if a1 ~= 0 then
-                            t0:32 = mem32[boot + bi.GroudonBootInfo.uart_kind]
-                            t1 = mem64[boot + bi.GroudonBootInfo.uart_addr]
+                            t0:32 = mem32[boot + bi.RubyBootInfo.uart_kind]
+                            t1 = mem64[boot + bi.RubyBootInfo.uart_addr]
                             if t0:32 == bi.UART_KIND_NONE then
                                 goto .apply_spcr
                             elseif t1 ~= a1 then
@@ -231,7 +231,7 @@ region text
         end
 
     // kmain_init(arg0=boot_va, arg1=rx_bytes, arg2=ro_bytes) -> (ret0=boot_flags, ret1=bsp_kstack_top)
-    // Validates GroudonBootInfo v1 before touching UART, installs BSP CpuLocal + GDT/TSS/IST + G3 defenses,
+    // Validates RubyBootInfo v1 before touching UART, installs BSP CpuLocal + GDT/TSS/IST + G3 defenses,
     // builds canonical W^X VMM + sparse PageFrame[], seeds PMM buddy & all 4 kslab pools, probes ACPI/FDT
     // platform hardware, brings up timer & SMP, and publishes RO SysPage.
     align 4
@@ -280,13 +280,13 @@ end
                     invoke plat.exit_vm
                 end
 
-                // 2. Validate GroudonBootInfo v1 contract BEFORE touching any UART hardware!
+                // 2. Validate RubyBootInfo v1 contract BEFORE touching any UART hardware!
                 a0 := boot
                 invoke bv.validate_boot_info
                 if r0 ~= bv.BF_OK then
                     bbase := r0
                     if bbase >u bv.BF_BAD_BOOT_PTR then
-                        bflags = mem64[boot + bi.GroudonBootInfo.flags]
+                        bflags = mem64[boot + bi.RubyBootInfo.flags]
                     end
                     // Safe fallback UART only for [BOOT-FAIL] diagnostics on unvalidated boot_info
                     invoke serial.init_default
@@ -305,13 +305,13 @@ end
                 end
 
                 // 3. Initialize serial strictly from validated boot_info.uart_kind / uart_addr (handles UART_KIND_NONE!)
-                bflags = mem64[boot + bi.GroudonBootInfo.flags]
-                a0:32 = mem32[boot + bi.GroudonBootInfo.uart_kind]
-                a1 = mem64[boot + bi.GroudonBootInfo.uart_addr]
+                bflags = mem64[boot + bi.RubyBootInfo.flags]
+                a0:32 = mem32[boot + bi.RubyBootInfo.uart_kind]
+                a1 = mem64[boot + bi.RubyBootInfo.uart_addr]
                 invoke serial.init
 
                 // 4. Bring up BSP CpuLocal[0], higher-half GDT/TSS/IST1..3, pinned cpu reg, & G3 defenses
-                a0:32 = mem32[boot + bi.GroudonBootInfo.bsp_hw_id]
+                a0:32 = mem32[boot + bi.RubyBootInfo.bsp_hw_id]
                 a1 = 0
                 invoke cpu_hal.cpu_init_bsp
                 invoke cpu_hal.cpu_enable_hardening
@@ -419,7 +419,7 @@ end
                     goto .mm_fail
                 end
                 a2 = r0
-                movi @a0, typ.GROUDON_HHDM_BASE
+                movi @a0, typ.RUBY_HHDM_BASE
                 a0 += a2
                 a1 = typ.PAGE_SIZE
                 invoke heap.karena_init
@@ -431,7 +431,7 @@ end
                 if r1 ~= err.OK then
                     goto .mm_fail
                 end
-                movi @a3, typ.GROUDON_HHDM_BASE
+                movi @a3, typ.RUBY_HHDM_BASE
                 a3 += r0
                 a0 = 0
                 a1 = 64
@@ -449,7 +449,7 @@ end
                 if r1 ~= err.OK then
                     goto .mm_fail
                 end
-                movi @a3, typ.GROUDON_HHDM_BASE
+                movi @a3, typ.RUBY_HHDM_BASE
                 a3 += r0
                 a0 = 1
                 a1 = 256
@@ -467,7 +467,7 @@ end
                 if r1 ~= err.OK then
                     goto .mm_fail
                 end
-                movi @a3, typ.GROUDON_HHDM_BASE
+                movi @a3, typ.RUBY_HHDM_BASE
                 a3 += r0
                 a0 = 2
                 a1 = 1024
@@ -485,7 +485,7 @@ end
                 if r1 ~= err.OK then
                     goto .mm_fail
                 end
-                movi @a3, typ.GROUDON_HHDM_BASE
+                movi @a3, typ.RUBY_HHDM_BASE
                 a3 += r0
                 a0 = 3
                 a1 = 2048
@@ -662,7 +662,7 @@ end
                     invoke serial.write_cstr
                 end
 
-                // 14. Allocate and publish RO GroudonSysPage (Cache Line 0 topology + SeqLock clock)
+                // 14. Allocate and publish RO RubySysPage (Cache Line 0 topology + SeqLock clock)
                 a0 = 1
                 invoke pmm.pmm_alloc_zero_page
                 if r1 ~= err.OK then

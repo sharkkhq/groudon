@@ -1,16 +1,16 @@
-# Terminal.app — Idiomatic Groudon / Rayquaza Implementation Plan
+# Terminal.app — Idiomatic Ruby / Emerald Implementation Plan
 
-**Target Component:** `/apps/Terminal.app` (`user/apps/terminal/` → `groudon-os/terminal`)  
+**Target Component:** `/apps/Terminal.app` (`user/apps/terminal/` → `sharkkhq/terminal`)  
 **Specifications:** `docs/apps/terminal/functionality-spec.md`, `docs/apps/terminal/design-spec.md`, `AGENTS.md`  
-**Transport & ABI:** `user/lib/rayquaza/protocol.asm`, `user/lib/rayquaza/client.asm`  
+**Transport & ABI:** `user/lib/emerald/protocol.asm`, `user/lib/emerald/client.asm`  
 **Language Stratum:** Pure Hydro (`terminal_core.hydro` → portable `terminal_core.asm`) + thin Dual-Arch Kyogre assembly host (`terminal.asm`)  
-**Invariants:** Dual-arch `sysv_x64` + `aapcs64` parity, machine-checked `--contracts`, 100% PIC, strict W^X (`0` RWX pages), 0% idle CPU (`SYS_PORT_WAIT` + on-demand `SYS_PORT_TIMER`), bounded BSS inside Rayquaza's `32 MiB` Job quota, zero POSIX/PTY/VTE/C cruft.
+**Invariants:** Dual-arch `sysv_x64` + `aapcs64` parity, machine-checked `--contracts`, 100% PIC, strict W^X (`0` RWX pages), 0% idle CPU (`SYS_PORT_WAIT` + on-demand `SYS_PORT_TIMER`), bounded BSS inside Emerald's `32 MiB` Job quota, zero POSIX/PTY/VTE/C cruft.
 
 ---
 
 ## 1. Delta Audit Against Current `user/apps/terminal/`
 
-The existing `Terminal.app` (`terminal_core.hydro` + `terminal.asm`) already establishes the right native Groudon foundation:
+The existing `Terminal.app` (`terminal_core.hydro` + `terminal.asm`) already establishes the right native Ruby foundation:
 - Single master `Port` (`SYS_PORT_CREATE`, `SYS_PORT_BIND` for `HANDLE_WINDOW` and optional Slot 7 `HANDLE_SHELL_IO`), double-buffered RO-`VmObj` pool staging with deferred old-pool release, and inline `DamageRect` presentation via `window.present_damage`.
 - `std/tui/vt.asm` VT500/UTF-8 state machine with `512`-line scrollback ring per tab, alternate screen (`?47/?1047/?1048/?1049`), `DECCKM` (`?1h/l`), `DECTCEM` (`?25h/l`), Bracketed Paste (`?2004h/l`), `DECSTBM`, `DSR` (`CSI 5n / 6n`), `OSC 0/2` title, word/line selection, inline search, and interactive overlay scrollbar.
 
@@ -30,7 +30,7 @@ The existing `Terminal.app` (`terminal_core.hydro` + `terminal.asm`) already est
 
 ## 2. Memory, Capability & Process Architecture (Zero Bloat)
 
-- **Job Quota Discipline (`32 MiB` bounded Job in `user/rayquaza/session/rayquaza.asm`):**
+- **Job Quota Discipline (`32 MiB` bounded Job in `user/emerald/session/emerald.asm`):**
   - Keep `MAX_TABS = 4` (current BSS for `term_cells` + `term_scrollback` + `term_alt_cells` = `4 × 102,400 × 16 B` = `6.25 MiB`), leaving ample headroom for a `1024×700 @ 2×` Retina double-buffered `VmObj` (`22.9 MiB`) inside the `32 MiB` Job limit. `Alt+1..4` select tabs `0..3`, and `Alt+9` always selects `tab_count - 1`.
   - Keep `sizeof(Cell) == 16` (`const assert(sizeof(Cell) == 16)` unchanged) by using a high-byte tag in `fg_argb` / `bg_argb`:
     - `0x00000000`: `COLOR_DEFAULT` (resolved to active scheme `fg` / `bg` at paint time)
@@ -38,15 +38,15 @@ The existing `Terminal.app` (`terminal_core.hydro` + `terminal.asm`) already est
     - `0xFFrrggbb`: literal 24-bit TrueColor or xterm-256 indices `16..255` (cube + grayscale ramp).
 - **Capability Slot Discipline (`app.toml` unchanged):**
   - Slot 3 `HANDLE_WINDOW`, Slot 4 `HANDLE_FONTS` (RO), Slot 5 `HANDLE_ICONS` (RO), Slot 6 `HANDLE_BUNDLE` (RO), Slot 7 `HANDLE_SHELL_IO` (optional `ByteStream` via `permissions = ["console_stream"]`).
-  - **Tab 0 stays bound to `HANDLE_SHELL_IO`.** Secondary tabs (`1..3`) run as full local VT500 panes in Terminal-only scope (no breaking changes to `rayquaza.asm`, `shell.gex`, or `overseer.gex`).
-  - **Future Multi-Shell Extension (Optional Follow-Up, Out of Terminal-Only Scope):** When multi-shell spawning is desired, add one bounded RPC in `user/lib/rayquaza/protocol.asm` (`SHELL_SPAWN_CONSOLE = 217`) handled by `user/rayquaza/session/rayquaza.asm`: Rayquaza creates a fresh `ByteStream` pair, launches a child `shell.gex` bound to the server end inside the session Job, and transfers the client end via `GRANT_MOVE` back to `Terminal.app`, which binds it to `KEY_SHELL_BASE + tab_idx` on its existing single master `Port`. Zero PTY/termios/POSIX plumbing required.
+  - **Tab 0 stays bound to `HANDLE_SHELL_IO`.** Secondary tabs (`1..3`) run as full local VT500 panes in Terminal-only scope (no breaking changes to `emerald.asm`, `shell.exe`, or `overseer.exe`).
+  - **Future Multi-Shell Extension (Optional Follow-Up, Out of Terminal-Only Scope):** When multi-shell spawning is desired, add one bounded RPC in `user/lib/emerald/protocol.asm` (`SHELL_SPAWN_CONSOLE = 217`) handled by `user/emerald/session/emerald.asm`: Emerald creates a fresh `ByteStream` pair, launches a child `shell.exe` bound to the server end inside the session Job, and transfers the client end via `GRANT_MOVE` back to `Terminal.app`, which binds it to `KEY_SHELL_BASE + tab_idx` on its existing single master `Port`. Zero PTY/termios/POSIX plumbing required.
 - **0% Idle CPU Timers (`terminal.asm`):**
   - Extend `Port` keys on `rt.port_h` with two on-demand one-shot kernel timers (`sc.SYS_PORT_TIMER` / `sc.SYS_PORT_CANCEL`):
     - `KEY_ZOOM_TIMER = 3`: armed for `now_ns + 1_500_000_000` (`1500 ms`) on zoom change; cancelled on tab switch or re-armed on repeated zoom steps.
     - `KEY_ALT_BADGE_TIMER = 4`: armed for `now_ns + 500_000_000` (`500 ms`) on `Left Alt` key-down when `alt_changes_tab != 0 && tab_count > 1`; cancelled on `Alt` release, any other key, or focus loss.
 - **Icon Pack Check (`tools/mkicons.py`):**
-  - Already in `core_icons.gvp`: `window-close-symbolic`, `window-maximize-symbolic`, `window-restore-symbolic`, `list-add-symbolic`, `edit-find-symbolic`, `edit-clear-symbolic`, `open-menu-symbolic`, `object-select-symbolic`, `dialog-warning`, `go-up-symbolic`, `pan-down-symbolic`, `pan-up-symbolic`, `view-refresh-symbolic`.
-  - Add `go-down-symbolic`, `document-open-recent-symbolic`, `zoom-in-symbolic`, `zoom-out-symbolic`, `media-playlist-repeat-symbolic`, and `media-playlist-repeat-disabled-symbolic` to `CORE_ICONS` in `tools/mkicons.py` (where present in `assets/rayquaza/icons/src`), while keeping clean symbolic/vector fallbacks in `terminal_core.hydro` (`pan-down-symbolic`, `view-refresh-symbolic`, `-`/`+` glyphs) so `Terminal.app` never renders missing boxes.
+  - Already in `core_icons.vpk`: `window-close-symbolic`, `window-maximize-symbolic`, `window-restore-symbolic`, `list-add-symbolic`, `edit-find-symbolic`, `edit-clear-symbolic`, `open-menu-symbolic`, `object-select-symbolic`, `dialog-warning`, `go-up-symbolic`, `pan-down-symbolic`, `pan-up-symbolic`, `view-refresh-symbolic`.
+  - Add `go-down-symbolic`, `document-open-recent-symbolic`, `zoom-in-symbolic`, `zoom-out-symbolic`, `media-playlist-repeat-symbolic`, and `media-playlist-repeat-disabled-symbolic` to `CORE_ICONS` in `tools/mkicons.py` (where present in `assets/emerald/icons/src`), while keeping clean symbolic/vector fallbacks in `terminal_core.hydro` (`pan-down-symbolic`, `view-refresh-symbolic`, `-`/`+` glyphs) so `Terminal.app` never renders missing boxes.
 
 ---
 
@@ -216,9 +216,9 @@ No wave is green until every check below passes cleanly with zero warnings or sk
   ```bash
   .kyogre-pinned/hydro compile -t portable -I . user/apps/terminal/terminal_core.hydro -o user/apps/terminal/terminal_core.asm
   ```
-- [ ] Prove dual-arch ABI & stack contracts on `terminal.asm` and Rayquaza client transport:
+- [ ] Prove dual-arch ABI & stack contracts on `terminal.asm` and Emerald client transport:
   ```bash
-  .kyogre-pinned/kyogre check --contracts --target sysv_x64,aapcs64 user/lib/rayquaza/client.asm
+  .kyogre-pinned/kyogre check --contracts --target sysv_x64,aapcs64 user/lib/emerald/client.asm
   .kyogre-pinned/kyogre check --contracts --target sysv_x64,aapcs64 user/apps/terminal/terminal.asm
   ```
 - [ ] Verify kernel `G0`–`G5` gates (`<= 30,000 LOC`, `stack_max <= 12 KiB`, `--no-simd`, `0` RWX pages, acyclic `L0`–`L5` DAG):
@@ -227,17 +227,17 @@ No wave is green until every check below passes cleanly with zero warnings or sk
   ```
 
 ### B. Dual-Arch GEX1 Build & Strict W^X Verification
-- [ ] Build both `x86_64` and `aarch64` `terminal.gex` binaries, `.app` bundles, and full OS images:
+- [ ] Build both `x86_64` and `aarch64` `terminal.exe` binaries, `.app` bundles, and full OS images:
   ```bash
-  make build/x64/terminal.gex build/arm64/terminal.gex build/x64/apps/Terminal.app build/arm64/apps/Terminal.app
+  make build/x64/terminal.exe build/arm64/terminal.exe build/x64/apps/Terminal.app build/arm64/apps/Terminal.app
   make all
   ```
 - [ ] Assert strict W^X (`0` RWX pages) on both architecture binaries:
   ```bash
-  python3 tools/ci/check_gex_wx.py --arch x86_64 --kind user build/x64/terminal.gex
-  python3 tools/ci/check_gex_wx.py --arch aarch64 --kind user build/arm64/terminal.gex
+  python3 tools/ci/check_gex_wx.py --arch x86_64 --kind user build/x64/terminal.exe
+  python3 tools/ci/check_gex_wx.py --arch aarch64 --kind user build/arm64/terminal.exe
   ```
-- [ ] Verify `Terminal.app` BSS + `1024×700 @ 2×` backing VmObj stays comfortably within Rayquaza's `32 MiB` Job quota (`MAX_TABS = 4`, `sizeof(Cell) == 16`).
+- [ ] Verify `Terminal.app` BSS + `1024×700 @ 2×` backing VmObj stays comfortably within Emerald's `32 MiB` Job quota (`MAX_TABS = 4`, `sizeof(Cell) == 16`).
 
 ### C. Host Unit Test Suite (`user/tests/terminal_host_test.asm`)
 - [ ] Build and run a dedicated host test exercising `terminal_core.asm` directly on `sysv_x64`:
@@ -247,7 +247,7 @@ No wave is green until every check below passes cleanly with zero warnings or sk
   - **HeaderBar, TabBar, Zoom & Timers:** Assert `40 pt` HeaderBar + `34 pt` TabBar hitboxes, conditional HeaderBar `+` only when `auto_hide_tab_bar == 1 && tab_count == 1`, Closed Tabs MRU push/restore, `Alt+1..9` jumps, `Alt`-hold timer arm/expire/release badge cleanup, and `1500 ms` Zoom pill arm/extend/expire + immediate hide on tab switch.
 
 ### D. Live QEMU Desktop E2E & Visual Verification
-- [ ] Run Rayquaza end-to-end suite (`make test-rayquaza`) confirming `Terminal.app` launches with Tab 0 bound to `HANDLE_SHELL_IO`, renders zero visual corruption, and idles at `0%` CPU.
+- [ ] Run Emerald end-to-end suite (`make test-emerald`) confirming `Terminal.app` launches with Tab 0 bound to `HANDLE_SHELL_IO`, renders zero visual corruption, and idles at `0%` CPU.
 - [ ] Visually inspect rendered screenshots across **Elementary Dark**, **Solarized Light**, **Solarized Dark**, and **High Contrast**:
   - Compact `40 pt` HeaderBar (centered title, close-left, Find/Settings/Maximize-right, conditional `+`), `34 pt` TabBar (recessed track, rounded active card, leading `×`, `+`, Closed Tabs button, `(1) (2)` badges on `Alt`-hold).
   - Settings Popover (linked zoom capsule, Follow System Style, 4 circular swatches, Cursor Shape selector, switches) + floating bottom-right `"Zoom: 120%"` pill.
@@ -255,4 +255,4 @@ No wave is green until every check below passes cleanly with zero warnings or sk
   - Right-click context menu (`Copy`, `Copy Last Output`, `Paste`, `Select All`, `Clear Screen`, `Reset`) and slide-down Search bar (including cyclic wrap toggle and no-match error tint).
 
 ### E. Multi-Repo Submodule Hygiene
-- [ ] Commit and push `user/apps/terminal/` (`groudon-os/terminal`) first, then commit and push the updated submodule pointer + `docs/apps/terminal/implementation-plan.md` in the root repo to both `groudon-os` and `origin`.
+- [ ] Commit and push `user/apps/terminal/` (`sharkkhq/terminal`) first, then commit and push the updated submodule pointer + `docs/apps/terminal/implementation-plan.md` in the root repo to `sharkkhq/ruby` (`origin`).

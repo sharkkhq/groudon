@@ -1,5 +1,5 @@
 // user/shell/files.asm — Dual-Arch Storage Protocol v1 Client Adapter (Zero-Byte-On-Import, 100% PIC)
-// Communicates with userspace storage.gex over Slot 7 (`fs_root_h`, Storage Protocol v1 ChannelEnd)
+// Communicates with userspace storage.exe over Slot 7 (`fs_root_h`, Storage Protocol v1 ChannelEnd)
 // using `user/lib/storage.asm` and a dedicated private Port slot (`fs_port_h`).
 
 import "l0/types.asm" as typ
@@ -30,7 +30,7 @@ end
 
 region text, exec, align=16
 
-    // fs_is_ready() -> ret0 = 1 if storage.gex ChannelEnd is mounted & ready, else 0
+    // fs_is_ready() -> ret0 = 1 if storage.exe ChannelEnd is mounted & ready, else 0
     align 4
     fs_is_ready:
         do

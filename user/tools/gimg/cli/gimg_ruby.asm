@@ -1,17 +1,17 @@
-// user/tools/gpack/cli/gpack_groudon.asm — Native Dual-Arch Groudon OS `.app` Bundle & GRD1 Framework
-// Artifact: /System/Commands/gpack.gex (100% PIC, Dual-Arch sysv_x64 + aapcs64, --no-simd, --emit gex, Strict W^X)
+// user/tools/gimg/cli/gimg_ruby.asm — Native Dual-Arch Ruby OS Image Transcoder & Confined Worker
+// Artifact: /System/Commands/gimg.exe (100% PIC, Dual-Arch sysv_x64 + aapcs64, --no-simd, --emit gex, Strict W^X)
 //
-// Reuses user/tools/gpack/core/{grd1,app_bundle,ipc_proto}.asm directly with zero duplication.
-// Zero global writable BSS: all worker scratch & output arenas are dynamically backed by Job-charged VmObjs.
+// Reuses std/gfx/png.asm, std/gfx/qoi.asm, std/compress/deflate.asm, user/lib/gfx/jpeg.asm, and
+// user/tools/gimg/core/image_ops.asm directly with zero duplication and zero global writable BSS.
 //
 // Execution Modes (selected automatically by inspecting Slot 3 via SYS_HANDLE_INSPECT):
 //   Mode A — Confined RPC Worker (Slot 3 == OBJ_CHANNEL_END):
-//     Receives one GpackRequest + optional RO VmObj via SYS_CHAN_RECV + Port wait (0% idle CPU),
-//     dispatches OP_VERIFY_APP / OP_VERIFY_GRD / OP_SCAFFOLD_APP / OP_PACK_APP,
-//     trims & permanently seals produced `.app` VMOs read-only NX (VMO_SEAL_FLAG_READ_ONLY),
-//     attenuates handle rights, sends GpackReply back on Slot 3, cleans up, exits 0.
-//   Mode B — Interactive Shell Self-Check (Slot 3 != OBJ_CHANNEL_END, e.g. `run /System/Commands/gpack.gex`):
-//     Prints architecture, supported validation/packing capabilities, and Slot 3..7 confinement self-audit,
+//     Receives one GimgRequest + 1 RO VmObj handle via SYS_CHAN_RECV + Port wait (0% idle CPU),
+//     dispatches OP_INFO / OP_TO_QOI / OP_TO_PNG, releases scratch before trimming & permanently
+//     sealing produced QOI/PNG VmObjs read-only NX (VMO_SEAL_FLAG_READ_ONLY), attenuates rights to
+//     RIGHT_READ|RIGHT_MAP|RIGHT_INSPECT|RIGHT_DUP|RIGHT_TRANSFER, sends GimgReply, cleans up, exits 0.
+//   Mode B — Interactive Shell Self-Check (Slot 3 != OBJ_CHANNEL_END, e.g. `run /System/Commands/gimg.exe`):
+//     Prints architecture, supported image formats, and Slot 3..7 confinement self-audit on H_PANE_CONSOLE,
 //     then exits 0.
 
 import "l0/types.asm" as typ
@@ -20,28 +20,14 @@ import "l0/sys_types.asm" as st
 import "l0/ipc_types.asm" as ipc
 import "l0/syscalls.asm" as sc
 import "l0/errors.asm" as err
-import "std/hash/crc32c.asm" as crc32c
-import "std/enc/codec.asm" as codec
 import "std/compress/deflate.asm" as deflate
 import "std/gfx/png.asm" as png
-import "std/gfx/blit.asm" as blit
-import "std/toml.asm" as toml
-import "std/gex.asm" as sgex
+import "std/gfx/qoi.asm" as qoi
+import "user/lib/gfx/jpeg.asm" as jpeg
 import "user/lib/system_calls.asm" as usys
 import "user/lib/console_messages.asm" as pcon
-import "user/lib/gfx/math.asm" as math
-import "user/lib/gfx/color.asm" as color
-import "user/lib/gfx/surface.asm" as surface
-import "user/lib/gfx/blur_shadow.asm" as effects
-import "user/lib/gfx/font.asm" as font
-import "user/gvec/vector.asm" as vec
-import "user/lib/milotic/types.asm" as mtypes
-import "user/lib/milotic/uiml.asm" as muiml
-import "user/lib/milotic/css.asm" as mcss
-import "user/tools/gpack/core/grd1.asm" as grd1
-import "user/tools/gpack/core/gex_bridge.asm" as gexb
-import "user/tools/gpack/core/app_bundle.asm" as bundle
-import "user/tools/gpack/core/ipc_proto.asm" as proto
+import "user/tools/gimg/core/image_ops.asm" as img
+import "user/tools/gimg/core/ipc_proto.asm" as proto
 
 if_arch x86
     bits 64
@@ -49,11 +35,9 @@ end
 
 export _start
 
-// ---- Worker Buffer Sizing & Console Constants ----
-SCRATCH_PREF_BYTES      = 2097152           // 2 MiB preferred validation/packing scratch
-SCRATCH_MIN_BYTES       = 1114112           // 1088 KiB quota fallback (>= 16K + 16K + 1 MiB)
-SCAFFOLD_OUT_BYTES      = 65536             // 64 KiB staging arena for 5-file starter `.app`
-PACK_OUT_HEADROOM       = 65536             // 64 KiB headroom over raw staged GRD1 size
+// ---- Worker Resource Caps & Console Constants ----
+MAX_SCRATCH_VMO_BYTES   = 176160768         // 168 MiB hard ceiling (covers worst-case 32 MiB 4096x4096 PNG + RGBA8)
+MAX_OUTPUT_VMO_BYTES    = 100663296         // 96 MiB hard ceiling (covers worst-case 4096x4096 QOI/PNG)
 
 CON_WRITE_CHUNK_MAX     = 4096
 CON_WRITE_MAX_RETRY     = 1024
@@ -95,14 +79,6 @@ contract alloc_rw_vmo
     stack_net 0
 end
 
-contract alloc_scratch_vmo
-    inputs    none
-    outputs   abi.ret0, abi.ret1, abi.arg2
-    clobbers  abi.volatile_gp, flags
-    stack_max 160
-    stack_net 0
-end
-
 contract wait_channel_signal
     inputs    abi.arg0, abi.arg1
     outputs   abi.ret0, abi.ret1
@@ -127,51 +103,35 @@ contract send_reply
     stack_net 0
 end
 
-contract send_status_reply
-    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
+contract send_error_reply
+    inputs    abi.arg0, abi.arg1
     outputs   none
     clobbers  abi.volatile_gp, flags
-    stack_max 448
+    stack_max 384
     stack_net 0
 end
 
 contract publish_output_vmo
-    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
     outputs   none
     clobbers  abi.volatile_gp, flags
     stack_max 576
     stack_net 0
 end
 
-contract handle_verify_grd
+contract handle_info
     inputs    abi.arg0, abi.arg1, abi.arg2
     outputs   none
     clobbers  abi.volatile_gp, flags
-    stack_max 768
+    stack_max 512
     stack_net 0
 end
 
-contract handle_verify_app
-    inputs    abi.arg0, abi.arg1, abi.arg2
+contract handle_transcode
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
     outputs   none
     clobbers  abi.volatile_gp, flags
-    stack_max 20480
-    stack_net 0
-end
-
-contract handle_scaffold_app
-    inputs    abi.arg0, abi.arg1
-    outputs   none
-    clobbers  abi.volatile_gp, flags
-    stack_max 20480
-    stack_net 0
-end
-
-contract handle_pack_app
-    inputs    abi.arg0, abi.arg1, abi.arg2
-    outputs   none
-    clobbers  abi.volatile_gp, flags
-    stack_max 20480
+    stack_max 1024
     stack_net 0
 end
 
@@ -179,7 +139,7 @@ contract run_worker
     inputs    none
     outputs   none
     clobbers  abi.volatile_gp, flags
-    stack_max 24576
+    stack_max 1280
     stack_net 0
 end
 
@@ -221,26 +181,17 @@ end
 
 region rodata, alloc, align=8
     if_arch x86
-        msg_banner: byte "[gpack.gex] Groudon .app Bundle & GRD1 Framework (arch=x86_64, PIC, W^X, zero-SIMD)\n", 0
+        msg_banner: byte "[gimg.exe] Ruby Image Transcoder & Inspector (arch=x86_64, PIC, W^X, zero-SIMD)\n", 0
     elseif_arch aarch64
-        msg_banner: byte "[gpack.gex] Groudon .app Bundle & GRD1 Framework (arch=aarch64, PIC, W^X, zero-SIMD)\n", 0
+        msg_banner: byte "[gimg.exe] Ruby Image Transcoder & Inspector (arch=aarch64, PIC, W^X, zero-SIMD)\n", 0
     end
-    msg_caps:       byte "[gpack.gex] caps: GRD1 v1, app.toml, GVEC v1.1, GEX1 W^X, Milotic UIML/CSS, Kahlua scaffold\n", 0
-    msg_mode:       byte "[gpack.gex] mode: interactive self-check (Slot 3 ChannelEnd enables confined RPC worker)\n", 0
-    msg_audit:      byte "[gpack.gex] confinement s3=? s4=? s5=? s6=? s7=?\n", 0
+    msg_formats:    byte "[gimg.exe] formats: PNG, QOI, JPEG, BMP(info) <-> lossless QOI / PNG\n", 0
+    msg_mode:       byte "[gimg.exe] mode: interactive self-check (Slot 3 ChannelEnd enables confined RPC worker)\n", 0
+    msg_audit:      byte "[gimg.exe] confinement s3=? s4=? s5=? s6=? s7=?\n", 0
 
     align 8
-    emit crc32c.rodata
-    emit codec.rodata
     emit deflate.rodata
     emit png.rodata
-    emit math.rodata
-    emit color.rodata
-    emit vec.rodata
-    emit mtypes.rodata
-    emit muiml.rodata
-    emit mcss.rodata
-    emit bundle.rodata
 end
 
 // ============================================================================
@@ -253,7 +204,7 @@ region text, exec, align=16
     align 4
     align_up_page:
         do
-            let n @ abi.arg0, r0 @ abi.ret0, t0 @ abi.t0
+            let n @ abi.arg0, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
             if n == 0 then
                 r0 = typ.PAGE_SIZE
                 ret
@@ -318,7 +269,7 @@ region text, exec, align=16
             ret
         end
 
-    // alloc_rw_vmo(arg0=aligned_bytes) -> (ret0=va, ret1=vmo_h) or (0, 0)
+    // alloc_rw_vmo(arg0=aligned_bytes) -> (ret0=va, ret1=vmo_h) or (0, 0) on error
     align 4
     alloc_rw_vmo:
         do
@@ -367,31 +318,8 @@ region text, exec, align=16
             ret
         end
 
-    // alloc_scratch_vmo() -> (ret0=va, ret1=vmo_h, arg2=sz) or (0, 0, 0)
-    align 4
-    alloc_scratch_vmo:
-        do
-            let sz @ abi.s0
-            let a0 @ abi.arg0, a2 @ abi.arg2
-            let r0 @ abi.ret0, r1 @ abi.ret1
-            frame save abi.lr, abi.s0, align 16
-                movi @sz, SCRATCH_PREF_BYTES
-                a0 := sz
-                invoke alloc_rw_vmo
-                if r0 == 0 then
-                    movi @sz, SCRATCH_MIN_BYTES
-                    a0 := sz
-                    invoke alloc_rw_vmo
-                    if r0 == 0 then
-                        sz = 0
-                    end
-                end
-                a2 := sz
-            end
-            ret
-        end
-
     // wait_channel_signal(arg0=channel_h, arg1=sig_mask) -> (ret0=err, ret1=ready_mask)
+    // Uses a scoped 2-slot Port so kernel PortBindRec / cq_reserved credits are released immediately.
     align 4
     wait_channel_signal:
         do
@@ -458,6 +386,7 @@ region text, exec, align=16
         end
 
     // recv_request(arg0=channel_h, arg1=req_ptr, arg2=handle_out_ptr) -> (ret0=bytes|(hcnt<<32), ret1=err)
+    // Blocks cleanly on Port (0% idle CPU) when channel queue is temporarily empty.
     align 4
     recv_request:
         do
@@ -472,7 +401,7 @@ region text, exec, align=16
             .recv_try:
                 addr_stack @t0, frame.desc
                 mem64[t0 + ipc.ChanMsgDesc.bytes_ptr] = req_p
-                t1 = proto.GpackRequest.SIZE
+                t1 = proto.GimgRequest.SIZE
                 mem32[t0 + ipc.ChanMsgDesc.bytes_len] = t1:32
                 mem64[t0 + ipc.ChanMsgDesc.handles_ptr] = h_p
                 t1 = 1
@@ -503,9 +432,10 @@ region text, exec, align=16
                 end
                 ready_m := r1
 
+                // Always re-attempt recv before checking peer_closed so a message sent right before close is received.
                 addr_stack @t0, frame.desc
                 mem64[t0 + ipc.ChanMsgDesc.bytes_ptr] = req_p
-                t1 = proto.GpackRequest.SIZE
+                t1 = proto.GimgRequest.SIZE
                 mem32[t0 + ipc.ChanMsgDesc.bytes_len] = t1:32
                 mem64[t0 + ipc.ChanMsgDesc.handles_ptr] = h_p
                 t1 = 1
@@ -537,7 +467,9 @@ region text, exec, align=16
             ret
         end
 
-    // send_reply(arg0=channel_h, arg1=reply_ptr, arg2=optional_sealed_vmo_h) -> ret0=err
+    // send_reply(arg0=channel_h, arg1=reply_ptr, arg2=optional_vmo_h) -> ret0=err
+    // When optional_vmo_h != 0 (already permanently sealed VMO_F_SEALED_RO NX), duplicates and transfers
+    // with RIGHT_READ | RIGHT_MAP | RIGHT_INSPECT | RIGHT_DUP | RIGHT_TRANSFER (stripping WRITE/EXEC/CONTROL).
     align 4
     send_reply:
         do
@@ -568,7 +500,7 @@ region text, exec, align=16
             .send_try:
                 addr_stack @t0, frame.desc
                 mem64[t0 + ipc.ChanMsgDesc.bytes_ptr] = rep_p
-                t1 = proto.GpackReply.SIZE
+                t1 = proto.GimgReply.SIZE
                 mem32[t0 + ipc.ChanMsgDesc.bytes_len] = t1:32
                 if dup_h ~= 0 then
                     addr_stack @a0, frame.grant
@@ -635,32 +567,24 @@ region text, exec, align=16
             ret
         end
 
-    // send_status_reply(arg0=ch_h, arg1=status, arg2=runtime, arg3=entry_count, arg4=diag_line)
+    // send_error_reply(arg0=channel_h, arg1=status_u32)
     align 4
-    send_status_reply:
+    send_error_reply:
         do
-            let ch_h @ abi.s0, st_c @ abi.s1, rt_c @ abi.s2, cnt_c @ abi.s3, dln_c @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let ch_h @ abi.s0, st_code @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
             let t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(rep: u8[proto.GpackReply.SIZE]), align 16
+            frame save abi.lr, abi.s0, abi.s1, locals(rep: u8[proto.GimgReply.SIZE]), align 16
                 ch_h := a0
-                st_c := a1
-                rt_c := a2
-                cnt_c := a3
-                dln_c := a4
-
+                st_code := a1
                 addr_stack @a0, frame.rep
-                a1 = proto.GpackReply.SIZE
-                invoke grd1.zero_bytes
+                a1 = proto.GimgReply.SIZE
+                invoke img.zero_bytes
 
                 addr_stack @t0, frame.rep
-                movi @t1, proto.GPACK_MAGIC
-                mem32[t0 + proto.GpackReply.magic] = t1:32
-                mem32[t0 + proto.GpackReply.status] = st_c:32
-                mem32[t0 + proto.GpackReply.runtime] = rt_c:32
-                mem32[t0 + proto.GpackReply.entry_count] = cnt_c:32
-                mem32[t0 + proto.GpackReply.err_code] = st_c:32
-                mem32[t0 + proto.GpackReply.diag_line] = dln_c:32
+                movi @t1, proto.GIMG_MAGIC
+                mem32[t0 + proto.GimgReply.magic] = t1:32
+                mem32[t0 + proto.GimgReply.status] = st_code:32
 
                 a0 := ch_h
                 a1 := t0
@@ -670,38 +594,36 @@ region text, exec, align=16
             ret
         end
 
-    // publish_output_vmo(arg0=ch_h, arg1=work_vmo, arg2=work_va, arg3=work_sz, arg4=out_bytes, arg5=rt|(cnt<<32))
-    // Takes ownership of work_vmo/work_va/work_sz, trims to exact page-aligned size, unmaps RW,
-    // permanently seals immutable RO NX (VMO_SEAL_FLAG_READ_ONLY), and replies with attenuated RO VmObj.
+    // publish_output_vmo(arg0=channel_h, arg1=work_vmo, arg2=work_va, arg3=work_sz, arg4=out_bytes)
+    // Takes ownership of (work_vmo, work_va, work_sz), probes produced output metadata, trims into
+    // exact page-sized VmObj when smaller, unmaps all RW mappings, permanently seals RO NX
+    // (VMO_SEAL_FLAG_READ_ONLY), and sends GimgReply + attenuated RO VmObj.
     align 4
     publish_output_vmo:
         do
-            let ch_h @ abi.s0, work_vmo @ abi.s1, work_va @ abi.s2, work_sz @ abi.s3, out_bytes @ abi.s4, meta @ abi.s5
+            let ch_h @ abi.s0, work_vmo @ abi.s1, work_va @ abi.s2, work_sz @ abi.s3, out_bytes @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(rep: u8[proto.GpackReply.SIZE], final_vmo: u64, final_va: u64, exact_sz: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(rep: u8[proto.GimgReply.SIZE], info: u8[img.ImageInfo.SIZE], final_vmo: u64, final_va: u64, exact_sz: u64), align 16
                 ch_h := a0
                 work_vmo := a1
                 work_va := a2
                 work_sz := a3
                 out_bytes := a4
-                meta := a5
                 t0 = 0
                 mem64[stack + frame.final_vmo] = t0
                 mem64[stack + frame.final_va] = t0
                 mem64[stack + frame.exact_sz] = t0
 
-                if out_bytes <u grd1.GRD1_HEADER_SIZE then
+                // Validate produced size and probe final output metadata
+                if out_bytes == 0 then
                     a0 := work_vmo
                     a1 := work_va
                     a2 := work_sz
                     invoke unmap_and_close_vmo
                     a0 := ch_h
-                    a1 = grd1.ERR_BAD_LAYOUT
-                    a2 = 0
-                    a3 = 0
-                    a4 = 0
-                    invoke send_status_reply
+                    a1 = img.ERR_ENCODE_FAILED
+                    invoke send_error_reply
                     goto .done
                 end
                 if out_bytes >u work_sz then
@@ -710,11 +632,23 @@ region text, exec, align=16
                     a2 := work_sz
                     invoke unmap_and_close_vmo
                     a0 := ch_h
-                    a1 = grd1.ERR_BAD_LAYOUT
-                    a2 = 0
-                    a3 = 0
-                    a4 = 0
-                    invoke send_status_reply
+                    a1 = img.ERR_ENCODE_FAILED
+                    invoke send_error_reply
+                    goto .done
+                end
+
+                a0 := work_va
+                a1 := out_bytes
+                addr_stack @a2, frame.info
+                invoke img.probe_image
+                if r0 ~= img.OK then
+                    a0 := work_vmo
+                    a1 := work_va
+                    a2 := work_sz
+                    invoke unmap_and_close_vmo
+                    a0 := ch_h
+                    a1 = img.ERR_VERIFY_FAILED
+                    invoke send_error_reply
                     goto .done
                 end
 
@@ -726,16 +660,14 @@ region text, exec, align=16
                     a2 := work_sz
                     invoke unmap_and_close_vmo
                     a0 := ch_h
-                    a1 = grd1.ERR_BAD_LAYOUT
-                    a2 = 0
-                    a3 = 0
-                    a4 = 0
-                    invoke send_status_reply
+                    a1 = img.ERR_ENCODE_FAILED
+                    invoke send_error_reply
                     goto .done
                 end
                 mem64[stack + frame.exact_sz] = r0
 
                 if r0 == work_sz then
+                    // Work buffer is already exact page-aligned size: unmap RW & seal directly
                     a0 = sc.SYS_VM_UNMAP
                     movi @a1, pcon.H_SLOT_SELF_SPACE
                     a2 := work_va
@@ -747,6 +679,7 @@ region text, exec, align=16
                     mem64[stack + frame.final_vmo] = work_vmo
                     work_vmo = 0
                 else
+                    // Allocate exact-sized trimmed VmObj, copy out_bytes, release oversized work buffer
                     a0 := r0
                     invoke alloc_rw_vmo
                     if r0 == 0 then
@@ -755,11 +688,8 @@ region text, exec, align=16
                         a2 := work_sz
                         invoke unmap_and_close_vmo
                         a0 := ch_h
-                        a1 = grd1.ERR_BUFFER_TOO_SMALL
-                        a2 = 0
-                        a3 = 0
-                        a4 = 0
-                        invoke send_status_reply
+                        a1 = img.ERR_OUTPUT_TOO_SMALL
+                        invoke send_error_reply
                         goto .done
                     end
                     mem64[stack + frame.final_va] = r0
@@ -768,7 +698,7 @@ region text, exec, align=16
                     a0 := r0
                     a1 := work_va
                     a2 := out_bytes
-                    invoke grd1.copy_bytes
+                    invoke img.copy_bytes
 
                     a0 := work_vmo
                     a1 := work_va
@@ -777,6 +707,7 @@ region text, exec, align=16
                     work_vmo = 0
                     work_va = 0
 
+                    // Unmap our RW mapping of final_vmo before sealing immutable RO NX
                     a0 = sc.SYS_VM_UNMAP
                     movi @a1, pcon.H_SLOT_SELF_SPACE
                     a2 = mem64[stack + frame.final_va]
@@ -788,7 +719,7 @@ region text, exec, align=16
                     mem64[stack + frame.final_va] = t0
                 end
 
-                // Permanently seal immutable RO NX (VMO_F_SEALED_RO)
+                // Permanently seal output VmObj immutable read-only NX (VMO_F_SEALED_RO)
                 a0 = sc.SYS_VMOBJ_SEAL_EXEC
                 a1 = mem64[stack + frame.final_vmo]
                 a2 = mm.VMO_SEAL_FLAG_READ_ONLY
@@ -800,35 +731,38 @@ region text, exec, align=16
                     a0 = mem64[stack + frame.final_vmo]
                     invoke close_handle_if_valid
                     a0 := ch_h
-                    a1 = grd1.ERR_BAD_LAYOUT
-                    a2 = 0
-                    a3 = 0
-                    a4 = 0
-                    invoke send_status_reply
+                    a1 = img.ERR_ENCODE_FAILED
+                    invoke send_error_reply
                     goto .done
                 end
 
+                // Build GimgReply and send with attenuated RO VmObj handle
                 addr_stack @a0, frame.rep
-                a1 = proto.GpackReply.SIZE
-                invoke grd1.zero_bytes
+                a1 = proto.GimgReply.SIZE
+                invoke img.zero_bytes
 
                 addr_stack @t0, frame.rep
-                movi @t1, proto.GPACK_MAGIC
-                mem32[t0 + proto.GpackReply.magic] = t1:32
-                t1 = grd1.OK
-                mem32[t0 + proto.GpackReply.status] = t1:32
-                mem64[t0 + proto.GpackReply.out_len] = out_bytes
-                t1 := meta
-                mem32[t0 + proto.GpackReply.runtime] = t1:32
-                t1 := meta
-                t1 >>= 32
-                mem32[t0 + proto.GpackReply.entry_count] = t1:32
+                addr_stack @a1, frame.info
+                movi @t1, proto.GIMG_MAGIC
+                mem32[t0 + proto.GimgReply.magic] = t1:32
+                t1 = img.OK
+                mem32[t0 + proto.GimgReply.status] = t1:32
+                t1:32 = mem32[a1 + img.ImageInfo.format]
+                mem32[t0 + proto.GimgReply.fmt] = t1:32
+                t1:32 = mem32[a1 + img.ImageInfo.width]
+                mem32[t0 + proto.GimgReply.width] = t1:32
+                t1:32 = mem32[a1 + img.ImageInfo.height]
+                mem32[t0 + proto.GimgReply.height] = t1:32
+                t1:32 = mem32[a1 + img.ImageInfo.channels]
+                mem32[t0 + proto.GimgReply.channels] = t1:32
+                mem64[t0 + proto.GimgReply.out_len] = out_bytes
 
                 a0 := ch_h
                 a1 := t0
                 a2 = mem64[stack + frame.final_vmo]
                 invoke send_reply
 
+                // Close our own handle reference to final_vmo (receiver owns the moved attenuated dup)
                 a0 = mem64[stack + frame.final_vmo]
                 invoke close_handle_if_valid
             .done:
@@ -836,364 +770,235 @@ region text, exec, align=16
             ret
         end
 
-    // ========================================================================
-    // RPC Operation Handlers
-    // ========================================================================
-
-    // handle_verify_grd(arg0=ch_h, arg1=in_va, arg2=in_len)
+    // handle_info(arg0=channel_h, arg1=in_va, arg2=in_len)
     align 4
-    handle_verify_grd:
+    handle_info:
         do
-            let ch_h @ abi.s0
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
-            let r0 @ abi.ret0, t0 @ abi.t0
-            frame save abi.lr, abi.s0, locals(cnt: u32), align 16
-                ch_h := a0
-                t0 = 0
-                mem32[stack + frame.cnt] = t0:32
-
-                a0 := a1
-                a1 := a2
-                addr_stack @a2, frame.cnt
-                invoke grd1.verify_grd1
-
-                a1 := r0
-                a0 := ch_h
-                a2 = 0
-                a3:32 = mem32[stack + frame.cnt]
-                a4 = 0
-                invoke send_status_reply
-            end
-            ret
-        end
-
-    // handle_verify_app(arg0=ch_h, arg1=in_va, arg2=in_len)
-    align 4
-    handle_verify_app:
-        do
-            let ch_h @ abi.s0, in_va @ abi.s1, in_len @ abi.s2, scr_vmo @ abi.s3, scr_va @ abi.s4, scr_sz @ abi.s5
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
-            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(info: u8[bundle.AppInfo.SIZE], st_code: u64), align 16
+            let ch_h @ abi.s0, in_va @ abi.s1, in_len @ abi.s2
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, locals(info: u8[img.ImageInfo.SIZE], rep: u8[proto.GimgReply.SIZE]), align 16
                 ch_h := a0
                 in_va := a1
                 in_len := a2
-
-                addr_stack @a0, frame.info
-                a1 = bundle.AppInfo.SIZE
-                invoke grd1.zero_bytes
-
-                invoke alloc_scratch_vmo
-                if r0 == 0 then
-                    a0 := ch_h
-                    a1 = grd1.ERR_SCRATCH_TOO_SMALL
-                    a2 = 0
-                    a3 = 0
-                    a4 = 0
-                    invoke send_status_reply
-                    goto .done
-                end
-                scr_va := r0
-                scr_vmo := r1
-                scr_sz := a2
 
                 a0 := in_va
                 a1 := in_len
                 addr_stack @a2, frame.info
-                a3 := scr_va
-                a4 := scr_sz
-                invoke bundle.verify_app_archive
-                mem64[stack + frame.st_code] = r0
-
-                a0 := scr_vmo
-                a1 := scr_va
-                a2 := scr_sz
-                invoke unmap_and_close_vmo
-
-                addr_stack @t0, frame.info
-                a1 = mem64[stack + frame.st_code]
-                if a1 == grd1.OK then
+                invoke img.probe_image
+                if r0 ~= img.OK then
+                    a1 := r0
                     a0 := ch_h
-                    a2:32 = mem32[t0 + bundle.AppInfo.runtime]
-                    a3:32 = mem32[t0 + bundle.AppInfo.entry_count]
-                    a4 = 0
-                    invoke send_status_reply
-                else
-                    a0 := ch_h
-                    a2 = 0
-                    a3 = 0
-                    a4:32 = mem32[t0 + bundle.AppInfo.diag_line]
-                    invoke send_status_reply
-                end
-            .done:
-            end
-            ret
-        end
-
-    // handle_scaffold_app(arg0=ch_h, arg1=req_ptr)
-    align 4
-    handle_scaffold_app:
-        do
-            let ch_h @ abi.s0, req_p @ abi.s1, scr_vmo @ abi.s2, scr_va @ abi.s3, scr_sz @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
-            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(sp: u8[bundle.ScaffoldAppParams.SIZE], info: u8[bundle.AppInfo.SIZE], out_vmo: u64, out_va: u64, out_sz: u64, st_code: u64), align 16
-                ch_h := a0
-                req_p := a1
-                t0 = 0
-                mem64[stack + frame.out_vmo] = t0
-                mem64[stack + frame.out_va] = t0
-                mem64[stack + frame.out_sz] = t0
-
-                addr_stack @a0, frame.info
-                a1 = bundle.AppInfo.SIZE
-                invoke grd1.zero_bytes
-
-                invoke alloc_scratch_vmo
-                if r0 == 0 then
-                    a0 := ch_h
-                    a1 = grd1.ERR_SCRATCH_TOO_SMALL
-                    a2 = 0
-                    a3 = 0
-                    a4 = 0
-                    invoke send_status_reply
-                    goto .done
-                end
-                scr_va := r0
-                scr_vmo := r1
-                scr_sz := a2
-
-                movi @a0, SCAFFOLD_OUT_BYTES
-                mem64[stack + frame.out_sz] = a0
-                invoke alloc_rw_vmo
-                if r0 == 0 then
-                    a0 := scr_vmo
-                    a1 := scr_va
-                    a2 := scr_sz
-                    invoke unmap_and_close_vmo
-                    a0 := ch_h
-                    a1 = grd1.ERR_BUFFER_TOO_SMALL
-                    a2 = 0
-                    a3 = 0
-                    a4 = 0
-                    invoke send_status_reply
-                    goto .done
-                end
-                mem64[stack + frame.out_va] = r0
-                mem64[stack + frame.out_vmo] = r1
-
-                addr_stack @a0, frame.sp
-                a1 = bundle.ScaffoldAppParams.SIZE
-                invoke grd1.zero_bytes
-
-                addr_stack @t0, frame.sp
-                t1 := req_p
-                t1 += proto.GpackRequest.name
-                mem64[t0 + bundle.ScaffoldAppParams.name_ptr] = t1
-                t1 = mem8[req_p + proto.GpackRequest.name_len]
-                mem64[t0 + bundle.ScaffoldAppParams.name_len] = t1
-
-                t1 := req_p
-                t1 += proto.GpackRequest.identifier
-                mem64[t0 + bundle.ScaffoldAppParams.ident_ptr] = t1
-                t1 = mem8[req_p + proto.GpackRequest.ident_len]
-                mem64[t0 + bundle.ScaffoldAppParams.ident_len] = t1
-
-                t1 := req_p
-                t1 += proto.GpackRequest.category
-                mem64[t0 + bundle.ScaffoldAppParams.cat_ptr] = t1
-                t1 = mem8[req_p + proto.GpackRequest.cat_len]
-                mem64[t0 + bundle.ScaffoldAppParams.cat_len] = t1
-
-                t1 = mem64[stack + frame.out_va]
-                mem64[t0 + bundle.ScaffoldAppParams.out_buf] = t1
-                t1 = mem64[stack + frame.out_sz]
-                mem64[t0 + bundle.ScaffoldAppParams.out_cap] = t1
-                addr_stack @t1, frame.info
-                mem64[t0 + bundle.ScaffoldAppParams.out_info] = t1
-                mem64[t0 + bundle.ScaffoldAppParams.scratch] = scr_va
-                mem64[t0 + bundle.ScaffoldAppParams.scratch_cap] = scr_sz
-
-                a0 := t0
-                invoke bundle.scaffold_kahlua_app
-                mem64[stack + frame.st_code] = r0
-
-                // Reclaim scratch immediately before trimming/sealing
-                a0 := scr_vmo
-                a1 := scr_va
-                a2 := scr_sz
-                invoke unmap_and_close_vmo
-
-                t0 = mem64[stack + frame.st_code]
-                if t0 ~= grd1.OK then
-                    a0 = mem64[stack + frame.out_vmo]
-                    a1 = mem64[stack + frame.out_va]
-                    a2 = mem64[stack + frame.out_sz]
-                    invoke unmap_and_close_vmo
-                    addr_stack @t0, frame.info
-                    a0 := ch_h
-                    a1 = mem64[stack + frame.st_code]
-                    a2 = 0
-                    a3 = 0
-                    a4:32 = mem32[t0 + bundle.AppInfo.diag_line]
-                    invoke send_status_reply
+                    invoke send_error_reply
                     goto .done
                 end
 
-                addr_stack @t0, frame.info
-                a5:32 = mem32[t0 + bundle.AppInfo.entry_count]
-                a5 <<= 32
-                t1:32 = mem32[t0 + bundle.AppInfo.runtime]
-                a5 |= t1
+                addr_stack @a0, frame.rep
+                a1 = proto.GimgReply.SIZE
+                invoke img.zero_bytes
 
-                addr_stack @t0, frame.sp
-                a4 = mem64[t0 + bundle.ScaffoldAppParams.out_len]
+                addr_stack @t0, frame.rep
+                addr_stack @a1, frame.info
+                movi @t1, proto.GIMG_MAGIC
+                mem32[t0 + proto.GimgReply.magic] = t1:32
+                t1 = img.OK
+                mem32[t0 + proto.GimgReply.status] = t1:32
+                t1:32 = mem32[a1 + img.ImageInfo.format]
+                mem32[t0 + proto.GimgReply.fmt] = t1:32
+                t1:32 = mem32[a1 + img.ImageInfo.width]
+                mem32[t0 + proto.GimgReply.width] = t1:32
+                t1:32 = mem32[a1 + img.ImageInfo.height]
+                mem32[t0 + proto.GimgReply.height] = t1:32
+                t1:32 = mem32[a1 + img.ImageInfo.channels]
+                mem32[t0 + proto.GimgReply.channels] = t1:32
+
                 a0 := ch_h
-                a1 = mem64[stack + frame.out_vmo]
-                a2 = mem64[stack + frame.out_va]
-                a3 = mem64[stack + frame.out_sz]
-                invoke publish_output_vmo
+                a1 := t0
+                a2 = 0
+                invoke send_reply
             .done:
             end
             ret
         end
 
-    // handle_pack_app(arg0=ch_h, arg1=in_va, arg2=in_len)
+    // handle_transcode(arg0=channel_h, arg1=in_va, arg2=in_len, arg3=to_png_flag)
+    // to_png_flag == 0 -> OP_TO_QOI, to_png_flag == 1 -> OP_TO_PNG.
     align 4
-    handle_pack_app:
+    handle_transcode:
         do
-            let ch_h @ abi.s0, in_va @ abi.s1, in_len @ abi.s2, scr_vmo @ abi.s3, scr_va @ abi.s4, scr_sz @ abi.s5
+            let ch_h @ abi.s0, in_va @ abi.s1, in_len @ abi.s2, to_png @ abi.s3, st_code @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
-            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(pp: u8[bundle.PackAppParams.SIZE], info: u8[bundle.AppInfo.SIZE], out_vmo: u64, out_va: u64, out_sz: u64, st_code: u64), align 16
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(info: u8[img.ImageInfo.SIZE], scr_vmo: u64, scr_va: u64, scr_sz: u64, out_vmo: u64, out_va: u64, out_sz: u64, out_len: u64), align 16
                 ch_h := a0
                 in_va := a1
                 in_len := a2
+                to_png := a3
                 t0 = 0
+                mem64[stack + frame.scr_vmo] = t0
+                mem64[stack + frame.scr_va] = t0
+                mem64[stack + frame.scr_sz] = t0
                 mem64[stack + frame.out_vmo] = t0
                 mem64[stack + frame.out_va] = t0
                 mem64[stack + frame.out_sz] = t0
+                mem64[stack + frame.out_len] = t0
 
-                addr_stack @a0, frame.info
-                a1 = bundle.AppInfo.SIZE
-                invoke grd1.zero_bytes
-
-                invoke alloc_scratch_vmo
-                if r0 == 0 then
+                // 1. Probe input image to validate format & compute exact scratch/output sizes
+                a0 := in_va
+                a1 := in_len
+                addr_stack @a2, frame.info
+                invoke img.probe_image
+                if r0 ~= img.OK then
+                    a1 := r0
                     a0 := ch_h
-                    a1 = grd1.ERR_SCRATCH_TOO_SMALL
-                    a2 = 0
-                    a3 = 0
-                    a4 = 0
-                    invoke send_status_reply
+                    invoke send_error_reply
                     goto .done
                 end
-                scr_va := r0
-                scr_vmo := r1
-                scr_sz := a2
 
-                a0 := in_len
-                movi @t0, PACK_OUT_HEADROOM
-                a0 += t0
-                invoke align_up_page
-                movi @t0, proto.MAX_INPUT_BYTES
+                // Compute exact required scratch VmObj size
+                a0 := in_va
+                a1 := in_len
+                addr_stack @a2, frame.info
+                a3 := to_png
+                invoke img.required_scratch_bytes
                 if r0 == 0 then
-                    r0 := t0
+                    a0 := ch_h
+                    a1 = img.ERR_UNSUPPORTED_FORMAT
+                    invoke send_error_reply
+                    goto .done
+                end
+                a0 := r0
+                invoke align_up_page
+                movi @t0, MAX_SCRATCH_VMO_BYTES
+                if r0 == 0 then
+                    a0 := ch_h
+                    a1 = img.ERR_SCRATCH_TOO_SMALL
+                    invoke send_error_reply
+                    goto .done
                 elseif r0 >u t0 then
-                    r0 := t0
+                    a0 := ch_h
+                    a1 = img.ERR_SCRATCH_TOO_SMALL
+                    invoke send_error_reply
+                    goto .done
+                end
+                mem64[stack + frame.scr_sz] = r0
+
+                // Compute exact upper-bound output VmObj size
+                addr_stack @a0, frame.info
+                if to_png ~= 0 then
+                    a1 = img.FMT_PNG
+                else
+                    a1 = img.FMT_QOI
+                end
+                invoke img.max_output_bytes
+                if r0 == 0 then
+                    a0 := ch_h
+                    a1 = img.ERR_DIM_OUT_OF_RANGE
+                    invoke send_error_reply
+                    goto .done
+                end
+                a0 := r0
+                invoke align_up_page
+                movi @t0, MAX_OUTPUT_VMO_BYTES
+                if r0 == 0 then
+                    a0 := ch_h
+                    a1 = img.ERR_OUTPUT_TOO_SMALL
+                    invoke send_error_reply
+                    goto .done
+                elseif r0 >u t0 then
+                    a0 := ch_h
+                    a1 = img.ERR_OUTPUT_TOO_SMALL
+                    invoke send_error_reply
+                    goto .done
                 end
                 mem64[stack + frame.out_sz] = r0
-                a0 := r0
+
+                // 2. Allocate scratch & work output VmObjs against worker Job quota
+                a0 = mem64[stack + frame.scr_sz]
                 invoke alloc_rw_vmo
                 if r0 == 0 then
-                    a0 := scr_vmo
-                    a1 := scr_va
-                    a2 := scr_sz
+                    a0 := ch_h
+                    a1 = img.ERR_SCRATCH_TOO_SMALL
+                    invoke send_error_reply
+                    goto .done
+                end
+                mem64[stack + frame.scr_va] = r0
+                mem64[stack + frame.scr_vmo] = r1
+
+                a0 = mem64[stack + frame.out_sz]
+                invoke alloc_rw_vmo
+                if r0 == 0 then
+                    a0 = mem64[stack + frame.scr_vmo]
+                    a1 = mem64[stack + frame.scr_va]
+                    a2 = mem64[stack + frame.scr_sz]
                     invoke unmap_and_close_vmo
                     a0 := ch_h
-                    a1 = grd1.ERR_BUFFER_TOO_SMALL
-                    a2 = 0
-                    a3 = 0
-                    a4 = 0
-                    invoke send_status_reply
+                    a1 = img.ERR_OUTPUT_TOO_SMALL
+                    invoke send_error_reply
                     goto .done
                 end
                 mem64[stack + frame.out_va] = r0
                 mem64[stack + frame.out_vmo] = r1
 
-                addr_stack @a0, frame.pp
-                a1 = bundle.PackAppParams.SIZE
-                invoke grd1.zero_bytes
-
-                addr_stack @t0, frame.pp
-                t1 = mem64[stack + frame.out_va]
-                mem64[t0 + bundle.PackAppParams.out_buf] = t1
-                t1 = mem64[stack + frame.out_sz]
-                mem64[t0 + bundle.PackAppParams.out_cap] = t1
-                addr_stack @t1, frame.info
-                mem64[t0 + bundle.PackAppParams.out_info] = t1
-                mem64[t0 + bundle.PackAppParams.scratch] = scr_va
-                mem64[t0 + bundle.PackAppParams.scratch_cap] = scr_sz
-
+                // 3. Run freestanding core transcoder
                 a0 := in_va
                 a1 := in_len
-                a2 := t0
-                invoke bundle.pack_app_from_grd1
-                mem64[stack + frame.st_code] = r0
+                a2 = mem64[stack + frame.scr_va]
+                a3 = mem64[stack + frame.scr_sz]
+                a4 = mem64[stack + frame.out_va]
+                a5 = mem64[stack + frame.out_sz]
+                if to_png ~= 0 then
+                    invoke img.transcode_to_png
+                else
+                    invoke img.transcode_to_qoi
+                end
+                st_code := r0
+                mem64[stack + frame.out_len] = r1
 
-                a0 := scr_vmo
-                a1 := scr_va
-                a2 := scr_sz
+                // 4. Immediately release scratch VmObj to reclaim Job memory quota before trim/seal
+                a0 = mem64[stack + frame.scr_vmo]
+                a1 = mem64[stack + frame.scr_va]
+                a2 = mem64[stack + frame.scr_sz]
                 invoke unmap_and_close_vmo
 
-                t0 = mem64[stack + frame.st_code]
-                if t0 ~= grd1.OK then
+                if st_code ~= img.OK then
                     a0 = mem64[stack + frame.out_vmo]
                     a1 = mem64[stack + frame.out_va]
                     a2 = mem64[stack + frame.out_sz]
                     invoke unmap_and_close_vmo
-                    addr_stack @t0, frame.info
                     a0 := ch_h
-                    a1 = mem64[stack + frame.st_code]
-                    a2 = 0
-                    a3 = 0
-                    a4:32 = mem32[t0 + bundle.AppInfo.diag_line]
-                    invoke send_status_reply
+                    a1 := st_code
+                    invoke send_error_reply
                     goto .done
                 end
 
-                addr_stack @t0, frame.info
-                a5:32 = mem32[t0 + bundle.AppInfo.entry_count]
-                a5 <<= 32
-                t1:32 = mem32[t0 + bundle.AppInfo.runtime]
-                a5 |= t1
-
-                addr_stack @t0, frame.pp
-                a4 = mem64[t0 + bundle.PackAppParams.out_len]
+                // 5. Trim, seal RO NX, and send GimgReply + attenuated RO out_vmo
                 a0 := ch_h
                 a1 = mem64[stack + frame.out_vmo]
                 a2 = mem64[stack + frame.out_va]
                 a3 = mem64[stack + frame.out_sz]
+                a4 = mem64[stack + frame.out_len]
                 invoke publish_output_vmo
             .done:
             end
             ret
         end
 
-    // run_worker() — Mode A: Confined single-shot RPC worker on HANDLE_GPACK_CTL (Slot 3)
+    // run_worker() — Mode A: Confined single-shot RPC worker on HANDLE_GIMG_CTL (Slot 3)
     align 4
     run_worker:
         do
             let ch_h @ abi.s0, rx_hcnt @ abi.s1, op @ abi.s2, in_len @ abi.s3, err_code @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(req: u8[proto.GpackRequest.SIZE], rx_h: u64, in_va: u64, in_aln: u64), align 16
-                movi @ch_h, proto.HANDLE_GPACK_CTL
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(req: u8[proto.GimgRequest.SIZE], rx_h: u64, in_va: u64, in_aln: u64), align 16
+                movi @ch_h, proto.HANDLE_GIMG_CTL
                 t0 = 0
                 mem64[stack + frame.rx_h] = t0
                 mem64[stack + frame.in_va] = t0
                 mem64[stack + frame.in_aln] = t0
 
+                // 1. Receive one GimgRequest + 1 RO VmObj handle
                 a0 := ch_h
                 addr_stack @a1, frame.req
                 addr_stack @a2, frame.rx_h
@@ -1203,115 +1008,80 @@ region text, exec, align=16
                     if r1 == t0 then
                         goto .cleanup
                     end
-                    err_code = grd1.ERR_INVALID_ARG
-                    goto .reply_err
+                    a0 := ch_h
+                    a1 = img.ERR_INVALID_ARG
+                    invoke send_error_reply
+                    goto .cleanup
                 end
 
+                // Unpack ret0 = rx_bytes | (rx_hcnt << 32)
                 t0 := r0
                 movi @t1, 0xffffffff
                 t0 &= t1
                 rx_hcnt := r0
                 rx_hcnt >>= 32
 
-                if t0 ~= proto.GpackRequest.SIZE then
-                    err_code = grd1.ERR_INVALID_ARG
+                // 2. Strictly validate request size, handle count, magic, reserved fields, opcode, in_len
+                if t0 ~= proto.GimgRequest.SIZE then
+                    err_code = img.ERR_INVALID_ARG
+                    goto .reply_err
+                end
+                if rx_hcnt ~= 1 then
+                    err_code = img.ERR_INVALID_ARG
                     goto .reply_err
                 end
 
                 addr_stack @t0, frame.req
-                t1:32 = mem32[t0 + proto.GpackRequest.magic]
-                movi @a0, proto.GPACK_MAGIC
+                t1:32 = mem32[t0 + proto.GimgRequest.magic]
+                movi @a0, proto.GIMG_MAGIC
                 if t1 ~= a0 then
-                    err_code = grd1.ERR_BAD_MAGIC
+                    err_code = img.ERR_BAD_HEADER
                     goto .reply_err
                 end
 
-                t1:32 = mem32[t0 + proto.GpackRequest.flags]
+                t1 = mem16[t0 + proto.GimgRequest.reserved0]
                 if t1 ~= 0 then
-                    err_code = grd1.ERR_INVALID_ARG
+                    err_code = img.ERR_INVALID_ARG
                     goto .reply_err
                 end
-
-                // Reject non-zero reserved _pad0[3] bytes
-                t1 = mem8[t0 + proto.GpackRequest._pad0 + 0]
-                a0 = mem8[t0 + proto.GpackRequest._pad0 + 1]
-                t1 |= a0
-                a0 = mem8[t0 + proto.GpackRequest._pad0 + 2]
-                t1 |= a0
+                t1:32 = mem32[t0 + proto.GimgRequest.flags]
                 if t1 ~= 0 then
-                    err_code = grd1.ERR_INVALID_ARG
+                    err_code = img.ERR_INVALID_ARG
+                    goto .reply_err
+                end
+                t1:32 = mem32[t0 + proto.GimgRequest.reserved1]
+                if t1 ~= 0 then
+                    err_code = img.ERR_INVALID_ARG
                     goto .reply_err
                 end
 
-                op = mem16[t0 + proto.GpackRequest.op]
-                in_len = mem64[t0 + proto.GpackRequest.in_len]
+                op = mem16[t0 + proto.GimgRequest.op]
+                in_len = mem64[t0 + proto.GimgRequest.in_len]
 
-                if op == proto.OP_SCAFFOLD_APP then
-                    if rx_hcnt ~= 0 then
-                        err_code = grd1.ERR_INVALID_ARG
-                        goto .reply_err
-                    end
-                    if in_len ~= 0 then
-                        err_code = grd1.ERR_INVALID_ARG
-                        goto .reply_err
-                    end
-                    a0 = mem8[t0 + proto.GpackRequest.name_len]
-                    if a0 == 0 then
-                        err_code = grd1.ERR_BAD_MANIFEST
-                        goto .reply_err
-                    end
-                    if a0 >u 48 then
-                        err_code = grd1.ERR_BAD_MANIFEST
-                        goto .reply_err
-                    end
-                    a0 = mem8[t0 + proto.GpackRequest.ident_len]
-                    if a0 <u 2 then
-                        err_code = grd1.ERR_BAD_IDENTIFIER
-                        goto .reply_err
-                    end
-                    if a0 >u 63 then
-                        err_code = grd1.ERR_BAD_IDENTIFIER
-                        goto .reply_err
-                    end
-                    a0 = mem8[t0 + proto.GpackRequest.cat_len]
-                    if a0 >u 24 then
-                        err_code = grd1.ERR_BAD_MANIFEST
-                        goto .reply_err
-                    end
-
-                    a0 := ch_h
-                    addr_stack @a1, frame.req
-                    invoke handle_scaffold_app
-                    goto .cleanup
-                end
-
-                // All other ops require exactly 1 RO input VmObj
-                if op ~= proto.OP_VERIFY_APP then
-                    if op ~= proto.OP_VERIFY_GRD then
-                        if op ~= proto.OP_PACK_APP then
-                            err_code = grd1.ERR_INVALID_ARG
-                            goto .reply_err
-                        end
-                    end
-                end
-                if rx_hcnt ~= 1 then
-                    err_code = grd1.ERR_INVALID_ARG
+                if op <u proto.OP_INFO then
+                    err_code = img.ERR_INVALID_ARG
                     goto .reply_err
                 end
+                if op >u proto.OP_TO_PNG then
+                    err_code = img.ERR_INVALID_ARG
+                    goto .reply_err
+                end
+
                 if in_len == 0 then
-                    err_code = grd1.ERR_TRUNCATED
+                    err_code = img.ERR_TRUNCATED
                     goto .reply_err
                 end
-                movi @t0, proto.MAX_INPUT_BYTES
-                if in_len >u t0 then
-                    err_code = grd1.ERR_INVALID_ARG
+                movi @t1, proto.MAX_INPUT_BYTES
+                if in_len >u t1 then
+                    err_code = img.ERR_INVALID_ARG
                     goto .reply_err
                 end
 
+                // 3. Map attached input VmObj read-only (kernel enforces OBJ_VMOBJ, RIGHT_READ|RIGHT_MAP, size bounds)
                 a0 := in_len
                 invoke align_up_page
                 if r0 == 0 then
-                    err_code = grd1.ERR_INVALID_ARG
+                    err_code = img.ERR_INVALID_ARG
                     goto .reply_err
                 end
                 mem64[stack + frame.in_aln] = r0
@@ -1326,39 +1096,39 @@ region text, exec, align=16
                 if r1 ~= err.OK then
                     movi @t0, err.ERR_RANGE
                     if r1 == t0 then
-                        err_code = grd1.ERR_TRUNCATED
+                        err_code = img.ERR_TRUNCATED
                     else
-                        err_code = grd1.ERR_INVALID_ARG
+                        err_code = img.ERR_INVALID_ARG
                     end
                     goto .reply_err
                 end
                 mem64[stack + frame.in_va] = r0
 
-                if op == proto.OP_VERIFY_APP then
-                    a1 := r0
+                // 4. Dispatch validated operation
+                if op == proto.OP_INFO then
                     a0 := ch_h
+                    a1 = mem64[stack + frame.in_va]
                     a2 := in_len
-                    invoke handle_verify_app
-                elseif op == proto.OP_VERIFY_GRD then
-                    a1 := r0
+                    invoke handle_info
+                elseif op == proto.OP_TO_QOI then
                     a0 := ch_h
+                    a1 = mem64[stack + frame.in_va]
                     a2 := in_len
-                    invoke handle_verify_grd
+                    a3 = 0
+                    invoke handle_transcode
                 else
-                    a1 := r0
                     a0 := ch_h
+                    a1 = mem64[stack + frame.in_va]
                     a2 := in_len
-                    invoke handle_pack_app
+                    a3 = 1
+                    invoke handle_transcode
                 end
                 goto .cleanup
 
             .reply_err:
                 a0 := ch_h
                 a1 := err_code
-                a2 = 0
-                a3 = 0
-                a4 = 0
-                invoke send_status_reply
+                invoke send_error_reply
 
             .cleanup:
                 a0 = mem64[stack + frame.rx_h]
@@ -1451,6 +1221,7 @@ region text, exec, align=16
             ret
         end
 
+    // inspect_slot_char(arg0=slot_idx) -> ret0 = ASCII tag ('-', 'S', 'C', 'V', 'P', 'D', 'F', '?')
     align 4
     inspect_slot_char:
         do
@@ -1490,6 +1261,7 @@ region text, exec, align=16
             ret
         end
 
+    // run_self_check() — Mode B: Prints banner, supported formats, and Slot 3..7 confinement self-audit
     align 4
     run_self_check:
         do
@@ -1499,13 +1271,13 @@ region text, exec, align=16
             frame save abi.lr, abi.s0, abi.s1, locals(audit_buf: u8[64]), align 16
                 addr @a0, msg_banner
                 invoke write_console_cstr
-                addr @a0, msg_caps
+                addr @a0, msg_formats
                 invoke write_console_cstr
                 addr @a0, msg_mode
                 invoke write_console_cstr
 
-                // Copy "[gpack.gex] confinement s3=? s4=? s5=? s6=? s7=?\n"
-                // '?' offsets are 27, 32, 37, 42, 47 (= 27 + i * 5)
+                // Copy audit template "[gimg.exe] confinement s3=? s4=? s5=? s6=? s7=?\n"
+                // '?' offsets are 26, 31, 36, 41, 46 (= 26 + i * 5)
                 addr @t0, msg_audit
                 addr_stack @t1, frame.audit_buf
                 n = 0
@@ -1526,7 +1298,7 @@ region text, exec, align=16
                     t0 := i
                     t1 = 5
                     t0 *= t1
-                    t0 += 27
+                    t0 += 26
                     addr_stack @t1, frame.audit_buf
                     mem8[t1 + t0] = r0
                     i += 1
@@ -1549,9 +1321,9 @@ region text, exec, align=16
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1
 
-            // Probe Slot 3 (HANDLE_GPACK_CTL): ChannelEnd -> Mode A (RPC worker), else Mode B (self-check)
+            // Probe Slot 3 (HANDLE_GIMG_CTL): ChannelEnd -> Mode A (RPC worker), else Mode B (self-check)
             a0 = sc.SYS_HANDLE_INSPECT
-            movi @a1, proto.HANDLE_GPACK_CTL
+            movi @a1, proto.HANDLE_GIMG_CTL
             a2 = 0
             a3 = 0
             a4 = 0
@@ -1586,25 +1358,11 @@ region text, exec, align=16
             goto .spin
         end
 
-    // Emit shared runtime & gpack core modules (zero duplication)
+    // Emit shared runtime & GIMG core modules (zero duplication)
     emit usys.text
-    emit crc32c.text
-    emit codec.text
     emit deflate.text
     emit png.text
-    emit blit.text
-    emit toml.text
-    emit sgex.text
-    emit math.text
-    emit color.text
-    emit surface.text
-    emit effects.text
-    emit font.text
-    emit vec.text
-    emit mtypes.text
-    emit muiml.text
-    emit mcss.text
-    emit grd1.text
-    emit gexb.text
-    emit bundle.text
+    emit qoi.text
+    emit jpeg.text
+    emit img.text
 end

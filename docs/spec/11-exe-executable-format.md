@@ -1,6 +1,6 @@
-# 11 — GEX (Groudon Executable) Binary Format Specification (v1)
+# 11 — EXE (Ruby Executable) Binary Format Specification (v1)
 
-> **Core Contract:** `GEX` is Groudon's simplified, general-purpose executable wrapper for both the higher-half kernel image and userspace binaries across `x86_64` and `aarch64` (with forward support for `riscv64`). It provides everything a modern general-purpose OS needs—strict W^X, zero-copy `VmObj` mapping, ASLR/PIE, `RELRO`, TLS, CPU feature gating, code signing, compact unwinding, debug provenance, and optional userspace libraries—with **bounded irreducible core complexity** (`<= 448 B` stack-only header/tables, `O(N)` validation, `0` heap allocation) and **bounded optional extensions**.
+> **Core Contract:** **EXE** (`.exe`, built via `kyogre --emit gex` with the `GEX1` wire envelope) is Ruby's simplified, general-purpose executable wrapper for both the higher-half kernel image and userspace binaries across `x86_64` and `aarch64` (with forward support for `riscv64`). It provides everything a modern general-purpose OS needs—strict W^X, zero-copy `VmObj` mapping, ASLR/PIE, `RELRO`, TLS, CPU feature gating, code signing, compact unwinding, debug provenance, and optional userspace libraries—with **bounded irreducible core complexity** (`<= 448 B` stack-only header/tables, `O(N)` validation, `0` heap allocation) and **bounded optional extensions**.
 
 ---
 
@@ -17,14 +17,14 @@ ELF64 accumulates decades of complexity because it merges four distinct artifact
 
 ### External vs. Sovereign Format Boundaries
 
-`GEX` replaces ELF64 strictly at **Groudon-owned boundaries**; firmware and hypervisor boundaries retain their externally mandated wrappers:
+`GEX` replaces ELF64 strictly at **Ruby-owned boundaries**; firmware and hypervisor boundaries retain their externally mandated wrappers:
 
 | Boundary | Format | Owner |
 | :--- | :--- | :--- |
 | **UEFI Firmware** (`BOOTX64.EFI`, `BOOTAA64.EFI`) | PE32+ (`Subsystem = 10`, `02-boot-and-platform.md`) | Firmware-mandated |
-| **QEMU `-kernel` Direct CI Shims** (`groudon-pvh.elf`, `Image`) | PVH ELF Note / Linux ARM64 `Image` | Hypervisor-mandated |
-| **Groudon Kernel Image** (`groudon-{x64,arm64}.gex`) | **`GEX1` (`GEX_KIND_KERNEL`)** | Groudon / Kyogre |
-| **Groudon Userspace Apps** (`rotom`, `regigigas`, `netd`, etc.) | **`GEX1` (`GEX_KIND_USER`)** | Groudon / Kyogre |
+| **QEMU `-kernel` Direct CI Shims** (`ruby-pvh.elf`, `Image`) | PVH ELF Note / Linux ARM64 `Image` | Hypervisor-mandated |
+| **Ruby Kernel Image** (`ruby-{x64,arm64}.exe`) | **`GEX1` (`GEX_KIND_KERNEL`)** | Ruby / Kyogre |
+| **Ruby Userspace Apps** (`overseer.exe`, `emerald.exe`, `network.exe`, etc.) | **`GEX1` (`GEX_KIND_USER`)** | Ruby / Kyogre |
 | **Userspace Loadable Modules** (optional plugins/shared libs) | **`GEX1` (`GEX_KIND_LIB`)** | Userspace loader only |
 
 ---
@@ -267,7 +267,7 @@ assert GexDbgHeader.SIZE == 40
 
 ## 5. Normative Validation & Loading Algorithm
 
-Every loader (`boot/uefi/`, `boot/direct/`, and `L5` `proc_spawn`) executes the exact same bounded validation contract, mapping every rejection deterministically to Groudon's closed 18-code error set (`01-architecture-and-objects.md`):
+Every loader (`boot/uefi/`, `boot/direct/`, and `L5` `proc_spawn`) executes the exact same bounded validation contract, mapping every rejection deterministically to Ruby's closed 18-code error set (`01-architecture-and-objects.md`):
 
 ### 5.1 Pre-Mapping Validation (`P0-1`, `P0-3`, `P0-4`)
 
@@ -343,18 +343,18 @@ A launcher or loader simply selects the matching `(arch, host_isa)` slice and pa
 
 ---
 
-## 7. Toolchain Sovereignty: Kyogre vs. Groudon Ownership
+## 7. Toolchain Sovereignty: Kyogre vs. Ruby Ownership
 
-`GEX` is **NOT** a Groudon-internal-only format—it belongs as **first-class support in Kyogre** (tracked in `sharkkhq/kyogre#37`), cleanly split along Kyogre's existing architectural boundaries (`08-kyogre-toolchain-and-gaps.md`):
+`GEX` is **NOT** a Ruby-internal-only format—it belongs as **first-class support in Kyogre** (tracked in `sharkkhq/kyogre#37`), cleanly split along Kyogre's existing architectural boundaries (`08-kyogre-toolchain-and-gaps.md`):
 
 | Layer / Component | Home Repo | Rationale |
 | :--- | :---: | :--- |
-| **Normative OS Contract & Loader Policy** (`docs/spec/11-gex-executable-format.md`) | **Groudon** | Groudon defines `proc_spawn`, `GEX_KIND_*`, VA bounds, and signature policy. |
+| **Normative OS Contract & Loader Policy** (`docs/spec/11-exe-executable-format.md`) | **Ruby** | Ruby defines `proc_spawn`, `GEX_KIND_*`, VA bounds, and signature policy. |
 | **`std/abi/gex.asm`** (Layer 0 wire structs, constants, `--emit bin` helpers) | **Kyogre** | Matches `std/abi/elf64.asm` & `std/abi/pe64.asm`; shared by kernel, bootloaders, `Rotom`, `Regigigas`, `netd`, and Hydro apps. |
 | **`std/gex.asm`** (Layer 1 freestanding `no_simd` validator & parser) | **Kyogre** | Matches `std/pe64.asm`; reused verbatim by UEFI loader (`M2`), direct shims, `L5` `proc_spawn` (`M4`), and userspace plugin loaders. |
 | **`--emit gex` Backend** (`src/gex_emit.asm`, companion to `src/elf64_obj.asm`) | **Kyogre** | Only the assembler can auto-compute post-relaxation `header_crc32c`, exact `file_bytes`/`image_span`, `"ISA0"` from `region ..., requires=...`, `"REL0"` base-relative data fixups in `SEG_RO_REL`/`SEG_RW`, and `"DBG0"` `build_id` synced with `--defogger`/`--map`—while preserving whole-program `--contracts` and `--prune`. |
 | **`kyogre disasm` & Defogger `"GEX1"` Support** | **Kyogre** | Native disassembly of `SEG_RX` at exact `image_base + vaddr_rva` and automatic `"DBG0"` `build_id` sidecar resolution without ELF hacks. |
-| **Host `elf2gex` Bridge** (optional offline packer) | **Groudon / Tools** | Converts strict W^X ELF64 outputs from third-party compilers (Rust/C/Zig) into `GEX1` offline, keeping ELF parsing permanently outside Ring 0 / EL1. |
+| **Host `elf2gex` Bridge** (optional offline packer) | **Ruby / Tools** | Converts strict W^X ELF64 outputs from third-party compilers (Rust/C/Zig) into `GEX1` offline, keeping ELF parsing permanently outside Ring 0 / EL1. |
 
 ---
 
@@ -385,7 +385,7 @@ A launcher or loader simply selects the matching `(arch, host_isa)` slice and pa
 
 ### Cross-References
 - Capability model, `proc_spawn`, and 18 canonical error codes: `01-architecture-and-objects.md`
-- UEFI PE32+ loaders, direct shims, and `GroudonBootInfo` v1: `02-boot-and-platform.md`
+- UEFI PE32+ loaders, direct shims, and `RubyBootInfo` v1: `02-boot-and-platform.md`
 - 48-bit VA map, zero-overcommit, `VM_GUARD_BOTH`, and alias-safe `vmobj_seal_exec`: `03-memory-and-vmm.md`
 - `stack_max <= 12 KiB`, `no_simd`, and TLS (`IA32_FS_BASE`/`TPIDR_EL0`): `04-arch-hal-traps-and-scheduling.md`
 - Kyogre toolchain strategy, `std/` audit, and `GAP-K*` matrix: `08-kyogre-toolchain-and-gaps.md`

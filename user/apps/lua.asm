@@ -1,4 +1,4 @@
-// user/apps/lua.asm — Groudon Standalone Isolated Kahlua Lua 5.5 REPL (GEX_KIND_USER, 100% PIC, Dual-Arch)
+// user/apps/lua.asm — Ruby Standalone Isolated Kahlua Lua 5.5 REPL (GEX_KIND_USER, 100% PIC, Dual-Arch)
 // Strictly confined child pane application:
 //   - Uses ONLY Slots 0..2 (Self Proc/VmSpace/Job), Slot 4 (H_PANE_CONSOLE), Slot 5 (H_PANE_CTL).
 //   - Allocates private 1 MiB VmObj RW heap for Kahlua Lua 5.5 VM.
@@ -30,7 +30,7 @@ OUT_CAP     = 16384
 EVAL_FUEL   = 2000000
 
 region rodata, alloc, align=8
-    msg_banner:   byte "Groudon Lua (type 'exit' or Ctrl-D to quit)\nlua> ", 0
+    msg_banner:   byte "Ruby Lua (type 'exit' or Ctrl-D to quit)\nlua> ", 0
     msg_prompt:   byte "lua> ", 0
     msg_bye:      byte "[lua] bye\n", 0
     msg_fuel:     byte "[lua] script ran too long and was stopped\n", 0

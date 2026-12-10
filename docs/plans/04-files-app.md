@@ -20,7 +20,7 @@ Today's `Files.app` is a 20-row static list with a plain text label path bar and
      - `view-list-symbolic` (**List View**)
      - `view-dual-symbolic` (**Miller Columns** — signature Pantheon Files view!)
    - **Center — Interactive Breadcrumb PathBar:**
-     - Displays clickable path segments (`Groudon HD` › `apps` › `Settings.app`) styled as linked recessed pills; clicking any crumb navigates straight to that directory!
+     - Displays clickable path segments (`Ruby HD` › `apps` › `Settings.app`) styled as linked recessed pills; clicking any crumb navigates straight to that directory!
      - Clicking the open area to the right of the crumbs (or pressing `Ctrl+L`) switches the PathBar into an editable `<text-field>` with path completion; `Enter` navigates, `Esc` restores breadcrumbs!
      - Typing while focused on the file view opens an inline search filter (`edit-find-symbolic` / `Ctrl+F`) matching filenames live.
    - **End:** Menu button (`open-menu-symbolic`) opening a `ROLE_POPOVER` with: *New Folder…* (`Ctrl+Shift+N`), *Show Hidden Files* (`Ctrl+H` `<switch>`), *Icon Size* slider, *Sort By* (`Name`, `Size`, `Type`), and *Open Terminal Here*.
@@ -40,7 +40,7 @@ Structured into collapsible elementary sections:
   - `Settings` (`/settings`, `preferences-system-symbolic`)
   - `Trash` (`/.trash`, `user-trash-symbolic`)
 - **Devices:**
-  - `Groudon HD` (`/`, `drive-harddisk-symbolic`) with a live thin Aqua usage bar underneath showing exact used / total GFS blocks!
+  - `Ruby HD` (`/`, `drive-harddisk-symbolic`) with a live thin Aqua usage bar underneath showing exact used / total GFS blocks!
 
 ---
 
@@ -49,21 +49,21 @@ Structured into collapsible elementary sections:
 Powered by Milotic's dynamic node creation (`Plan 08`), supporting arbitrary directory sizes cleanly with smooth `ScrollView` scrolling:
 
 1. **Icon Grid View (`FlowGrid` / `<grid>`):**
-   - 48 pt full-color **GVEC v1** icons with centered 2-line wrapped Inter labels and rounded Aqua selection plates.
-   - **True `.app` Bundle Icon Rendering:** For any `*.app` bundle in `/apps/`, `Files.app` inspects the bundle's own `icon.gvec` (displaying its real app icon and clean display name like `"Showcase"` instead of a generic file icon!).
-   - **Rich MIME Icon Mapping** (using our complete 1,280-entry hard-forked `icons.gvp`!):
+   - 48 pt full-color **VEX v1** icons with centered 2-line wrapped Inter labels and rounded Aqua selection plates.
+   - **True `.app` Bundle Icon Rendering:** For any `*.app` bundle in `/apps/`, `Files.app` inspects the bundle's own `icon.vex` (displaying its real app icon and clean display name like `"Showcase"` instead of a generic file icon!).
+   - **Rich MIME Icon Mapping** (using our complete 1,280-entry hard-forked `icons.vpk`!):
      - Directories → `folder` (or `folder-documents` / `folder-download`)
      - `.lua` / `.hydro` / `.asm` → `text-x-script` / `application-javascript`
      - `.toml` / `.md` / `.txt` → `text-x-generic`
-     - `.gvec` → `image-x-generic` / `applications-graphics`
+     - `.vex` → `image-x-generic` / `applications-graphics`
      - `.png` → `image-x-generic`
-     - `.gex` → `application-x-executable`
+     - `.exe` → `application-x-executable`
 2. **List View:**
    - Clickable column headers (`Name ▲`, `Size`, `Type`) toggling ascending/descending sort (directories always grouped first).
-   - 20 pt GVEC icon + boldable filename + right-aligned human size (`44 KiB`, `1.3 MiB`) + plain-English kind (`Application`, `Folder`, `Lua Script`, `GVEC Graphic`, `TOML Config`).
+   - 20 pt VEX icon + boldable filename + right-aligned human size (`44 KiB`, `1.3 MiB`) + plain-English kind (`Application`, `Folder`, `Lua Script`, `VEX Graphic`, `TOML Config`).
    - Full keyboard navigation (`Up`/`Down`, `Enter` to open, `Backspace` to go up, `F2` to rename, `Delete` to move to Trash).
 3. **Miller Columns View:**
-   - Horizontal scrollable columns: selecting a directory opens its contents in the next column to the right; selecting a file opens a crisp **Preview & Metadata column** on the far right (large 64 pt GVEC icon or live `.gvec` preview, filename, exact byte size, kind, and quick `Open` / `Open in Code` buttons!).
+   - Horizontal scrollable columns: selecting a directory opens its contents in the next column to the right; selecting a file opens a crisp **Preview & Metadata column** on the far right (large 64 pt VEX icon or live `.vex` preview, filename, exact byte size, kind, and quick `Open` / `Open in Code` buttons!).
 
 ---
 
@@ -71,8 +71,8 @@ Powered by Milotic's dynamic node creation (`Plan 08`), supporting arbitrary dir
 
 - **Double-Click (or Single-Click option per elementary default!):**
   - Folder → opens directory (or next column in Miller view).
-  - `.app` bundle → launches app cleanly via Rayquaza (`SHELL_LAUNCH_APP`)!
-  - `.lua` / `.toml` / `.txt` / `.gvec` / `.uiml` / `.css` → opens in `Code.app`!
+  - `.app` bundle → launches app cleanly via Emerald (`SHELL_LAUNCH_APP`)!
+  - `.lua` / `.toml` / `.txt` / `.vex` / `.uiml` / `.css` → opens in `Code.app`!
   - `.png` → opens in `ImageViewer.app`!
 - **Real Atomic GFS CoW Mutations** (exposed cleanly via Milotic's `storage_folder` capability when granted):
   - **New Folder** (`Ctrl+Shift+N`) with inline naming or dialog.

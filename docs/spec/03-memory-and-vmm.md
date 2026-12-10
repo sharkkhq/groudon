@@ -1,12 +1,12 @@
 # 03 — Memory Model, Virtual Layout & Zero-Overcommit VMM
 
-> **Core Promise:** Groudon exposes one identical 48-bit canonical virtual address layout across `x86_64` and `aarch64`, enforces hard zero-overcommit admission so committed anonymous memory never faults with OOM on first touch, isolates hardware DMA with quarantine-safe pinning, and bans `RWX` pages kernel- and user-wide.
+> **Core Promise:** Ruby exposes one identical 48-bit canonical virtual address layout across `x86_64` and `aarch64`, enforces hard zero-overcommit admission so committed anonymous memory never faults with OOM on first touch, isolates hardware DMA with quarantine-safe pinning, and bans `RWX` pages kernel- and user-wide.
 
 ---
 
 ## 1. Shared 48-Bit Canonical Virtual Address Map (`x86_64` & `aarch64`)
 
-Both architectures run an identical 4-level, 48-bit paging geometry with a `4 KiB` base granule (`PAGE_SIZE = 4096`, `PAGE_SHIFT = 12`). All VMM structures, syscall contracts, and `GroudonSysPage` fields parameterize `PAGE_SIZE` and `PAGE_SHIFT` so future `16 KiB` / `64 KiB` AArch64 granules require zero ABI changes.
+Both architectures run an identical 4-level, 48-bit paging geometry with a `4 KiB` base granule (`PAGE_SIZE = 4096`, `PAGE_SHIFT = 12`). All VMM structures, syscall contracts, and `RubySysPage` fields parameterize `PAGE_SIZE` and `PAGE_SHIFT` so future `16 KiB` / `64 KiB` AArch64 granules require zero ABI changes.
 
 - **`x86_64`**: 4-level PML4 (`L4 -> L3 -> L2 -> L1`), 512 × 8 B entries per table, sign-extended bit 47 canonical form.
 - **`aarch64`**: `TCR_EL1.T0SZ = 16`, `TCR_EL1.T1SZ = 16`, `TG0 = 4 KiB`, `TG1 = 4 KiB`; `TTBR0_EL1` maps user space (capped at `0x0000_7FFF_FFFF_FFFF` for parity with `x86_64`) and `TTBR1_EL1` maps the high-half kernel (`0xFFFF_8000_0000_0000`..`0xFFFF_FFFF_FFFF_FFFF`).
@@ -15,7 +15,7 @@ Both architectures run an identical 4-level, 48-bit paging geometry with a `4 Ki
 |---|---|---|---|
 | `0x0000_0000_0000_0000` .. `0x0000_0000_0000_FFFF` | 64 KiB | Null Guard | Unmapped (traps null + struct-offset derefs) |
 | `0x0000_0000_0001_0000` .. `0x0000_7FFF_FFFE_FFFF` | ~128 TiB | User Space (`VmSpace`) | Per-VMA (`R`, `RW`, or sealed `RX`; never `RWX`) |
-| `0x0000_7FFF_FFFF_0000` .. `0x0000_7FFF_FFFF_FFFF` | 64 KiB | `GroudonSysPage` | User `RO`, `NX`, `Normal-WB` (clock, `PAGE_SIZE`, topology) |
+| `0x0000_7FFF_FFFF_0000` .. `0x0000_7FFF_FFFF_FFFF` | 64 KiB | `RubySysPage` | User `RO`, `NX`, `Normal-WB` (clock, `PAGE_SIZE`, topology) |
 | `0xFFFF_8000_0000_0000` .. `0xFFFF_87FF_FFFF_FFFF` | 8 TiB | Low Kernel Guard | Unmapped (HHDM underflow & boundary guard) |
 | `0xFFFF_8800_0000_0000` .. `0xFFFF_C7FF_FFFF_FFFF` | 64 TiB | **HHDM (Direct-Mappable RAM Only — NEVER MMIO)** | Kernel `RW`, `NX`, `Global`, `Normal-WB`, `1 GiB`/`2 MiB` pages (split to `4 KiB` `RO`/`Normal-NC` on seal or non-coherent DMA) |
 | `0xFFFF_C800_0000_0000` .. `0xFFFF_CFFF_FFFF_FFFF` | 8 TiB | MMIO / Device Window | Kernel `RW`, `NX`, `Device-nGnRnE`/`UC` (regs) or `Normal-NC`/`WC` (FB) |
@@ -33,7 +33,7 @@ Both architectures run an identical 4-level, 48-bit paging geometry with a `4 Ki
    - **PMM-allocatable RAM** is a strict subset: only `USABLE` enters PMM free lists at bootstrap, `BOOT_RECLAIM` and `ACPI_RECLAIM` are released into PMM only after their respective reclaim gates complete (`02-boot-and-platform.md`), and `KERNEL_IMAGE` is permanently excluded from PMM.
    - **Why HHDM MUST NEVER map MMIO:** On ARMv8, concurrent virtual aliases to the same physical address with mismatched memory types (`Normal-WB` in HHDM vs `Device-nGnRnE` in MMIO) invoke CONSTRAINED UNPREDICTABLE behavior and silent bus corruption. Even without aliases, `Normal-WB` permits speculative reads, prefetching, and write merging against read-sensitive device registers (FIFOs, clear-on-read IRQ status). Every hole, `RESERVED`, `ACPI_NVS`, `FRAMEBUFFER`, and PCIe BAR remains unmapped in HHDM and is mapped exclusively via `0xFFFF_C800_0000_0000`.
 3. **Top-level kernel table synchronization:**
-   - **`x86_64`**: A single `CR3` holds user (`PML4[0..255]`) and kernel (`PML4[256..511]`). During boot, Groudon pre-allocates and pins every kernel L3 PDPT root for all active upper-half slots (`256..511`) and copies those immutable entries into every new `VmSpace`. Because dynamic kernel mappings only mutate tables below L3, cross-process PML4 sync races and lazy kernel-PML4 faults are structurally impossible.
+   - **`x86_64`**: A single `CR3` holds user (`PML4[0..255]`) and kernel (`PML4[256..511]`). During boot, Ruby pre-allocates and pins every kernel L3 PDPT root for all active upper-half slots (`256..511`) and copies those immutable entries into every new `VmSpace`. Because dynamic kernel mappings only mutate tables below L3, cross-process PML4 sync races and lazy kernel-PML4 faults are structurally impossible.
    - **`aarch64`**: Hardware separates `TTBR0_EL1` (per-`VmSpace`, tagged with hardware-detected `8`-bit or `16`-bit ASID per `ID_AA64MMFR0_EL1.ASIDBits`, with `TCR_EL1.AS` / `TCR_EL1.A1` programmed consistently) from `TTBR1_EL1` (single shared kernel tree). Context switches write only `TTBR0_EL1` (`04-arch-hal-traps-and-scheduling.md`) without touching kernel translations or flushing global TLB entries.
 
 ### Memory-Attribute Parity (`MAIR_EL1` vs `x86_64` `PAT`)
@@ -67,7 +67,7 @@ Every committing operation must atomically pass **both** admission gates before 
 | **Sparse regions** | `vm_reserve` claims VA range only (charges bounded VMA metadata to `Job`, zero physical backing). `vm_commit` passes dual-gate admission and binds backing. Touching uncommitted reserved pages raises a deterministic user fault (`FAULT_PAGE_UNCOMMITTED`, `reason = 9` in `04-arch-hal-traps-and-scheduling.md`) — never a surprise demand allocation. |
 | **Guarded stacks & slabs (`VM_GUARD_BOTH`)** | A single `vm_map` (or `vm_reserve` + `vm_commit`) call atomically installs the VA reservation, inaccessible leading guard, committed usable range, and inaccessible trailing guard (eliminating `regigigas`'s 3-syscall `mmap` + 2×`mprotect` slab setup). User stacks in v1 are fixed-size committed allocations with no implicit stack-growth faults. |
 | **Shared pages** | Backing physical pages of a `VmObj` are charged **once** to the owning `Job`. Each mapping `VmSpace` is charged only for its own page-table and mapping metadata. Shared RO zero-page deduplication is allowed only when writable commit has already admitted full physical backing so write faults cannot fail with `ERR_OOM`. |
-| **Copy-on-write (COW)** | **Forbidden in v1.** Groudon has no `fork()` and no writable COW snapshots, eliminating latent write-fault OOM amplification. |
+| **Copy-on-write (COW)** | **Forbidden in v1.** Ruby has no `fork()` and no writable COW snapshots, eliminating latent write-fault OOM amplification. |
 | **Huge pages** | `VM_HUGE_HINT` requests best-effort `2 MiB`/`1 GiB` contiguous backing with silent `PAGE_SIZE` fallback at admission. `VM_HUGE_REQUIRE` must acquire contiguous huge-page backing synchronously at admission or fail immediately with `ERR_OOM`. |
 | **File mappings** | Immutable file-backed `VmObj` views in v1 (pins the file version; mutations use explicit write/staging APIs). Backing storage I/O failure returns `ERR_IO`, strictly distinct from `ERR_OOM`. |
 | **Alias-Safe Strict W^X (Immutable-After-Seal)** | Permission state and memory attributes are enforced **per physical `PageFrame`** under `VmObj`/frame synchronization. `vmobj_seal_exec(vmo)` acquires `VmObj` + frame locks, verifies zero writable user mappings across **all** `VmSpace`s and zero active DMA write leases, **splits/downgrades the HHDM alias of every backing frame to kernel `RO` (removing the writable kernel alias)**, completes required global TLB shootdowns, executes ARMv8 I-cache synchronization (`dc cvau` + `dsb ish` + `ic ivau` + `dsb ish` + `isb`), marks every frame `PF_F_EXEC_SEALED`, and irreversibly sets `VMO_F_EXEC_SEALED` so **no future writable mapping or DMA write lease can ever be created**. Only sealed `VmObj`s may be mapped with `VM_PROT_EXEC`. Policy is **immutable-after-seal**: zero `RWX` pages anywhere and zero mutable-to-exec-to-mutable JIT transitions in v1. |
@@ -195,7 +195,7 @@ assert PageFrame.SIZE == 32  // exactly 2 PageFrame descriptors per 64 B cache l
 ## 4. Kernel Allocators (PMM, Slab, Arena)
 
 - **Physical Memory Manager (PMM):** Order `0..10` binary buddy allocator (`4 KiB` .. `4 MiB`; order `9` directly serves `2 MiB` huge pages) backed by the sparse `PageFrame[]` array at `0xFFFF_D000_0000_0000`. Each CPU owns a lock-free order-0 **page magazine** (capacity 128 pages, batch refill/drain of 32 pages against the buddy lock) to eliminate cross-CPU contention on hot page-table, commit, and slab-refill paths.
-- **Kernel Heap (`std/slab.asm` & `std/arena.asm`):** Rather than duplicating heap allocators, Groudon directly links Kyogre's freestanding `std/slab.asm` (per-CPU cache-line-aligned fixed pools for `16 B..2048 B` and dedicated caches for `VmObj`, `VmaNode`, `DmaBuf`, and `Thread`) and `std/arena.asm` (monotonic boot, ACPI/DTB parse, and bounded per-CPU scratch arenas), backed by PMM frames accessed directly through HHDM (`08-kyogre-toolchain-and-gaps.md`). Only allocations exceeding a single contiguous buddy block or requiring guard pages use `vmalloc` (`0xFFFF_D800_0000_0000`).
+- **Kernel Heap (`std/slab.asm` & `std/arena.asm`):** Rather than duplicating heap allocators, Ruby directly links Kyogre's freestanding `std/slab.asm` (per-CPU cache-line-aligned fixed pools for `16 B..2048 B` and dedicated caches for `VmObj`, `VmaNode`, `DmaBuf`, and `Thread`) and `std/arena.asm` (monotonic boot, ACPI/DTB parse, and bounded per-CPU scratch arenas), backed by PMM frames accessed directly through HHDM (`08-kyogre-toolchain-and-gaps.md`). Only allocations exceeding a single contiguous buddy block or requiring guard pages use `vmalloc` (`0xFFFF_D800_0000_0000`).
 
 ---
 
@@ -226,7 +226,7 @@ assert ExFixupEntry.SIZE == 16
 ### TLB Shootdown Protocol
 
 - **`x86_64` PCID Generation & Stale-Retention Safety:** Every `VmSpace` maintains a monotonic `vmspace.tlb_gen: u64`, and each CPU tracks its retained PCID cache (`pcid_vmspace[slot]`, `pcid_gen[slot]`). Every user-space shootdown increments `vmspace.tlb_gen` and sends a `VEC_TLB_SHOOTDOWN` IPI to CPUs currently executing `vmspace` (synchronously awaiting every target's `ack` before PMM frame reuse). Any CPU later switching back to a retained PCID compares `pcid_gen[slot] != vmspace.tlb_gen` and flushes that PCID (`invpcid` single-context or `CR3` reload with bit 63 clear) before entering user mode, guaranteeing stale cached PCID translations on non-active CPUs can never survive.
-- **`aarch64` Detected ASID Width:** At boot, Groudon reads `ID_AA64MMFR0_EL1.ASIDBits` (`0b0000` → `8`-bit, `0b0010` → `16`-bit), programs `TCR_EL1.AS` (`0` for 8-bit, `1` for 16-bit) and `TCR_EL1.A1 = 0` (`TTBR0_EL1` carries the ASID) identically on BSP and every AP, and sizes the ASID allocator and generation rollover strictly against the detected width (never assuming 16-bit unconditionally).
+- **`aarch64` Detected ASID Width:** At boot, Ruby reads `ID_AA64MMFR0_EL1.ASIDBits` (`0b0000` → `8`-bit, `0b0010` → `16`-bit), programs `TCR_EL1.AS` (`0` for 8-bit, `1` for 16-bit) and `TCR_EL1.A1 = 0` (`TTBR0_EL1` carries the ASID) identically on BSP and every AP, and sizes the ASID allocator and generation rollover strictly against the detected width (never assuming 16-bit unconditionally).
 
 | Operation | `x86_64` (12-bit PCID + `tlb_gen` + IPI) | `aarch64` (Detected 8/16-bit ASID + Broadcast `tlbi`) |
 |---|---|---|

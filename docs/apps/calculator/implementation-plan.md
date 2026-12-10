@@ -1,8 +1,8 @@
-# Calculator — Idiomatic Groudon / Rayquaza Implementation Plan
+# Calculator — Idiomatic Ruby / Emerald Implementation Plan
 
-> **Target Artifact:** `/apps/Calculator.app` (`user/apps/calculator/{app.toml,view.uiml,style.css,main.lua,icon.gvec}`)
+> **Target Artifact:** `/apps/Calculator.app` (`user/apps/calculator/{app.toml,view.uiml,style.css,main.lua,icon.vex}`)
 > **Authoritative Specs:** `docs/apps/calculator/functionality-spec.md`, `docs/apps/calculator/design-spec.md`, `docs/spec/15-milotic-uiml-and-css.md`, `AGENTS.md`
-> **Architecture:** Zero-capability (`permissions = []`) Kahlua 5.5 + Milotic UIML + Scoped CSS bundle hosted on shared RO `milotic.gex`, running in its own isolated `Proc` / `VmSpace` / `Job` with only the 4 standard graphical handle slots (`HANDLE_WINDOW`, `HANDLE_FONTS`, `HANDLE_ICONS`, `HANDLE_BUNDLE`).
+> **Architecture:** Zero-capability (`permissions = []`) Kahlua 5.5 + Milotic UIML + Scoped CSS bundle hosted on shared RO `milotic.exe`, running in its own isolated `Proc` / `VmSpace` / `Job` with only the 4 standard graphical handle slots (`HANDLE_WINDOW`, `HANDLE_FONTS`, `HANDLE_ICONS`, `HANDLE_BUNDLE`).
 
 ---
 
@@ -10,7 +10,7 @@
 
 The current implementation in `user/apps/calculator/` was built as a pocket-calculator state machine (`current_input` + `tokens[]`) with a vertically stacked programmer/history layout. Below is the concrete delta against elementary OS 8 Calculator's true design & functionality specifications:
 
-| Area | Current Implementation (`user/apps/calculator/`) | Target Clean-Room Spec (elementary OS 8 + Rayquaza) | Delta Action |
+| Area | Current Implementation (`user/apps/calculator/`) | Target Clean-Room Spec (elementary OS 8 + Emerald) | Delta Action |
 | :--- | :--- | :--- | :--- |
 | **Manifest (`app.toml`)** | `permissions = []`, summary references "programmer mode" | `permissions = []` (zero extra capabilities), concise Pantheon summary | Update `summary` text; keep `permissions = []` |
 | **Window Chrome** | `width="312" height="488"`, resizable (shows Maximize button), centered `<mode-buttons items="Basic\|Extended">` in raised `<header-bar>` | Non-resizable (`resizable="false"` → Close-left **only**), `<header-bar class="flat">` with empty `<box slot="center"/>` (hides visible title while preserving logical `"Calculator"`), trailing `document-open-recent-symbolic` History button (initially disabled) + `view-sidebar-end-symbolic` Extended toggle button | Replace `<header-bar>` markup; use programmatic resize `290 ↔ 574 pt` on Extended toggle |
@@ -25,13 +25,13 @@ The current implementation in `user/apps/calculator/` was built as a pocket-calc
 
 ## 2. Scoped Engine & Asset Prerequisites (Grounded in Codebase Audit)
 
-Auditing `user/lib/milotic/`, `user/milotic/runner_core.hydro`, `user/lib/rayquaza/protocol.asm`, `assets/rayquaza/icons/`, and `tools/mkfonts.py` identified **5 small, surgical, reusable platform gaps** that directly affect Calculator fidelity (and benefit every Milotic app):
+Auditing `user/lib/milotic/`, `user/milotic/runner_core.hydro`, `user/lib/emerald/protocol.asm`, `assets/emerald/icons/`, and `tools/mkfonts.py` identified **5 small, surgical, reusable platform gaps** that directly affect Calculator fidelity (and benefit every Milotic app):
 
 ### P1. Programmatic Window Size Change (`Basic 290pt ↔ Extended 574pt` + InfoBar height)
 - **Current state:** `protocol.asm` has `MSG_OPEN` and interactive pointer `MSG_BEGIN_RESIZE`, but no client-initiated programmatic resize message. Without it, a non-resizable `290pt` window cannot expand to `574pt` when Extended mode opens (forcing either permanent empty space or clipping).
 - **Idiomatic fix (small, reusable):**
-  1. `user/lib/rayquaza/protocol.asm`: Add `MSG_SET_SIZE = 15` (`Header` with `aux = (width & 0xFFFF) | ((height & 0xFFFF) << 16)` — zero new wire struct needed!).
-  2. `user/rayquaza/porygon/porygon.asm`: Handle `MSG_SET_SIZE` (~25 lines): unpack `(w, h)`, clamp to `[160..display_w]` × `[120..display_h]` and keep top-left within screen bounds, update `win_w`/`win_h`, emit `EVENT_CONFIGURED`. Milotic's existing `apply_configure` + deferred-free RO-VMO pool swap resizes with zero flicker.
+  1. `user/lib/emerald/protocol.asm`: Add `MSG_SET_SIZE = 15` (`Header` with `aux = (width & 0xFFFF) | ((height & 0xFFFF) << 16)` — zero new wire struct needed!).
+  2. `user/emerald/porygon/porygon.asm`: Handle `MSG_SET_SIZE` (~25 lines): unpack `(w, h)`, clamp to `[160..display_w]` × `[120..display_h]` and keep top-left within screen bounds, update `win_w`/`win_h`, emit `EVENT_CONFIGURED`. Milotic's existing `apply_configure` + deferred-free RO-VMO pool swap resizes with zero flicker.
   3. `user/milotic/runner_core.hydro` + `user/milotic/milotic.asm`: Add `NAT_UI_SET_WINDOW_SIZE` → Kahlua `ui_set_window_size(w, h)`.
 
 ### P2. UTF-8 Fidelity & Right-Aligned `<text-field>` in Milotic
@@ -54,17 +54,17 @@ Auditing `user/lib/milotic/`, `user/milotic/runner_core.hydro`, `user/lib/rayqua
   - *(Note: `ui_set_value(id, str)` + `ui_focus(id)` already exist for whole-expression replacement on `=`, `C`, `GT`, `x⁻¹`, and `Ctrl+Z`.)*
 
 ### P4. Missing Symbolic Icon (`view-sidebar-end-symbolic`)
-- **Verified in `assets/rayquaza/icons/`:**
+- **Verified in `assets/emerald/icons/`:**
   - `document-open-recent-symbolic` ✅ present
   - `edit-clear-symbolic` ✅ present
   - `dialog-warning-symbolic` ✅ present
   - `view-sidebar-end-symbolic` ❌ missing (only `pane-show-symbolic` / `pane-hide-symbolic` exist).
-- **Idiomatic fix:** Add `assets/rayquaza/icons/src/symbolic/view-sidebar-end-symbolic.gvec` (16×16 Pantheon-matched rounded frame with 25%-opacity right pane, matching upstream elementary OS 8) and rebuild `icons.gvp` via `tools/mkicons.py`.
+- **Idiomatic fix:** Add `assets/emerald/icons/src/symbolic/view-sidebar-end-symbolic.vex` (16×16 Pantheon-matched rounded frame with 25%-opacity right pane, matching upstream elementary OS 8) and rebuild `icons.vpk` via `tools/mkicons.py`.
 
-### P5. Math Glyphs in `fonts.gfnt` (`tools/mkfonts.py`)
+### P5. Math Glyphs in `fonts.glyf` (`tools/mkfonts.py`)
 - **Verified in `tools/mkfonts.py:41–55`:** `×` (U+00D7), `÷` (U+00F7), `¹` (U+00B9), `²` (U+00B2), and `−` (U+2212) are **already present**.
 - **Missing 6 codepoints:** `π` (`0x03C0`), `√` (`0x221A`), superscript `⁻` (`0x207B`), superscript `ʸ` (`0x02B8`), subscripts `₀` (`0x2080`) & `₁` (`0x2081`).
-- **Idiomatic fix:** Append `[0x02B8, 0x03C0, 0x207B, 0x2080, 0x2081, 0x221A]` to `extras` in `tools/mkfonts.py` and rebuild `assets/rayquaza/fonts/fonts.gfnt` (verify Inter Static TTF contains all 6; if `ʸ` is absent in Inter, fall back label on that single keycap to `x^y` while keeping `π`, `√`, `log₁₀`, `sin⁻¹`, `cos⁻¹`, `tan⁻¹`, `x⁻¹`).
+- **Idiomatic fix:** Append `[0x02B8, 0x03C0, 0x207B, 0x2080, 0x2081, 0x221A]` to `extras` in `tools/mkfonts.py` and rebuild `assets/emerald/fonts/fonts.glyf` (verify Inter Static TTF contains all 6; if `ʸ` is absent in Inter, fall back label on that single keycap to `x^y` while keeping `π`, `√`, `log₁₀`, `sin⁻¹`, `cos⁻¹`, `tan⁻¹`, `x⁻¹`).
 
 ---
 
@@ -324,7 +324,7 @@ Because Kahlua's freestanding `math` library exposes **only** `abs`, `min`, `max
 1. **Step 1 — Engine & Asset Prerequisites (Minimal, Cross-Arch):**
    - Add `MSG_SET_SIZE` (`protocol.asm` → `porygon.asm` → `runner_core.hydro` / `milotic.asm`).
    - Fix UTF-8 passthrough (`runner_core.hydro:978`, `milotic.hydro:1076`), UTF-8 caret stepping, right-aligned `TextField` painting (`render.hydro`), and add `ui_text_insert` / `ui_text_wrap` / `ui_text_backspace`.
-   - Add `view-sidebar-end-symbolic.gvec` to `assets/rayquaza/icons/` and 6 math codepoints to `tools/mkfonts.py`; rebuild `icons.gvp` and `fonts.gfnt`.
+   - Add `view-sidebar-end-symbolic.vex` to `assets/emerald/icons/` and 6 math codepoints to `tools/mkfonts.py`; rebuild `icons.vpk` and `fonts.glyf`.
 2. **Step 2 — Calculator UIML & Scoped CSS (`user/apps/calculator/{app.toml,view.uiml,style.css}`):**
    - Implement exact flat titleless HeaderBar, Warning InfoBar, `278pt` Basic 4×6 unit (`<text-field>` + 5×4 keypad), side-by-side `278pt` Extended 4×6 grid, compact Extended-only HEX/OCT/BIN strip, and floating `<overlay>` History sheet.
 3. **Step 3 — Calculator Math Engine & Controller (`user/apps/calculator/main.lua`):**
@@ -333,7 +333,7 @@ Because Kahlua's freestanding `math` library exposes **only** `abs`, `min`, `max
    - Extract or load the pure-Lua math engine under host Lua / Kahlua host test harness to run every case in the Step 6 Math Matrix automatically.
 5. **Step 5 — Build, Visual Inspection & Multi-Repo Commit Discipline:**
    - Run `make check`, `make all` (`x86_64` + `aarch64`), boot QEMU and inspect Calculator in Basic Light, Basic Dark, Extended Light, Extended Dark, Error InfoBar, and History Sheet states.
-   - Commit & push inside modified `groudon-os/*` submodules first, then update pointers in root repo.
+   - Commit & push inside modified `sharkkhq/*` submodules first, then update pointers in root repo.
 
 ---
 
@@ -424,4 +424,4 @@ Because Kahlua's freestanding `math` library exposes **only** `abs`, `min`, `max
 - [ ] `user/apps/calculator/app.toml` retains `permissions = []` (zero ambient authority).
 - [ ] `make check` passes (`kyogre check --contracts --target sysv_x64,aapcs64`, kernel `G0`–`G5` gates green, `0` RWX pages).
 - [ ] `make all` builds cleanly for both `x86_64` and `aarch64`.
-- [ ] Calculator launches cleanly in QEMU under Rayquaza (`0%` idle CPU, zero Kahlua fuel errors).
+- [ ] Calculator launches cleanly in QEMU under Emerald (`0%` idle CPU, zero Kahlua fuel errors).

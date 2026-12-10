@@ -995,7 +995,7 @@ region text
                     goto .done
                 end
                 mem64[tmp + XhciProbeTmp.dev_ctx_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 a0 := r0
                 a0 += t0
                 a1 = typ.PAGE_SIZE
@@ -1022,7 +1022,7 @@ region text
                     goto .done
                 end
                 mem64[tmp + XhciProbeTmp.in_ctx_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
                 mem64[tmp + XhciProbeTmp.in_ctx_va] = t0
 
@@ -1033,7 +1033,7 @@ region text
                     goto .done
                 end
                 mem64[tmp + XhciProbeTmp.ep0_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
                 mem64[tmp + XhciProbeTmp.ep0_va] = t0
                 a0 := r0
@@ -1051,7 +1051,7 @@ region text
                     goto .done
                 end
                 mem64[tmp + XhciProbeTmp.buf_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
                 mem64[tmp + XhciProbeTmp.buf_va] = t0
 
@@ -1291,7 +1291,7 @@ region text
                     goto .done
                 end
                 mem64[tmp + XhciProbeTmp.intr_pa] = r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
                 mem64[tmp + XhciProbeTmp.intr_va] = t0
                 a0 := r0
@@ -1697,7 +1697,7 @@ region text
                 end
                 addr @t0, xhci_dcbaa_pa
                 mem64[t0] = r0
-                movi @t1, typ.GROUDON_HHDM_BASE
+                movi @t1, typ.RUBY_HHDM_BASE
                 t1 += r0
                 addr @t0, xhci_dcbaa_va
                 mem64[t0] = t1
@@ -1714,7 +1714,7 @@ region text
                     t0 = mem64[t0]
                     mem64[t0 + 0] = r0
 
-                    movi @t1, typ.GROUDON_HHDM_BASE
+                    movi @t1, typ.RUBY_HHDM_BASE
                     t1 += r0
                     mem64[stack + frame.sp_va] = t1
 
@@ -1728,7 +1728,7 @@ region text
                         end
                         t0 = mem64[stack + frame.sp_va]
                         mem64[t0 + i * 8] = r0
-                        movi @t1, typ.GROUDON_HHDM_BASE
+                        movi @t1, typ.RUBY_HHDM_BASE
                         a0 := r0
                         a0 += t1
                         a1 = typ.PAGE_SIZE
@@ -1758,7 +1758,7 @@ region text
                 end
                 addr @t0, xhci_cmd_ring_pa
                 mem64[t0] = r0
-                movi @t1, typ.GROUDON_HHDM_BASE
+                movi @t1, typ.RUBY_HHDM_BASE
                 t1 += r0
                 addr @t0, xhci_cmd_ring_va
                 mem64[t0] = t1
@@ -1781,7 +1781,7 @@ region text
                 end
                 addr @t0, xhci_ev_ring_pa
                 mem64[t0] = r0
-                movi @t1, typ.GROUDON_HHDM_BASE
+                movi @t1, typ.RUBY_HHDM_BASE
                 t1 += r0
                 addr @t0, xhci_ev_ring_va
                 mem64[t0] = t1
@@ -1805,7 +1805,7 @@ region text
                 end
                 addr @t0, xhci_erst_pa
                 mem64[t0] = r0
-                movi @t1, typ.GROUDON_HHDM_BASE
+                movi @t1, typ.RUBY_HHDM_BASE
                 t1 += r0
                 addr @t0, xhci_erst_va
                 mem64[t0] = t1

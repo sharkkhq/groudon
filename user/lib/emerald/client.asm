@@ -1,7 +1,7 @@
-// user/lib/rayquaza/client.asm — Rayquaza Protocol v1 Client Transport (0 bytes emitted on import)
+// user/lib/emerald/client.asm — Emerald Protocol v1 Client Transport (0 bytes emitted on import)
 // Dual-Arch (`sysv_x64` + `aapcs64`), 100% PIC, Strict W^X, zero C-style prefix stutter.
 //
-// Namespace-local plain-English API (`import "user/lib/rayquaza/client.asm" as window`):
+// Namespace-local plain-English API (`import "user/lib/emerald/client.asm" as window`):
 //   window.send_raw, window.send_header, window.open, window.attach_buffers,
 //   window.present_damage, window.set_title, window.begin_move, window.begin_resize,
 //   window.request_state, window.ack_configure, window.close, window.set_cursor,
@@ -15,7 +15,7 @@ import "l0/syscalls.asm" as sc
 import "l0/errors.asm" as err
 import "std/mem.asm" as mem
 import "user/lib/system_calls.asm" as usys
-import "user/lib/rayquaza/protocol.asm" as proto
+import "user/lib/emerald/protocol.asm" as proto
 
 if_arch x86
     bits 64

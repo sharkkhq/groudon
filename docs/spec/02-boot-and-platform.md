@@ -1,6 +1,6 @@
 # 02 — Boot Protocol & Platform Bring-Up
 
-> **Core Invariant:** Regardless of whether Groudon boots via real-hardware UEFI or a fast QEMU direct-boot shim, the kernel enters `kmain` through **one frozen higher-half binary contract (`GroudonBootInfo` v1)** where every non-base pointer is a physical address, UEFI Runtime Services are never touched post-exit, and secondary CPUs are brought up exclusively by the kernel.
+> **Core Invariant:** Regardless of whether Ruby boots via real-hardware UEFI or a fast QEMU direct-boot shim, the kernel enters `kmain` through **one frozen higher-half binary contract (`RubyBootInfo` v1)** where every non-base pointer is a physical address, UEFI Runtime Services are never touched post-exit, and secondary CPUs are brought up exclusively by the kernel.
 
 ---
 
@@ -9,18 +9,18 @@
 Both boot adapters converge onto one architecture-neutral entry point compiled at the higher-half kernel virtual base (`0xFFFF_FFFF_8000_0000+`):
 
 ```kyogre
-fn kmain(boot: *const GroudonBootInfo) -> !
+fn kmain(boot: *const RubyBootInfo) -> !
 ```
 
 | Machine State | x86-64 Entry Contract | AArch64 Entry Contract |
 | :--- | :--- | :--- |
 | **Privilege / Mode** | Ring 0, 64-bit Long Mode (`CR0.PG\|WP`, `CR4.PAE`, `EFER.LME\|NXE`) | `EL1h` (dropped from `EL2` if firmware entered at `EL2`), `MMU` + caches enabled |
-| **Argument Register** | `rdi` = HHDM VA of `GroudonBootInfo` (`boot_pa + hhdm_base`) | `x0` = HHDM VA of `GroudonBootInfo` (`boot_pa + hhdm_base`) |
+| **Argument Register** | `rdi` = HHDM VA of `RubyBootInfo` (`boot_pa + hhdm_base`) | `x0` = HHDM VA of `RubyBootInfo` (`boot_pa + hhdm_base`) |
 | **Interrupts & CPUs** | Masked (`RFLAGS.IF = 0`), **BSP only** | Masked (`DAIF = 0xF`), **BSP only** |
 | **Paging** | 4-level (`PML4`): direct-mappable normal RAM HHDM + W^X kernel + 1-page identity trampoline | 4-level (`4 KiB` granule): `TTBR1_EL1` direct-mappable normal RAM HHDM + W^X kernel; `TTBR0_EL1` 1-page trampoline |
 | **Stack & `.bss`** | Valid ≥16 KiB stack, 16-byte aligned (`rsp % 16 == 8` on call), `.bss` zeroed | Valid ≥16 KiB stack (`SP_EL1`, 16-byte aligned), `.bss` zeroed |
 
-- **HHDM Boot Coverage:** Both boot adapters MUST map all **Direct-Mappable Normal RAM** (`USABLE`, `BOOT_RECLAIM`, `ACPI_RECLAIM`, `KERNEL_IMAGE` strictly below `64 TiB` / `0x0000_4000_0000_0000`) — including `GroudonBootInfo`, `mmap`, `initrd.lz4`, and `cmdline` — into HHDM before jumping to `kmain`, while strictly excluding `MMIO`, `RESERVED`, `ACPI_NVS`, and `FRAMEBUFFER`.
+- **HHDM Boot Coverage:** Both boot adapters MUST map all **Direct-Mappable Normal RAM** (`USABLE`, `BOOT_RECLAIM`, `ACPI_RECLAIM`, `KERNEL_IMAGE` strictly below `64 TiB` / `0x0000_4000_0000_0000`) — including `RubyBootInfo`, `mmap`, `initrd.lz4`, and `cmdline` — into HHDM before jumping to `kmain`, while strictly excluding `MMIO`, `RESERVED`, `ACPI_NVS`, and `FRAMEBUFFER`.
 
 ### Why Custom Kyogre Adapters (Bootloader Decision Matrix)
 
@@ -41,43 +41,43 @@ Built directly into `EFI/BOOT/BOOTX64.EFI` and `EFI/BOOT/BOOTAA64.EFI` via `std/
 
 - **Strictly 100% PIC:** All code and read-only references are PC-relative (`rip`-relative on x86-64, `adrp`/`add` on AArch64) with zero absolute data relocations. The PE header still emits a minimal valid `.reloc` directory entry (`IMAGE_DIRECTORY_ENTRY_BASERELOC`, single dummy `IMAGE_REL_BASED_ABSOLUTE` block) so strict real-hardware UEFI loaders accept the image.
 - **Load Sequence:**
-  1. Open ESP via `EFI_LOADED_IMAGE_PROTOCOL` → `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL`; read `groudon.elf` and `initrd.lz4` into `EfiLoaderData` buffers.
+  1. Open ESP via `EFI_LOADED_IMAGE_PROTOCOL` → `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL`; read `ruby.exe` and `initrd.lz4` into `EfiLoaderData` buffers.
   2. Parse ELF64 `PT_LOAD` segments, allocate page-aligned physical memory (`AllocatePages`), copy segments, and zero `[p_filesz .. p_memsz)`.
   3. Query GOP (`EFI_GRAPHICS_OUTPUT_PROTOCOL`) for linear framebuffer geometry and scan `EFI_SYSTEM_TABLE.ConfigurationTable` for ACPI 2.0 RSDP (`8868E871-...`) and/or FDT (`B1B621D5-...`).
-  4. Build initial 4-level page tables: HHDM at `0xFFFF_8800_0000_0000` covering all direct-mappable normal RAM (`USABLE`, `BOOT_RECLAIM`, `ACPI_RECLAIM`, `KERNEL_IMAGE` strictly `< 0x0000_4000_0000_0000`, including `GroudonBootInfo`, `mmap`, `initrd.lz4`, and `cmdline`) while strictly excluding `MMIO`, `RESERVED`, `ACPI_NVS`, and `FRAMEBUFFER`; higher-half kernel with strict W^X permissions (`PF_R|PF_X` RX, `PF_R` RO, `PF_R|PF_W` RW+NX); and a 1-page identity-mapped handoff trampoline.
-  5. Execute the `GetMemoryMap()` → normalize into `GroudonMemRegion[]` → `ExitBootServices(image_handle, map_key)` retry loop (re-fetching the map without allocating if `EFI_INVALID_PARAMETER` is returned).
+  4. Build initial 4-level page tables: HHDM at `0xFFFF_8800_0000_0000` covering all direct-mappable normal RAM (`USABLE`, `BOOT_RECLAIM`, `ACPI_RECLAIM`, `KERNEL_IMAGE` strictly `< 0x0000_4000_0000_0000`, including `RubyBootInfo`, `mmap`, `initrd.lz4`, and `cmdline`) while strictly excluding `MMIO`, `RESERVED`, `ACPI_NVS`, and `FRAMEBUFFER`; higher-half kernel with strict W^X permissions (`PF_R|PF_X` RX, `PF_R` RO, `PF_R|PF_W` RW+NX); and a 1-page identity-mapped handoff trampoline.
+  5. Execute the `GetMemoryMap()` → normalize into `RubyMemRegion[]` → `ExitBootServices(image_handle, map_key)` retry loop (re-fetching the map without allocating if `EFI_INVALID_PARAMETER` is returned).
   6. Mask interrupts; on AArch64, if `CurrentEL == EL2`, configure `HCR_EL2.RW = 1`, `CNTHCTL_EL2` (`CNTHCTL_EL2` alone is insufficient for EL0 access; kernel HAL configures `CNTKCTL_EL1.EL0VCTEN` per `04-arch-hal-traps-and-scheduling.md` before advertising userspace `CNTVCT_EL0` reads), and `SPSR_EL2`, then `eret` to `EL1h`.
   7. On x86-64, program `IA32_PAT` on the BSP (`PAT0=WB`, `PAT1=WC`, `PAT2=UC` per `03-memory-and-vmm.md`; BSP and every AP MUST program `IA32_PAT` before mapping any `WC`/`UC` regions since x86 reset defaults do not match `PAT1=WC`), then load `CR3`; on AArch64, load `MAIR_EL1`/`TCR_EL1`/`TTBR0_EL1`/`TTBR1_EL1` + `SCTLR_EL1.M`. Jump via the 1-page identity trampoline to higher-half `kmain`.
-- **Hard Rule:** **Zero UEFI Runtime Services calls after `ExitBootServices()`.** Groudon never calls `SetVirtualAddressMap()`, firmware RTC, or EFI variable services; hardware control belongs solely to the kernel.
+- **Hard Rule:** **Zero UEFI Runtime Services calls after `ExitBootServices()`.** Ruby never calls `SetVirtualAddressMap()`, firmware RTC, or EFI variable services; hardware control belongs solely to the kernel.
 
 ### 2.2 Fast CI Direct-Boot Shims (`boot/direct/{x86_64_pvh,aarch64_fdt}.asm`)
 
-Designed for ~80 ms QEMU `-kernel` bring-up and automated CI runs (see `09-bringup-milestones-and-verification.md`) while emitting the exact same `GroudonBootInfo`, HHDM direct-mappable normal RAM coverage (excluding `MMIO`/`RESERVED`/`ACPI_NVS`/`FRAMEBUFFER`), BSP `IA32_PAT` setup, and initial page-table layout as the UEFI loader.
+Designed for ~80 ms QEMU `-kernel` bring-up and automated CI runs (see `09-bringup-milestones-and-verification.md`) while emitting the exact same `RubyBootInfo`, HHDM direct-mappable normal RAM coverage (excluding `MMIO`/`RESERVED`/`ACPI_NVS`/`FRAMEBUFFER`), BSP `IA32_PAT` setup, and initial page-table layout as the UEFI loader.
 
-- **`x86_64_pvh.asm` (PVH Direct Boot):** Embeds an ELF note with `XEN_ELFNOTE_PHYS32_ENTRY = 18`. QEMU enters in 32-bit flat protected mode with `ebx = hvm_start_info*`. The shim parses `memmap_paddr`, `rsdp_paddr`, `cmdline_paddr`, and `modlist_paddr` (`initrd.lz4`), builds identical 4-level page tables + `GroudonBootInfo`, enables `PAE`/`LME`/`NXE`/`PG` to enter 64-bit Long Mode, and jumps to `kmain`.
-- **`aarch64_fdt.asm` (Linux ARM64 Image Direct Boot):** Prepends the standard 64-byte Linux ARM64 `Image` header (`magic = 0x644D5241`, `text_offset`, `image_size`, little-endian flags). QEMU enters with `x0 = dtb_pa`. The shim performs a minimal read-only FDT scan of `/memory` and `/chosen` (`linux,initrd-start/end`, `bootargs`, `stdout-path`), builds identical 4-level page tables + `GroudonBootInfo`, drops `EL2 → EL1` if required, enables the MMU, and jumps to `kmain`.
+- **`x86_64_pvh.asm` (PVH Direct Boot):** Embeds an ELF note with `XEN_ELFNOTE_PHYS32_ENTRY = 18`. QEMU enters in 32-bit flat protected mode with `ebx = hvm_start_info*`. The shim parses `memmap_paddr`, `rsdp_paddr`, `cmdline_paddr`, and `modlist_paddr` (`initrd.lz4`), builds identical 4-level page tables + `RubyBootInfo`, enables `PAE`/`LME`/`NXE`/`PG` to enter 64-bit Long Mode, and jumps to `kmain`.
+- **`aarch64_fdt.asm` (Linux ARM64 Image Direct Boot):** Prepends the standard 64-byte Linux ARM64 `Image` header (`magic = 0x644D5241`, `text_offset`, `image_size`, little-endian flags). QEMU enters with `x0 = dtb_pa`. The shim performs a minimal read-only FDT scan of `/memory` and `/chosen` (`linux,initrd-start/end`, `bootargs`, `stdout-path`), builds identical 4-level page tables + `RubyBootInfo`, drops `EL2 → EL1` if required, enables the MMU, and jumps to `kmain`.
 
 ---
 
-## 3. `GroudonBootInfo` v1 Binary Contract
+## 3. `RubyBootInfo` v1 Binary Contract
 
-> **Address Invariant:** Every address field inside `GroudonBootInfo` (and every `base` in `GroudonMemRegion`) is a **physical address**, except the two architectural virtual bases `hhdm_base` (`0xFFFF_8800_0000_0000`) and `kernel_virt_base` (`0xFFFF_FFFF_8000_0000`). Rebuilding canonical kernel page tables in `M1` (`03-memory-and-vmm.md`) therefore requires **zero pointer rewriting** (`va = pa + hhdm_base`).
+> **Address Invariant:** Every address field inside `RubyBootInfo` (and every `base` in `RubyMemRegion`) is a **physical address**, except the two architectural virtual bases `hhdm_base` (`0xFFFF_8800_0000_0000`) and `kernel_virt_base` (`0xFFFF_FFFF_8000_0000`). Rebuilding canonical kernel page tables in `M1` (`03-memory-and-vmm.md`) therefore requires **zero pointer rewriting** (`va = pa + hhdm_base`).
 
 ```kyogre
-const GROUDON_BOOT_MAGIC:   u64 = 0x47524F55444F4E31 // "GROUDON1"
-const GROUDON_BOOT_VERSION: u32 = 1
-const GROUDON_HHDM_BASE:    u64 = 0xFFFF_8800_0000_0000
-const GROUDON_KERNEL_VBASE: u64 = 0xFFFF_FFFF_8000_0000
+const RUBY_BOOT_MAGIC:   u64 = 0x3130544259425552 // "RUBYBT01" (LE)
+const RUBY_BOOT_VERSION: u32 = 1
+const RUBY_HHDM_BASE:    u64 = 0xFFFF_8800_0000_0000
+const RUBY_KERNEL_VBASE: u64 = 0xFFFF_FFFF_8000_0000
 
-struct GroudonMemRegion {
+struct RubyMemRegion {
     base:  u64, // +0x00  Physical base address (USABLE regions 4 KiB aligned)
     len:   u64, // +0x08  Length in bytes (USABLE regions 4 KiB multiple)
     kind:  u32, // +0x10  Region type (1..8)
     flags: u32, // +0x14  Reserved / cacheability hints (0 in v1)
 }
-assert GroudonMemRegion.SIZE == 24
+assert RubyMemRegion.SIZE == 24
 
-struct GroudonFramebuffer {
+struct RubyFramebuffer {
     phys:   u64, // +0x00  Framebuffer physical base (0 if none)
     size:   u64, // +0x08  Total framebuffer size in bytes
     width:  u32, // +0x10  Visible width in pixels
@@ -86,10 +86,10 @@ struct GroudonFramebuffer {
     format: u16, // +0x1C  0=NONE, 1=XRGB8888, 2=XBGR8888
     bpp:    u16, // +0x1E  Bits per pixel (32 for v1 formats)
 }
-assert GroudonFramebuffer.SIZE == 32
+assert RubyFramebuffer.SIZE == 32
 
-struct GroudonBootInfo {
-    magic:            u64,                // +0x00  GROUDON_BOOT_MAGIC
+struct RubyBootInfo {
+    magic:            u64,                // +0x00  RUBY_BOOT_MAGIC
     version:          u32,                // +0x08  1
     size:             u32,                // +0x0C  192 (0xC0)
     flags:            u64,                // +0x10  Boot capability / source bitmask
@@ -97,9 +97,9 @@ struct GroudonBootInfo {
     kernel_phys_base: u64,                // +0x20  Kernel image physical load base
     kernel_virt_base: u64,                // +0x28  0xFFFF_FFFF_8000_0000 (VA)
     kernel_size:      u64,                // +0x30  Kernel image size (4 KiB aligned)
-    mmap_phys:        u64,                // +0x38  PA of GroudonMemRegion array
+    mmap_phys:        u64,                // +0x38  PA of RubyMemRegion array
     mmap_count:       u32,                // +0x40  Number of entries in mmap
-    mmap_entry_size:  u32,                // +0x44  Must equal GroudonMemRegion.SIZE (24)
+    mmap_entry_size:  u32,                // +0x44  Must equal RubyMemRegion.SIZE (24)
     rsdp_phys:        u64,                // +0x48  ACPI RSDP PA (0 if absent)
     dtb_phys:         u64,                // +0x50  Flattened Device Tree PA (0 if absent)
     dtb_size:         u64,                // +0x58  DTB blob size in bytes
@@ -112,35 +112,35 @@ struct GroudonBootInfo {
     bsp_hw_id:        u32,                // +0x8C  BSP LAPIC/x2APIC ID or MPIDR Aff[2:0]
     timer_freq_hz:    u64,                // +0x90  Known timer frequency (0 = discover in HAL)
     reserved0:        u64,                // +0x98  Must be 0 in v1
-    fb:               GroudonFramebuffer, // +0xA0  Linear framebuffer descriptor (32 bytes)
+    fb:               RubyFramebuffer, // +0xA0  Linear framebuffer descriptor (32 bytes)
 }
-assert GroudonBootInfo.SIZE == 192 // 0xC0 = 3 x 64-byte cache lines
+assert RubyBootInfo.SIZE == 192 // 0xC0 = 3 x 64-byte cache lines
 ```
 
 ### Region Kinds, Flags & Normalization Rules
 
-| `GroudonMemRegion.kind` | Value | HHDM (`< 64 TiB`) | Ownership / Lifecycle |
+| `RubyMemRegion.kind` | Value | HHDM (`< 64 TiB`) | Ownership / Lifecycle |
 | :--- | :---: | :---: | :--- |
 | `USABLE` | `1` | Yes | General RAM; 4 KiB page-aligned; immediately PMM-allocatable |
 | `RESERVED` | `2` | No | Firmware/hardware reserved; never allocated or HHDM-mapped |
 | `ACPI_RECLAIM` | `3` | Yes | Static ACPI tables; PMM-allocatable only after ACPI reclaim barrier |
 | `ACPI_NVS` | `4` | No | Firmware non-volatile storage; never reclaimed or HHDM-mapped |
 | `MMIO` | `5` | No | Device MMIO aperture; strictly excluded from HHDM (`03-memory-and-vmm.md`) |
-| `BOOT_RECLAIM` | `6` | Yes | Bootloader page tables, `GroudonBootInfo`, `mmap`, `initrd.lz4`, `cmdline`; PMM-allocatable only after boot reclaim barrier |
+| `BOOT_RECLAIM` | `6` | Yes | Bootloader page tables, `RubyBootInfo`, `mmap`, `initrd.lz4`, `cmdline`; PMM-allocatable only after boot reclaim barrier |
 | `KERNEL_IMAGE` | `7` | Yes | Loaded kernel ELF segments; permanently reserved (never PMM-allocatable) |
 | `FRAMEBUFFER` | `8` | No | Linear GOP/display aperture; excluded from HHDM; mapped `WC` on demand |
 
 - **Direct-Mappable Normal RAM vs. PMM-Allocatable RAM:**
-  - **Direct-Mappable Normal RAM** (`USABLE`, `BOOT_RECLAIM`, `ACPI_RECLAIM`, `KERNEL_IMAGE` — all strictly below the `64 TiB` HHDM aperture `0x0000_4000_0000_0000`): Both boot adapters MUST map all such spans (including `GroudonBootInfo`, `mmap`, `initrd.lz4`, and `cmdline`) into HHDM before jumping to `kmain`, while strictly excluding `MMIO`, `RESERVED`, `ACPI_NVS`, and `FRAMEBUFFER` from HHDM.
+  - **Direct-Mappable Normal RAM** (`USABLE`, `BOOT_RECLAIM`, `ACPI_RECLAIM`, `KERNEL_IMAGE` — all strictly below the `64 TiB` HHDM aperture `0x0000_4000_0000_0000`): Both boot adapters MUST map all such spans (including `RubyBootInfo`, `mmap`, `initrd.lz4`, and `cmdline`) into HHDM before jumping to `kmain`, while strictly excluding `MMIO`, `RESERVED`, `ACPI_NVS`, and `FRAMEBUFFER` from HHDM.
   - **PMM-Allocatable RAM:** `USABLE` initially, plus `BOOT_RECLAIM` and `ACPI_RECLAIM` only after their respective reclaim barriers (`§6`).
-- **`GroudonBootInfo.flags` bits:** `bit 0` = `BOOT_FLAG_UEFI` (`0` = direct CI shim), `bit 1` = `BOOT_FLAG_ACPI`, `bit 2` = `BOOT_FLAG_DTB`, `bit 3` = `BOOT_FLAG_FB`, `bit 4` = `BOOT_FLAG_UART_MMIO`, `bit 5` = `BOOT_FLAG_PSCI_HVC` (`0` = `smc #0`, `1` = `hvc #0`).
+- **`RubyBootInfo.flags` bits:** `bit 0` = `BOOT_FLAG_UEFI` (`0` = direct CI shim), `bit 1` = `BOOT_FLAG_ACPI`, `bit 2` = `BOOT_FLAG_DTB`, `bit 3` = `BOOT_FLAG_FB`, `bit 4` = `BOOT_FLAG_UART_MMIO`, `bit 5` = `BOOT_FLAG_PSCI_HVC` (`0` = `smc #0`, `1` = `hvc #0`).
 - **Memory Map Invariants:** Adapters MUST emit `mmap` sorted strictly ascending by `base`, non-overlapping, with zero `base + len` overflow, adjacent identical regions coalesced where safe, and every `USABLE` region trimmed inward to 4 KiB page boundaries.
 
 ---
 
 ## 4. Minimal Platform Discovery Subset & Early Debug Serial
 
-Groudon v1 implements a **static-table-only** discovery layer — **no AML interpreter** is included in v1.
+Ruby v1 implements a **static-table-only** discovery layer — **no AML interpreter** is included in v1.
 
 | Architecture | Source | Minimal Required Tables / Nodes | Discovered Hardware |
 | :--- | :--- | :--- | :--- |
@@ -172,12 +172,12 @@ Boot adapters ALWAYS enter `kmain` on the BSP alone. Secondary CPU bring-up occu
 
 ### Boot Contract Validation (`M0`, Pre-PMM)
 
-Immediately after bringing up early serial, `kmain` validates `GroudonBootInfo` and halts with a structured `[BOOT-FAIL]` code on any mismatch:
+Immediately after bringing up early serial, `kmain` validates `RubyBootInfo` and halts with a structured `[BOOT-FAIL]` code on any mismatch:
 
-1. `magic == GROUDON_BOOT_MAGIC`, `version == 1`, `size == GroudonBootInfo.SIZE` (`192`), `reserved0 == 0`.
-2. `hhdm_base == GROUDON_HHDM_BASE`, `kernel_virt_base == GROUDON_KERNEL_VBASE`; `kernel_phys_base` and `kernel_size` are non-zero and 4 KiB aligned.
-3. `mmap_count > 0`, `mmap_entry_size == GroudonMemRegion.SIZE` (`24`), zero `base + len` overflow on every `GroudonMemRegion`, all entries sorted strictly ascending by `base` with zero overlaps, and every `USABLE` region 4 KiB page-aligned.
-4. **HHDM Aperture & Boot Pointer Bounds:** Withhold/reject physical RAM spans at or above `64 TiB` (`>= 0x0000_4000_0000_0000`) so `pa + hhdm_base` can NEVER alias the MMIO window (`03-memory-and-vmm.md`); verify both `GroudonBootInfo` (`[boot_pa, boot_pa + size)`) and `mmap` (`[mmap_phys, mmap_phys + mmap_count * mmap_entry_size)`) fall entirely within mapped Direct-Mappable Normal RAM (`USABLE`, `BOOT_RECLAIM`, `ACPI_RECLAIM`, or `KERNEL_IMAGE`, strictly `< 0x0000_4000_0000_0000`).
+1. `magic == RUBY_BOOT_MAGIC`, `version == 1`, `size == RubyBootInfo.SIZE` (`192`), `reserved0 == 0`.
+2. `hhdm_base == RUBY_HHDM_BASE`, `kernel_virt_base == RUBY_KERNEL_VBASE`; `kernel_phys_base` and `kernel_size` are non-zero and 4 KiB aligned.
+3. `mmap_count > 0`, `mmap_entry_size == RubyMemRegion.SIZE` (`24`), zero `base + len` overflow on every `RubyMemRegion`, all entries sorted strictly ascending by `base` with zero overlaps, and every `USABLE` region 4 KiB page-aligned.
+4. **HHDM Aperture & Boot Pointer Bounds:** Withhold/reject physical RAM spans at or above `64 TiB` (`>= 0x0000_4000_0000_0000`) so `pa + hhdm_base` can NEVER alias the MMIO window (`03-memory-and-vmm.md`); verify both `RubyBootInfo` (`[boot_pa, boot_pa + size)`) and `mmap` (`[mmap_phys, mmap_phys + mmap_count * mmap_entry_size)`) fall entirely within mapped Direct-Mappable Normal RAM (`USABLE`, `BOOT_RECLAIM`, `ACPI_RECLAIM`, or `KERNEL_IMAGE`, strictly `< 0x0000_4000_0000_0000`).
 5. At least one discovery source present (`rsdp_phys != 0` or `dtb_phys != 0`).
 
 ### Memory Reclaim Discipline

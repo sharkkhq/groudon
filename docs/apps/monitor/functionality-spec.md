@@ -1,9 +1,9 @@
 # Monitor (`/apps/Monitor.app`) — Clean-Room Functionality Specification
 
 > **Status:** Authoritative Clean-Room Functional Specification
-> **Target Component:** `Monitor.app` (`user/apps/monitor/` → `/apps/Monitor.app`), running on **Milotic** (Spec 15 UIML + Scoped CSS + Kahlua 5.5) under the **Rayquaza** desktop session and **Porygon** pure-CSD compositor.
-> **Behavioral Baseline:** Clean-room functional parity with elementary Pantheon System Monitor (`io.elementary.monitor` / `stsdc/monitor`), adapted to Groudon's capability-gated kernel objects (`Job`, `Proc`, `Thread`, `VmSpace`, `VmObj`, `Port`, `GFS`) and zero-POSIX / zero-systemd architecture.
-> **Clean-Room Note:** Where upstream carries Linux/GTK quirks (e.g., requiring an application restart to change the refresh interval or chart line smoothing, coupling panel indicators over D-Bus, reading `/proc` directly, or embedding a `systemd-journald` Logs tab), this specification records the behavioral intent and defines the clean, native Rayquaza requirement.
+> **Target Component:** `Monitor.app` (`user/apps/monitor/` → `/apps/Monitor.app`), running on **Milotic** (Spec 15 UIML + Scoped CSS + Kahlua 5.5) under the **Emerald** desktop session and **Porygon** pure-CSD compositor.
+> **Behavioral Baseline:** Clean-room functional parity with elementary Pantheon System Monitor (`io.elementary.monitor` / `stsdc/monitor`), adapted to Ruby's capability-gated kernel objects (`Job`, `Proc`, `Thread`, `VmSpace`, `VmObj`, `Port`, `GFS`) and zero-POSIX / zero-systemd architecture.
+> **Clean-Room Note:** Where upstream carries Linux/GTK quirks (e.g., requiring an application restart to change the refresh interval or chart line smoothing, coupling panel indicators over D-Bus, reading `/proc` directly, or embedding a `systemd-journald` Logs tab), this specification records the behavioral intent and defines the clean, native Emerald requirement.
 
 ---
 
@@ -24,26 +24,26 @@
 
 ## 1. Overview, Scope & Architectural Alignment
 
-**Monitor** (`System Monitor`, `/apps/Monitor.app`) is Rayquaza's interactive system telemetry, process/application inspection, and resource diagnostics utility. It answers four everyday user questions in plain English:
+**Monitor** (`System Monitor`, `/apps/Monitor.app`) is Emerald's interactive system telemetry, process/application inspection, and resource diagnostics utility. It answers four everyday user questions in plain English:
 
 1. **What is running right now?** — A live, searchable, sortable table of running processes and isolated `.app` bundles, paired with a detailed per-process inspector (CPU/memory sparklines, memory & I/O breakdown, open handles/files/capabilities) and safe lifecycle controls (`Shut Down…`, `Force Quit…`, `Launch`).
 2. **How are hardware and storage resources being used?** — Real-time visualizations and structural breakdowns for Processor (overall + per-core telemetry), Memory (physical, private `VmObj`, shared RO `VmObj`, DMA-pinned, zero-overcommit headroom), GFS Copy-on-Write Storage (capacity, allocated/free blocks, directory breakdown, R/W throughput), Network, and Graphics.
-3. **What hardware and security guarantees is this machine running under?** — A concise System & Hardware summary reporting CPU architecture (`x86_64` / `aarch64`), core topology, kernel version, monotonic uptime, core Rayquaza stack, and active Groudon kernel security invariants (`0 RWX Pages`, `stack_max <= 12 KiB`, `Zero Ambient Root`, `Isolated Per-App Jobs`).
+3. **What hardware and security guarantees is this machine running under?** — A concise System & Hardware summary reporting CPU architecture (`x86_64` / `aarch64`), core topology, kernel version, monotonic uptime, core Emerald stack, and active Ruby kernel security invariants (`0 RWX Pages`, `stack_max <= 12 KiB`, `Zero Ambient Root`, `Isolated Per-App Jobs`).
 4. **How is the system behaving in the background?** — Optional lightweight summary telemetry surfaced in the **Wingull** top panel when enabled by the user.
 
 ### Clean-Room Adaptations from Upstream (`stsdc/monitor`)
 
-| Upstream Linux / Pantheon Concept | Rayquaza / Groudon Native Equivalent |
+| Upstream Linux / Pantheon Concept | Emerald / Ruby Native Equivalent |
 | :--- | :--- |
-| `/proc/<pid>/*`, `libgtop`, POSIX `UID`, `SIGTERM`/`SIGKILL` | Capability-gated kernel `handle_inspect(SYSINFO_*)`, `GroudonSysPage`, Rayquaza session process snapshots, polite close (`event.close_requested` / `"stop"` control message) and `proc_kill` / `job_kill` (`RIGHT_KILL`) |
-| `systemd-journald` **Logs** tab | **Omitted from v1 core navigation** (Groudon has no `systemd` or ambient journal daemon). Fault diagnostics belong to per-process `FaultRecord` inspection or a dedicated future Event/Fault viewer. |
-| Wingpanel plugin communicating over D-Bus | Scoped Rayquaza panel telemetry channel to **Wingull** (`wingull.gex`); zero D-Bus dependency |
-| GSettings / dconf (`io.elementary.monitor.settings`) | Human-readable TOML settings persisted via Rayquaza settings storage (`/settings/monitor.toml` or `[monitor]` section in `/settings/desktop.toml`) |
+| `/proc/<pid>/*`, `libgtop`, POSIX `UID`, `SIGTERM`/`SIGKILL` | Capability-gated kernel `handle_inspect(SYSINFO_*)`, `RubySysPage`, Emerald session process snapshots, polite close (`event.close_requested` / `"stop"` control message) and `proc_kill` / `job_kill` (`RIGHT_KILL`) |
+| `systemd-journald` **Logs** tab | **Omitted from v1 core navigation** (Ruby has no `systemd` or ambient journal daemon). Fault diagnostics belong to per-process `FaultRecord` inspection or a dedicated future Event/Fault viewer. |
+| Wingpanel plugin communicating over D-Bus | Scoped Emerald panel telemetry channel to **Wingull** (`wingull.exe`); zero D-Bus dependency |
+| GSettings / dconf (`io.elementary.monitor.settings`) | Human-readable TOML settings persisted via Emerald settings storage (`/settings/monitor.toml` or `[monitor]` section in `/settings/desktop.toml`) |
 | Update frequency & smooth-lines changes marked *"Requires restart"* | **Instant Apply:** Re-arms the `Port` timer (`port_timer`) and re-renders charts immediately without restarting the application |
 | Flatpak / `.desktop` matching heuristics | Authoritative `/apps/*.app` bundle discovery and `app.toml` metadata (`name`, `identifier`, `icon`, `runtime`, `permissions`) |
 
 ### Capability & Isolation Contract
-- `Monitor.app` runs in its own isolated `Proc`, `VmSpace`, `Job`, and handle table hosted on the shared read-only `milotic.gex` runner.
+- `Monitor.app` runs in its own isolated `Proc`, `VmSpace`, `Job`, and handle table hosted on the shared read-only `milotic.exe` runner.
 - Standard slots (`Slot 0..6`): self `Proc`/`VmSpace`/`Job`, `H_APP_WINDOW`, `H_APP_FONTS`, `H_APP_ICONS`, `H_APP_BUNDLE`.
 - Declared optional permissions in `app.toml`:
   - `system_settings` — reading/writing Monitor preferences, querying session telemetry, launching apps, and toggling the Wingull indicator.
@@ -63,7 +63,7 @@
 
 ### 2.2 Window Geometry & Layout Chrome
 - **Default size:** `800 × 640` logical pt (`min-width: 620`, `min-height: 420`, user-resizable).
-- **Theme reactivity:** Dynamically follows Rayquaza Light/Dark style, active Aqua accent palette, `:backdrop` unfocused dimming, and live Porygon Q16.16 Retina scaling (`100%`–`300%`) without restart.
+- **Theme reactivity:** Dynamically follows Emerald Light/Dark style, active Aqua accent palette, `:backdrop` unfocused dimming, and live Porygon Q16.16 Retina scaling (`100%`–`300%`) without restart.
 - **Vertical Window Structure (top to bottom):**
   1. **CSD HeaderBar (`<header-bar>`):**
      - **Start (left in LTR):**
@@ -116,8 +116,8 @@
   - **Type-to-search (key capture):** While **`Processes`** is active and no modal dialog or text control has focus, typing any printable non-modifier character automatically focuses the search field and inserts that character.
 - **Matching rules:**
   - Case-insensitive substring match (`OR` across fields) against:
-    1. **Display Name** (e.g., `"Files"`, `"Terminal"`, `"porygon.gex"`).
-    2. **Command / Bundle Path** (e.g., `"/apps/Files.app"`, `"milotic.gex"`).
+    1. **Display Name** (e.g., `"Files"`, `"Terminal"`, `"porygon.exe"`).
+    2. **Command / Bundle Path** (e.g., `"/apps/Files.app"`, `"milotic.exe"`).
     3. **PID or Job ID** formatted as decimal string (e.g., `"14"`, `"job:3"`).
   - Leading/trailing whitespace is trimmed; an empty query shows all entries.
 - **Selection preservation:**
@@ -167,15 +167,15 @@ The **Processes** view uses a horizontal **Split Pane** (`<split-pane>`):
 
 ### 4.1 Tabular Process & Application List
 - **Row Sourcing & Resolution:**
-  - Live processes are enumerated from the Rayquaza session / kernel inspection table, filtering out non-schedulable idle placeholders.
-  - Each process is matched against `/apps/*.app` bundle metadata (`app.toml` + `icon.gvec`) so graphical apps display their friendly name (e.g., **`Files`**, **`Settings`**, **`Terminal`**) and crisp 16pt GVEC app icon instead of a raw `milotic.gex` runner name.
-  - Native system services (`overseer.gex`, `rayquaza.gex`, `porygon.gex`, `wingull.gex`, `pelipper.gex`, `network.gex`) display their canonical service name and symbolic system icon (`application-x-executable` or service-specific symbolic icon).
+  - Live processes are enumerated from the Emerald session / kernel inspection table, filtering out non-schedulable idle placeholders.
+  - Each process is matched against `/apps/*.app` bundle metadata (`app.toml` + `icon.vex`) so graphical apps display their friendly name (e.g., **`Files`**, **`Settings`**, **`Terminal`**) and crisp 16pt VEX app icon instead of a raw `milotic.exe` runner name.
+  - Native system services (`overseer.exe`, `emerald.exe`, `porygon.exe`, `wingull.exe`, `pelipper.exe`, `network.exe`) display their canonical service name and symbolic system icon (`application-x-executable` or service-specific symbolic icon).
   - Child helper processes belonging to a parent `.app` `Job` inherit the app's icon/grouping context where applicable.
 - **Columns (non-reorderable, tabular numeric alignment):**
 
 | Column | Alignment | Width Behavior | Display Format | Default Sort |
 | :--- | :---: | :--- | :--- | :--- |
-| **Process Name** | Start | Expands (`grow = 1`) | `16 pt` GVEC icon + primary display name (middle/end ellipsized) | Ascending (case-insensitive alphabetical) |
+| **Process Name** | Start | Expands (`grow = 1`) | `16 pt` VEX icon + primary display name (middle/end ellipsized) | Ascending (case-insensitive alphabetical) |
 | **CPU** | End | Fixed (`~68 pt`) | Integer percentage (`0%`–`100%`, tabular numerals; `"—"` if counter static) | Descending |
 | **Memory** | End | Fixed (`~96 pt`) | Private/resident committed RAM formatted in IEC units (`512 KiB`, `14.2 MiB`, `1.1 GiB`; `"—"` if unavailable) | Descending |
 | **PID / Job** | End | Fixed (`~80 pt`) | Numeric `PID` (e.g., `12`, tooltip shows `Job #<id>`) | Descending (or Ascending on toggle) |
@@ -195,10 +195,10 @@ The **Processes** view uses a horizontal **Split Pane** (`<split-pane>`):
     - **`Force Quit…`** (`Ctrl+K`, destructive styling, disabled if outside caller's authority)
 
 ### 4.2 Installed Applications Launcher Section (`.app` Integration)
-Because Groudon apps are self-contained drag-and-drop `/apps/*.app` bundles with zero central registry:
+Because Ruby apps are self-contained drag-and-drop `/apps/*.app` bundles with zero central registry:
 - When a user views **Processes** (or switches a subtle filter/section toggle between **Running Processes** and **Installed Applications**, or scrolls to the **Installed Apps** section when live kernel process enumeration is unavailable):
-  - Every discovered `/apps/*.app` bundle displays its icon, display name, runtime/isolation descriptor (`Kahlua 5.5 • Shared RO milotic.gex • Isolated Job` or `Native GEX1 • Strict W^X`), declared `app.toml` capability summary (`permissions = [...]`), running status indicator (dot + instance count if running), and an inline **`Launch`** button.
-  - Clicking **`Launch`** requests Rayquaza to spawn an independent isolated `Proc`/`VmSpace`/`Job` for `/apps/<Name>.app` and displays a confirmation toast (`"Launching /apps/<Name>.app"`).
+  - Every discovered `/apps/*.app` bundle displays its icon, display name, runtime/isolation descriptor (`Kahlua 5.5 • Shared RO milotic.exe • Isolated Job` or `Native EXE1 • Strict W^X`), declared `app.toml` capability summary (`permissions = [...]`), running status indicator (dot + instance count if running), and an inline **`Launch`** button.
+  - Clicking **`Launch`** requests Emerald to spawn an independent isolated `Proc`/`VmSpace`/`Job` for `/apps/<Name>.app` and displays a confirmation toast (`"Launching /apps/<Name>.app"`).
 
 ### 4.3 Process Inspector Detail Pane
 Populated whenever a process/app row is selected, laid out vertically with `12 pt` outer padding:
@@ -219,7 +219,7 @@ Populated whenever a process/app row is selected, laid out vertically with `12 p
      - `PID` (numeric process ID)
      - `JOB` (owning `Job` ID & hierarchy depth)
      - `THR` (active thread count)
-     - `RUNTIME` (`Native GEX1` or `Kahlua 5.5`)
+     - `RUNTIME` (`Native EXE1` or `Kahlua 5.5`)
      - `SCOPE` badge (`Session` standard tint, `System` / `PID 1` distinct highlight tint with tooltip explaining capability boundary)
 3. **Separator (`1 pt` subtle horizontal divider)**
 4. **Per-Process CPU & Memory Sparklines (2-column equal grid):**
@@ -227,11 +227,11 @@ Populated whenever a process/app row is selected, laid out vertically with `12 p
    - **Memory:** `H4` heading `RAM: <X.X>%` above a `60 pt`-tall rolling area chart (last **30 samples**).
    - *Graceful degradation:* Hidden or replaced with a concise static summary (`"Live per-process sampling unavailable"`) when inspecting an out-of-scope system process or on Tier 0 static builds.
 5. **Memory & I/O Breakdown Grid:**
-   - **Memory Breakdown (Groudon `VmSpace` / `Job` accounting):**
+   - **Memory Breakdown (Ruby `VmSpace` / `Job` accounting):**
      - **Private Committed:** Bytes backed by private anonymous `VmObj`s billed to this `Job`.
-     - **Shared RO Code/Assets:** Bytes mapped from immutable shared `VmObj`s (`milotic.gex`, `fonts.gfnt`, `icons.gvp`, `VMO_KIND_FILE_RO`).
-     - **Job Quota:** `<used> / <limit>` with subtle percentage readout (reflecting Groudon's dual-gate zero-overcommit quota).
-     - **DMA Pinned:** Bytes pinned in active `DmaBuf`s (shown when `> 0`, e.g., for `porygon.gex` or `network.gex`).
+     - **Shared RO Code/Assets:** Bytes mapped from immutable shared `VmObj`s (`milotic.exe`, `fonts.glyf`, `icons.vpk`, `VMO_KIND_FILE_RO`).
+     - **Job Quota:** `<used> / <limit>` with subtle percentage readout (reflecting Ruby's dual-gate zero-overcommit quota).
+     - **DMA Pinned:** Bytes pinned in active `DmaBuf`s (shown when `> 0`, e.g., for `porygon.exe` or `network.exe`).
    - **I/O Statistics:**
      - **Read / Written:** Cumulative read bytes (`go-up-symbolic`) and written bytes (`go-down-symbolic`) formatted in IEC units (`B`, `KiB`, `MiB`, `GiB`).
      - **IPC / Port Activity** *(when exposed)*: Pending/completed `Port` operations or `ChannelEnd` messages.
@@ -239,13 +239,13 @@ Populated whenever a process/app row is selected, laid out vertically with `12 p
    - Scrollable table (`max-height: 250 pt`) titled **`Handles, Files & Capabilities`**.
    - Lists the process's inspected handle table entries and declared `app.toml` capabilities:
      - **Slot / Type:** e.g., `Slot 3 · ChannelEnd`, `Slot 4 · VmObj (RO)`, `Slot 7 · Dir`, `File (RO/RW)`.
-     - **Target / Capability:** Plain-English description or confined path (e.g., `H_APP_WINDOW → porygon.gex`, `fonts.gfnt (RO)`, `icons.gvp (RO)`, `storage_folder → /home`, `/apps/Files.app/main.lua`).
+     - **Target / Capability:** Plain-English description or confined path (e.g., `H_APP_WINDOW → porygon.exe`, `fonts.glyf (RO)`, `icons.vpk (RO)`, `storage_folder → /home`, `/apps/Files.app/main.lua`).
      - **Rights:** Compact rights summary (`R`, `RW`, `R·EXEC`, `WAIT`, `INSPECT`).
    - **Scroll-stability invariant:** The handles/files list refreshes on **row selection** and on **manual refresh (`F5`)**, rather than rebuilding and resetting scroll position on every 2-second timer tick.
 7. **Process Action Bar (bottom, right-aligned, homogeneous button widths):**
    - **`Shut Down…`** (`Ctrl+E`) — standard button, tooltip displays shortcut `Ctrl+E`.
    - **`Force Quit…`** (`Ctrl+K`) — destructive-styled button (Red accent), tooltip displays shortcut `Ctrl+K`.
-   - **Authority gating:** Both buttons are hidden or disabled when the selected process is outside `Monitor.app`'s granted `RIGHT_KILL` / session authority (e.g., `overseer.gex` PID 1, kernel jobs, or `Monitor.app` itself — or if selecting `Monitor.app`, `Shut Down…` prompts cleanly to quit Monitor).
+   - **Authority gating:** Both buttons are hidden or disabled when the selected process is outside `Monitor.app`'s granted `RIGHT_KILL` / session authority (e.g., `overseer.exe` PID 1, kernel jobs, or `Monitor.app` itself — or if selecting `Monitor.app`, `Shut Down…` prompts cleanly to quit Monitor).
 
 ### 4.4 Process Termination Confirmation Dialogs
 Both actions always require explicit confirmation via a modal `<dialog>` transient to the main window (following Apple HIG forgiving-dialog ergonomics):
@@ -255,7 +255,7 @@ Both actions always require explicit confirmation via a modal `<dialog>` transie
    - **Primary Title:** `"Ask “<Application Name>” to shut down?"`
    - **Secondary Body:** `"The application will be asked to finish saving and close cleanly. Unresponsive applications may ignore this request."`
    - **Buttons:** `Cancel` (default/safe on `Esc`), **`Shut Down`** (suggested accent style).
-   - **On Confirm:** Sends a polite close request (`event.close_requested` via Rayquaza/Porygon, or `"stop"` over the service control `ChannelEnd`) and shows a confirmation toast (`"Asked “<Name>” to shut down"`).
+   - **On Confirm:** Sends a polite close request (`event.close_requested` via Emerald/Porygon, or `"stop"` over the service control `ChannelEnd`) and shows a confirmation toast (`"Asked “<Name>” to shut down"`).
 2. **Force Quit (Immediate Termination — `Ctrl+K`):**
    - **Icon:** `computer-fail` with `process-stop` badge.
    - **Primary Title:** `"Force “<Application Name>” to quit immediately?"`
@@ -290,8 +290,8 @@ The **System** view is a vertically scrollable stack of full-width resource card
 - **Processor Info Popover (triggered by `dialog-information` button, `400 × 300 pt`):**
   Segmented stack switcher with three tabs:
   1. **`General`:** Architecture (`x86_64` / `aarch64`), Model / Family / Stepping (or ARM Implementer / Part / Revision), Online Cores, Page Granule (`4 KiB` / `16 KiB` / `64 KiB`), Cache hierarchy (`L1 Instruction`, `L1 Data`, `L2`, `L3` with cluster multipliers), Physical/Virtual address widths, Scheduler policy (`Job`-Fair SMP, `4 ms` quantum).
-  2. **`Features`:** Scrollable list of active ISA features decoded from `GroudonSysPage.cpu_features` (each row showing a monospace pill flag on the left + plain-English description on the right, e.g., `avx2`, `aes`, `neon`, `crc32`).
-  3. **`Security` (refining upstream `Bugs`):** Active hardware vulnerability mitigations and Groudon architectural invariants (e.g., `NX / XD`, `SMEP/SMAP` or `PXN/PAN`, `W^X Sealed Executables`, `IOMMU/SMMU DMA Isolation`).
+  2. **`Features`:** Scrollable list of active ISA features decoded from `RubySysPage.cpu_features` (each row showing a monospace pill flag on the left + plain-English description on the right, e.g., `avx2`, `aes`, `neon`, `crc32`).
+  3. **`Security` (refining upstream `Bugs`):** Active hardware vulnerability mitigations and Ruby architectural invariants (e.g., `NX / XD`, `SMEP/SMAP` or `PXN/PAN`, `W^X Sealed Executables`, `IOMMU/SMMU DMA Isolation`).
 
 ### 5.2 Memory & VMO / Swap Card
 - **Header:** Title **`Memory`**, subtitle showing total physical RAM and page frame count (e.g., `"256 MiB • 65,536 × 4 KiB frames • Strict W^X"`).
@@ -300,9 +300,9 @@ The **System** view is a vertically scrollable stack of full-width resource card
   - Headline **`UTILIZATION`**: `<N>%` (`H2`).
   - **Breakdown Grid (2 rows × 4 columns of selectable pill tiles, IEC binary units `KiB` / `MiB` / `GiB`):**
     - Column 0: **`Used`** (private committed `VmObj`s) / **`Total`** (total physical RAM)
-    - Column 1: **`Shared`** (shared immutable RO `VmObj`s: `milotic.gex`, `fonts.gfnt`, `icons.gvp`, `VMO_KIND_FILE_RO`) / **`Buffered`** (I/O & `ByteStream` buffers)
+    - Column 1: **`Shared`** (shared immutable RO `VmObj`s: `milotic.exe`, `fonts.glyf`, `icons.vpk`, `VMO_KIND_FILE_RO`) / **`Buffered`** (I/O & `ByteStream` buffers)
     - Column 2: **`Cached`** (clean file page cache) / **`Locked / DMA`** (pinned `DmaBuf` & kernel frames)
-    - Column 3: **`Swap Total`** / **`Swap Used`** (displays `N/A` cleanly when swap is disabled under Groudon's zero-overcommit policy; optionally reports **`Free / Admissible`** headroom alongside).
+    - Column 3: **`Swap Total`** / **`Swap Used`** (displays `N/A` cleanly when swap is disabled under Ruby's zero-overcommit policy; optionally reports **`Free / Admissible`** headroom alongside).
 
 ### 5.3 Storage / Disk Card (GFS Copy-on-Write Volume)
 - **Header:** Title **`Storage`**, subtitle showing filesystem identity & scanned roots (e.g., `"GFS Copy-on-Write • Scanned / · /apps · /settings · /home"`), trailing badge showing block size (`4 KiB Blocks`).
@@ -322,13 +322,13 @@ The **System** view is a vertically scrollable stack of full-width resource card
     - Series 1: **`Write`** (Blue pill, formatted `<size>/s` in IEC units).
   - Hidden cleanly on Tier 0 when live block throughput counters are not yet exposed.
 
-### 5.4 Network Card (Conditional on `network.gex` Telemetry)
+### 5.4 Network Card (Conditional on `network.exe` Telemetry)
 - **Header:** Title **`Network`**, optional active interface subtitle (e.g., `VirtIO-Net · Up`).
 - **Dual-Series Auto-Scaling Rolling Chart:**
   - **`DOWN`** (Blue pill) — formatted bit rate (`b/s`, `Kb/s`, `Mb/s`, `Gb/s`).
   - **`UP`** (Green pill) — formatted bit rate.
 - **Exclusion rule:** Loopback and internal tunnel interfaces are excluded from aggregate external bandwidth totals (matching upstream behavior).
-- **Graceful absence:** When `network.gex` telemetry is offline or ungranted, collapses to a single compact status row (`"Network telemetry unavailable — service inactive or not granted"`) rather than rendering a flat empty chart.
+- **Graceful absence:** When `network.exe` telemetry is offline or ungranted, collapses to a single compact status row (`"Network telemetry unavailable — service inactive or not granted"`) rather than rendering a flat empty chart.
 
 ### 5.5 Graphics & Display Card (Conditional)
 - **When hardware GPU utilization/VRAM/thermal counters are exposed:**
@@ -338,21 +338,21 @@ The **System** view is a vertically scrollable stack of full-width resource card
 
 ### 5.6 System, Hardware & Kernel Security Summary Card
 Positioned cleanly within the **System** view (as the overview/footer card or dedicated Hardware & Security section):
-- **OS & Session Banner:** `56 × 56 pt` Groudon/Monitor GVEC artwork, title **`Groudon OS & Rayquaza Desktop`**, version badge (`Groudon <version>`), architecture pill (`x86_64` / `aarch64`), live **Uptime** readout (`Xd Xh Xm Xs` computed from `GroudonSysPage` monotonic clock / `clock_monotonic()`), and online CPU / RAM summary line.
+- **OS & Session Banner:** `56 × 56 pt` Ruby/Monitor VEX artwork, title **`Ruby OS & Emerald Desktop`**, version badge (`Ruby <version>`), architecture pill (`x86_64` / `aarch64`), live **Uptime** readout (`Xd Xh Xm Xs` computed from `RubySysPage` monotonic clock / `clock_monotonic()`), and online CPU / RAM summary line.
 - **Kernel Security Invariants Card:** Verified green check pills (`object-select-symbolic`):
   - `0 RWX Pages` (strict W^X `GEX1` + alias-safe `vmobj_seal_exec`)
   - `Stack <= 12 KiB` (machine-checked Kyogre `stack_max` contract)
   - `Zero Ambient Root` (12-object capability handle tables, no `fork()` / no POSIX signals)
   - `Isolated Per-App Jobs` (independent `Proc`/`VmSpace`/`Job` quota per `.app`)
   - `Dual-Gate Zero-Overcommit` (upfront `Job` + PMM admission, no OOM killer)
-- **Core Architecture Stack Reference:** Scannable key-value rows summarizing the active layers (`Groudon Kernel L0–L5`, `overseer PID 1`, `Porygon Pure-CSD`, `Milotic UI`, `Kahlua 5.5 VM`, `GVEC v1`).
+- **Core Architecture Stack Reference:** Scannable key-value rows summarizing the active layers (`Ruby Kernel L0–L5`, `overseer PID 1`, `Porygon Pure-CSD`, `Milotic UI`, `Kahlua 5.5 VM`, `VEX v1`).
 
 ---
 
 ## 6. Wingull Top-Panel Indicator & Background Mode
 
 When **Show in panel** (`indicator_enabled == true`) is enabled in Preferences:
-- `Monitor.app` publishes compact serialized telemetry snapshots on each update tick to **Wingull** (`wingull.gex`) over a scoped Rayquaza shell channel (zero D-Bus).
+- `Monitor.app` publishes compact serialized telemetry snapshots on each update tick to **Wingull** (`wingull.exe`) over a scoped Emerald shell channel (zero D-Bus).
 - **Session-only visibility:** The indicator appears only inside an active user desktop session (never on lock/greeter screens).
 - **Panel Display Groups:** Metrics are grouped cleanly with a leading symbolic icon per subsystem; a group is visible if and only if at least one metric checkbox inside that group is enabled:
   1. **CPU Group (`cpu-symbolic`):** Percentage (`42%`), Frequency (`3.40 GHz`), Temperature (`54 °C`).
@@ -413,7 +413,7 @@ Every exceptional condition presents plain-English, non-alarmist feedback withou
   - `Shut Down…` and `Force Quit…` buttons are disabled/hidden (never shown active only to fail on click).
 - **Missing `storage_folder` capability:**
   - GFS Storage card honestly reports `"Volume mounted (storage_folder handle unavailable)"` and `0.0%` without failing.
-  - Installed Applications list falls back gracefully to the standard Rayquaza session app launchers with caption `"Standard Rayquaza session launchers (grant storage_folder for live /apps directory scan)"`.
+  - Installed Applications list falls back gracefully to the standard Emerald session app launchers with caption `"Standard Emerald session launchers (grant storage_folder for live /apps directory scan)"`.
 - **Missing `system_settings` capability:**
   - Preferences popover shows a dim inline notice `"Settings are read-only in this session"` and applies changes for the current session in memory without crashing.
 
@@ -432,18 +432,18 @@ Every exceptional condition presents plain-English, non-alarmist feedback withou
 
 ## 9. Telemetry Capability Tiers & Graceful Degradation
 
-Because Groudon's kernel telemetry ABI (`SYSINFO_*`, per-CPU scheduler counters, and session process enumeration) evolves incrementally across bring-up milestones while `Monitor.app` ships immediately in the desktop image, `Monitor.app` enforces a strict **Honesty Invariant**:
+Because Ruby's kernel telemetry ABI (`SYSINFO_*`, per-CPU scheduler counters, and session process enumeration) evolves incrementally across bring-up milestones while `Monitor.app` ships immediately in the desktop image, `Monitor.app` enforces a strict **Honesty Invariant**:
 
 > **Never fabricate synthetic percentages, fake noise waves, or hardcoded dummy processes.** Every number displayed must come from a real kernel, filesystem, or session source; when a live counter is absent, the UI degrades cleanly to honest structural telemetry.
 
-| Subsystem / Feature | **Tier 0 — Static / Snapshot Baseline** *(current `milotic.gex` ABI)* | **Tier 1 — Session-Live Telemetry** *(Rayquaza + `port_timer`)* | **Tier 2 — Full Kernel Counters** *(`SYSINFO_*` + `RIGHT_INSPECT`/`RIGHT_KILL`)* |
+| Subsystem / Feature | **Tier 0 — Static / Snapshot Baseline** *(current `milotic.exe` ABI)* | **Tier 1 — Session-Live Telemetry** *(Emerald + `port_timer`)* | **Tier 2 — Full Kernel Counters** *(`SYSINFO_*` + `RIGHT_INSPECT`/`RIGHT_KILL`)* |
 | :--- | :--- | :--- | :--- |
 | **Refresh Mechanism** | Manual refresh (`F5` / button) + on-open snapshot | Automatic `port_timer` (`1s`–`5s`, 0% idle CPU) + manual `F5` | Automatic `port_timer` (`1s`–`5s`, 0% idle CPU) + manual `F5` |
-| **Processor (CPU)** | Live `GroudonSysPage` arch (`x86_64`/`aarch64`), online core count, `Port`-blocked idle policy, Retina scale | + Live monotonic uptime (`GroudonSysPage` SeqLock clock) | + Overall CPU %, per-core utilization pills & stacked area chart, frequency & temperature mini-charts, CPU features popover |
-| **Memory** | Live `GroudonSysPage` total physical MiB, 4 KiB frame count, `0 RWX Pages`, per-app `VmSpace` invariants | + Aggregate session app count & job isolation posture | + Live Used / Shared RO / Cached / Buffered / DMA-Pinned / Admissible Free breakdown + rolling chart + Status Bar `%` |
+| **Processor (CPU)** | Live `RubySysPage` arch (`x86_64`/`aarch64`), online core count, `Port`-blocked idle policy, Retina scale | + Live monotonic uptime (`RubySysPage` SeqLock clock) | + Overall CPU %, per-core utilization pills & stacked area chart, frequency & temperature mini-charts, CPU features popover |
+| **Memory** | Live `RubySysPage` total physical MiB, 4 KiB frame count, `0 RWX Pages`, per-app `VmSpace` invariants | + Aggregate session app count & job isolation posture | + Live Used / Shared RO / Cached / Buffered / DMA-Pinned / Admissible Free breakdown + rolling chart + Status Bar `%` |
 | **GFS Storage** | Real recursive GFS scan (`ui_list_dir` + `fs_volume_info`): files, directories, allocated/free 4 KiB blocks, scanned roots, usage progress bar | + Top-level directory byte breakdown + periodic re-scan on manual refresh | + Live `BlockVolume` Read/Write B/s dual-series chart + GFS checkpoint generation number |
-| **Processes & Apps** | Real `/apps/*.app` bundle discovery with runtime/isolation descriptors & working **`Launch`** buttons (fallback list if `storage_folder` absent) | + Live running desktop `.app` table from Rayquaza (Name, Icon, PID/Job, Running state), live search (`Ctrl+F`), sorting, inspector header & polite **`Shut Down…`** | + Full kernel process list, live per-process CPU % / RAM % sparklines, private/shared `VmObj` & I/O stats, open handles/files/capabilities table, and **`Force Quit…`** (`proc_kill`/`job_kill`) |
-| **Network & GPU** | Omitted cleanly (no fake `0%` charts); Display scale shown in Processor/System summary | + Porygon display resolution/scale summary | + Live `network.gex` UP/DOWN chart & GPU/VRAM/temperature cards when hardware counters exist |
+| **Processes & Apps** | Real `/apps/*.app` bundle discovery with runtime/isolation descriptors & working **`Launch`** buttons (fallback list if `storage_folder` absent) | + Live running desktop `.app` table from Emerald (Name, Icon, PID/Job, Running state), live search (`Ctrl+F`), sorting, inspector header & polite **`Shut Down…`** | + Full kernel process list, live per-process CPU % / RAM % sparklines, private/shared `VmObj` & I/O stats, open handles/files/capabilities table, and **`Force Quit…`** (`proc_kill`/`job_kill`) |
+| **Network & GPU** | Omitted cleanly (no fake `0%` charts); Display scale shown in Processor/System summary | + Porygon display resolution/scale summary | + Live `network.exe` UP/DOWN chart & GPU/VRAM/temperature cards when hardware counters exist |
 | **Wingull Indicator** | Toggle disabled with tooltip `"Requires live telemetry service"` until Tier 1/2 channel is active | + Live indicator toggle & `Show Monitor` / `Quit Monitor` popover | + Full per-metric Wingull indicator group (CPU/RAM/GPU/Network) |
 
 ### Tier Detection Rules

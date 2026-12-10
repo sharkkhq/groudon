@@ -1,20 +1,20 @@
 # Monitor (`Monitor.app`) — Visual & UX Design Specification
 
 **Document Type:** Clean-Room Visual & Interaction Design Specification  
-**Target Application:** `/apps/Monitor.app` (Rayquaza Desktop / Milotic UI Framework — UIML + Scoped CSS + Kahlua/Hydro)  
-**Visual Benchmark:** elementary OS 8 (Pantheon) System Monitor — 1:1 visual craft, proportions, typography, and direct-manipulation ergonomics, adapted natively for Groudon OS (`Job` / `Proc` / capability handles, zero POSIX/systemd cruft)  
-**Normative Companion Specs:** `docs/spec/01-architecture-and-objects.md`, `docs/spec/13-gvec-vector-format.md`, `docs/spec/14-rayquaza-architecture.md`, `docs/spec/15-milotic-uiml-and-css.md`  
+**Target Application:** `/apps/Monitor.app` (Emerald Desktop / Milotic UI Framework — UIML + Scoped CSS + Kahlua/Hydro)  
+**Visual Benchmark:** elementary OS 8 (Pantheon) System Monitor — 1:1 visual craft, proportions, typography, and direct-manipulation ergonomics, adapted natively for Ruby OS (`Job` / `Proc` / capability handles, zero POSIX/systemd cruft)  
+**Normative Companion Specs:** `docs/spec/01-architecture-and-objects.md`, `docs/spec/13-vex-vector-format.md`, `docs/spec/14-emerald-architecture.md`, `docs/spec/15-milotic-uiml-and-css.md`  
 **Status:** Authoritative Design Reference
 
 ---
 
 ## 1. Design Philosophy & Visual Identity
 
-**Monitor** gives users an immediate, calm, high-legibility view into running applications, Groudon `Job`/`Proc` isolation boundaries, and live system resource utilization—without visual clutter or dark-hacker dashboard noise:
+**Monitor** gives users an immediate, calm, high-legibility view into running applications, Ruby `Job`/`Proc` isolation boundaries, and live system resource utilization—without visual clutter or dark-hacker dashboard noise:
 
 - **Calm Pantheon precision:** Crisp `1 px` borders, subtle card elevation, generous `6 / 12 / 24 pt` HIG spacing, and monochrome-first tabular numerals so numbers never jitter between refresh ticks.
 - **Purposeful semantic color:** Resource categories carry distinct, WCAG-calibrated color identities (**Aqua Blue** for CPU, **Mint / Green** for Memory, **Orange / Purple** for Storage & I/O, **Strawberry Red** solely for destructive termination and critical load `> 90%`). All chrome selection, focus rings, and interactive accents follow the user's active desktop Aqua accent ramp.
-- **Native Groudon mental model:** Instead of Linux/POSIX concepts (`UID`, `nice`, `systemd` journals, raw file descriptors), Monitor speaks Groudon natively—surfacing `.app` bundles, `Job` quotas, capability handle counts, `VmObj` memory attribution, and W^X / DMA security invariants in plain English.
+- **Native Ruby mental model:** Instead of Linux/POSIX concepts (`UID`, `nice`, `systemd` journals, raw file descriptors), Monitor speaks Ruby natively—surfacing `.app` bundles, `Job` quotas, capability handle counts, `VmObj` memory attribution, and W^X / DMA security invariants in plain English.
 - **Zero idle waste:** Live sampling runs on a configurable `Port` timer (default `2 s`, paused automatically when the window is hidden or occluded on an inactive workspace) and repaints only dirty numeric/meter damage regions.
 
 ---
@@ -30,7 +30,7 @@ All measurements are expressed in logical points (`pt`), scaled uniformly by Por
 | **Default window size** | `800 × 640 pt` | Matches elementary OS 8 Monitor default footprint; width, height, maximized state, and active tab persist in `/settings/desktop.toml`. |
 | **Minimum window size** | `640 × 460 pt` | Hard floor preventing HeaderBar overlap (Search + `ModeButtons` + Menu) and guaranteeing clean 1-column fallback on the System card grid. |
 | **Window corner radius** | `6 pt` outer mask | Porygon pure-CSD rounded window clip with `1 px` translucent outer border and multi-layer elevation shadow (`0 pt` when maximized or tiled). |
-| **App icon** | `utilities-system-monitor` | Full-color GVEC v1 bundle icon (`/apps/Monitor.app/icon.gvec`), used in Pelipper dock, Wingull launcher, and Multitasking View. |
+| **App icon** | `utilities-system-monitor` | Full-color VEX v1 bundle icon (`/apps/Monitor.app/icon.vex`), used in Pelipper dock, Wingull launcher, and Multitasking View. |
 | **CSD HeaderBar height** | `44 pt` | Raised Pantheon top bar with subtle vertical gradient (`@header-bg-top` → `@header-bg-bottom`), `1 px` top inner highlight, and `1 px` `@border-subtle` bottom hairline. |
 | **Window controls** | Close (`×`) **far left**; Maximize (`□`) **far right** | Strict 1:1 Pantheon CSD placement (`8 pt` outer margin, `6 pt` inter-control gap; no Minimize button). |
 | **Bottom Summary Statusbar** | `30 pt` height (`Processes` view only) | Raised-border footer bar displaying live CPU, Memory, Storage/Swap, and GPU telemetry; slides smoothly away when viewing `System`. |
@@ -43,11 +43,11 @@ All measurements are expressed in logical points (`pt`), scaled uniformly by Por
 ├───────────────────────────────────────────────────┬──────────────────────────┤  1 px hairline
 │ Process / Application ▲      CPU    Memory    PID │ [48pt] Files.app     [R] │
 ├───────────────────────────────────────────────────┤        /apps/Files.app   │
-│ [24] Files                  1.2%  38.4 MiB     14 │  PID 14 · Job: rayquaza  │
-│      Job: rayquaza · 6 caps                       │  THR 2  · 6 Handles      │
+│ [24] Files                  1.2%  38.4 MiB     14 │  PID 14 · Job: emerald   │
+│      Job: emerald · 6 caps                        │  THR 2  · 6 Handles      │
 │ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓ │ ──────────────────────── │
 │ [24] Terminal               4.8%  24.1 MiB     19 │  CPU 4.8%    RAM 24.1 MiB│
-│      Job: rayquaza · 5 caps                       │  [▁▂▃▄▃▂]    [▃▃▃▃▃▃]    │
+│      Job: emerald · 5 caps                        │  [▁▂▃▄▃▂]    [▃▃▃▃▃▃]    │
 │ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓ │ ──────────────────────── │
 │ [24] Porygon                6.1%  64.0 MiB      9 │  Read/Write & Handles    │
 │      System Compositor · 12 caps                  │  ↑ 12.4 MiB  ↓ 1.8 MiB   │
@@ -71,7 +71,7 @@ All HeaderBar controls align vertically to center (`align: center`) with `6 pt` 
 | **End** | 4 | **Settings Menu** | `<button class="flat">` → `<popover>` | `28 × 28 pt` hit target, `16–20 pt` `open-menu-symbolic` (gear icon) | Tooltip: `"Settings"` + muted `"F10"`. Opens the Settings Popover anchored directly below the gear button (`position: bottom`). |
 | **End** | 5 | **Window Maximize / Restore** | CSD `<button class="flat">` | `28 × 28 pt` hit target, `16 pt` `window-maximize-symbolic` / `window-restore-symbolic` | Far-right Pantheon CSD convention. |
 
-> **Architectural Scope Note (`Processes` | `System`):** Upstream `stsdc/monitor` includes a third `Logs` tab tied to `systemd-journald`. Groudon deliberately refuses systemd and journald; therefore Rayquaza's `Monitor.app` keeps the `ModeButtons` switcher strictly focused on **`Processes`** and **`System`**, giving both views generous visual breathing room and zero dead tabs.
+> **Architectural Scope Note (`Processes` | `System`):** Upstream `stsdc/monitor` includes a third `Logs` tab tied to `systemd-journald`. Ruby deliberately refuses systemd and journald; therefore Emerald's `Monitor.app` keeps the `ModeButtons` switcher strictly focused on **`Processes`** and **`System`**, giving both views generous visual breathing room and zero dead tabs.
 
 ### 2.4 Settings Popover (`open-menu-symbolic`)
 
@@ -108,7 +108,7 @@ The table opens with a sticky **`28 pt`** header strip (`background: @table-head
 
 | Column | Header Label | Width | Alignment | Content Format |
 | :--- | :--- | :---: | :---: | :--- |
-| **1** | `Process` *(or `Application`)* | `grow: 1`, `min-width: 200 pt` | Left (`start`) | Two-line composite cell: `24 × 24 pt` app/process GVEC icon (`10 pt` trailing gap) + vertical text stack (`2 pt` gap): **Line 1:** `13 pt` SemiBold (`600`) display name (e.g., `Files`, `Terminal`, `Porygon`, `Overseer`), end-ellipsized (`…`). **Line 2:** `11 pt` Regular (`400`) `@text-secondary` subtext showing scope/capability summary (e.g., `PID 14 · Job: rayquaza · 6 handles` or `PID 1 · System Init · Protected`). |
+| **1** | `Process` *(or `Application`)* | `grow: 1`, `min-width: 200 pt` | Left (`start`) | Two-line composite cell: `24 × 24 pt` app/process VEX icon (`10 pt` trailing gap) + vertical text stack (`2 pt` gap): **Line 1:** `13 pt` SemiBold (`600`) display name (e.g., `Files`, `Terminal`, `Porygon`, `Overseer`), end-ellipsized (`…`). **Line 2:** `11 pt` Regular (`400`) `@text-secondary` subtext showing scope/capability summary (e.g., `PID 14 · Job: emerald · 6 handles` or `PID 1 · System Init · Protected`). |
 | **2** | `CPU` | `72 pt` | **Right (`end`)** | `13 pt` Regular/Medium `tabular-nums`, formatted `0.0%`–`100%` (values `>= 75%` tint to `@status-warning-text`; values `>= 90%` tint to `@status-critical-text`). |
 | **3** | `Memory` | `92 pt` | **Right (`end`)** | `13 pt` Regular `tabular-nums`, IEC binary units (`420 KiB`, `38.4 MiB`, `1.24 GiB`), representing committed private + attributed `VmObj` working set. |
 | **4** | `PID` | `64 pt` | **Right (`end`)** | `12 pt` `Roboto Mono` (`tabular-nums`), `@text-secondary` (promotes to `@selected-fg` when selected). |
@@ -132,7 +132,7 @@ Selecting any row populates the trailing Inspector Drawer (`padding: 12 pt`, scr
 
 #### A. Inspector Header (`ProcessInfoHeader`)
 - **Leading Icon + State Badge (`<overlay>`):**
-  - `48 × 48 pt` full-color `.app` GVEC icon (fallback `application-x-executable`).
+  - `48 × 48 pt` full-color `.app` VEX icon (fallback `application-x-executable`).
   - Bottom-start floating state pill (`border-radius: 99 pt`, `height: 18 pt`, `padding: 0 6 pt`, `10 pt` Bold `tabular-nums`, crisp white ink):
     - **`R`** (Running / Runnable): Aqua Blue (`#3689E6`)
     - **`W`** (Waiting on `Port` / Idle): Graphite (`#667885`)
@@ -142,11 +142,11 @@ Selecting any row populates the trailing Inspector Drawer (`padding: 12 pt`, scr
   - Hovering the state pill displays a plain-English tooltip explaining the process execution state.
 - **Title & Command Path (`gap: 2 pt`):**
   - `H2` (`16 pt` Bold, `@text-primary`, end-ellipsized): Friendly `.app` or service name (e.g., `Files`).
-  - Secondary subtitle (`11 pt` `Roboto Mono`, `@text-secondary`, selectable, end-ellipsized): Executable or bundle path (e.g., `/apps/Files.app (milotic.gex)`).
+  - Secondary subtitle (`11 pt` `Roboto Mono`, `@text-secondary`, selectable, end-ellipsized): Executable or bundle path (e.g., `/apps/Files.app (milotic.exe)`).
 - **Compact Metadata Pill Row (`wrap: wrap`, `gap: 6 pt`, `margin-top: 8 pt`):**
   - Modeled on elementary's `LabelRoundy` pattern: a small `10 pt` uppercase muted caption stacked above a `20 pt`-tall rounded pill (`border-radius: 10 pt`, `padding: 0 8 pt`, `11 pt` SemiBold `tabular-nums`, selectable text):
     - **`PID`** (`14`)
-    - **`JOB`** (`rayquaza` — neutral pill for user apps; Banana/Orange tinted pill for desktop session services; Strawberry Red pill for PID 1 `overseer` / kernel)
+    - **`JOB`** (`emerald` — neutral pill for user apps; Banana/Orange tinted pill for desktop session services; Strawberry Red pill for PID 1 `overseer` / kernel)
     - **`THREADS`** (`2`)
     - **`HANDLES`** (`6`)
     - **`RUNTIME`** (`Kahlua` / `Hydro` / `Kyogre`)
@@ -166,7 +166,7 @@ Separated from the header by a `1 px @border-subtle` horizontal rule (`margin: 1
   - Scrollable `<list-box>` (`max-height: 200 pt`, `border: 1 px @border-subtle`, `border-radius: 6 pt`, `background: @surface-well`):
     - Each row (`28 pt` height, `padding: 4 pt 8 pt`, `1 px` subtle bottom divider):
       - `14 pt` symbolic object icon (`VmObj`, `Port`, `ChannelEnd`, `Dir`, `File`, `Device`).
-      - Monospace slot/object label (`11 pt` `Roboto Mono`, `@text-primary`, e.g., `Slot 3 · H_APP_WINDOW (ChannelEnd)` or `Slot 4 · fonts.gfnt (VmObj)`).
+      - Monospace slot/object label (`11 pt` `Roboto Mono`, `@text-primary`, e.g., `Slot 3 · H_APP_WINDOW (ChannelEnd)` or `Slot 4 · fonts.glyf (VmObj)`).
       - Trailing rights pill (`10 pt` SemiBold, muted neutral, e.g., `RO`, `RW`, `IPC`).
 
 #### D. Protected Process InfoBar & Action Bar
@@ -217,7 +217,7 @@ Switching `<mode-buttons>` to **`System`** hides the HeaderBar search field and 
 │ └────────────────────────────────────┘ └───────────────────────────────────┘ │
 │ ┌────────────────────────────────────┐ ┌───────────────────────────────────┐ │
 │ │ ⌸ Storage                    33%   │ │ 🖥 Hardware & Security            │ │
-│ │   ┌──────────────────────────────┐ │ │   OS        Groudon OS (x86_64)   │ │
+│ │   ┌──────────────────────────────┐ │ │   OS        Ruby OS (x86_64)      │ │
 │ │   │ System NVMe · /dev/nvme0     │ │ │   Display   2560×1440 @ 200%      │ │
 │ │   │ 42.8 GiB / 128.0 GiB         │ │ │   W^X       ● Enforced (0 RWX)    │ │
 │ │   │ ██████████░░░░░░░░░░░░░░░░░░ │ │ │   Sandbox   ● Capability Isolated │ │
@@ -269,8 +269,8 @@ Switching `<mode-buttons>` to **`System`** hides the HeaderBar search field and 
 
 | Element | Visual & UX Specification |
 | :--- | :--- |
-| **Header Row** | Leading `20 pt` `computer-symbolic` (tinted `@text-secondary`) + `H3` title **`Hardware & Security`** (`14 pt` SemiBold) + muted `11 pt` subtitle (`Groudon Bare-Metal Host`). |
-| **Structured Spec Rows** | Clean key-value `<list-box>` (zero outer box border, `1 px @border-hairline` between rows, `28 pt` minimum row height, `padding: 4 pt 0`):<br>• **Operating System:** `Groudon OS` · `<arch>` (`x86_64` / `aarch64`)<br>• **Display & Scale:** `2560 × 1440 @ 200% (Retina Q16.16)`<br>• **Graphics Backend:** `VirtIO-GPU` / `UEFI GOP` / `RDNA`<br>• **Network (`network.gex`):** Inline compact tabular readout `↓ 1.2 Mb/s` (**Aqua Blue** glyph) · `↑ 140 Kb/s` (**Purple** glyph), or `"Offline"` muted.<br>• **Active Isolation:** `6 Jobs · 14 Procs · 84 Handles` (monochrome `tabular-nums`)<br>• **W^X Memory Protection:** Compact Green status pill (`emblem-enabled-symbolic` + `Enforced · 0 RWX Pages`)<br>• **Capability Sandbox:** Compact Green status pill (`security-high-symbolic` + `Active · Least Privilege`)<br>• **DMA / IOMMU Fencing:** Compact Green pill (`Active`) or neutral Graphite pill (`Software / VirtIO`) |
+| **Header Row** | Leading `20 pt` `computer-symbolic` (tinted `@text-secondary`) + `H3` title **`Hardware & Security`** (`14 pt` SemiBold) + muted `11 pt` subtitle (`Ruby Bare-Metal Host`). |
+| **Structured Spec Rows** | Clean key-value `<list-box>` (zero outer box border, `1 px @border-hairline` between rows, `28 pt` minimum row height, `padding: 4 pt 0`):<br>• **Operating System:** `Ruby OS` · `<arch>` (`x86_64` / `aarch64`)<br>• **Display & Scale:** `2560 × 1440 @ 200% (Retina Q16.16)`<br>• **Graphics Backend:** `VirtIO-GPU` / `UEFI GOP` / `RDNA`<br>• **Network (`network.exe`):** Inline compact tabular readout `↓ 1.2 Mb/s` (**Aqua Blue** glyph) · `↑ 140 Kb/s` (**Purple** glyph), or `"Offline"` muted.<br>• **Active Isolation:** `6 Jobs · 14 Procs · 84 Handles` (monochrome `tabular-nums`)<br>• **W^X Memory Protection:** Compact Green status pill (`emblem-enabled-symbolic` + `Enforced · 0 RWX Pages`)<br>• **Capability Sandbox:** Compact Green status pill (`security-high-symbolic` + `Active · Least Privilege`)<br>• **DMA / IOMMU Fencing:** Compact Green pill (`Active`) or neutral Graphite pill (`Software / VirtIO`) |
 
 > **Optional Discrete GPU Card:** When a supported hardware GPU/accelerator exposes utilization, VRAM, and temperature telemetry, a fifth full-width `.resource-card` (**`Graphics`**) renders below Row 2 using the exact same card grammar (Purple primary fill `#A56DE2` / `#CD9EF7`, monochrome `24 pt` utilization readout, VRAM bar, and Temperature pill).
 
@@ -322,7 +322,7 @@ All styling binds exclusively to Milotic semantic tokens (`@token` in `system.cs
 
 ## 6. Typography Scale & Spacing Rhythm
 
-### 6.1 Typography Scale (`Inter` + `Roboto Mono` via `fonts.gfnt`)
+### 6.1 Typography Scale (`Inter` + `Roboto Mono` via `fonts.glyf`)
 
 Every live numeric value (percentages, bytes, GHz, temperatures, PIDs, thread/handle counts) **must** enable **`tabular-nums`** (`font-variant-numeric: tabular-nums`) so digits maintain fixed advance width and never shimmer horizontally during live refresh.
 
@@ -349,13 +349,13 @@ Every live numeric value (percentages, bytes, GHz, temperatures, PIDs, thread/ha
 
 ---
 
-## 7. Icon Inventory (GVEC v1 / `icons.gvp`)
+## 7. Icon Inventory (VEX v1 / `icons.vpk`)
 
-All icons resolve from the shared read-only `icons.gvp` (`H_APP_ICONS`) pack compiled from upstream `elementary/icons`, plus Monitor's bundled `icon.gvec`. Monochrome `-symbolic` icons are tinted dynamically by Milotic/GVEC at render time.
+All icons resolve from the shared read-only `icons.vpk` (`H_APP_ICONS`) pack compiled from upstream `elementary/icons`, plus Monitor's bundled `icon.vex`. Monochrome `-symbolic` icons are tinted dynamically by Milotic/VEX at render time.
 
 | Icon Name | Style | Logical Size(s) | Surface / Tint Role | Where Used |
 | :--- | :---: | :---: | :--- | :--- |
-| `utilities-system-monitor` | Full-color GVEC | `48 / 64 pt` | App identity | `/apps/Monitor.app/icon.gvec`, Pelipper dock, launcher |
+| `utilities-system-monitor` | Full-color VEX | `48 / 64 pt` | App identity | `/apps/Monitor.app/icon.vex`, Pelipper dock, launcher |
 | `window-close-symbolic` | Symbolic | `16 pt` | `@text-primary` / `@text-backdrop` | HeaderBar far-left Close button |
 | `window-maximize-symbolic` | Symbolic | `16 pt` | `@text-primary` / `@text-backdrop` | HeaderBar far-right Maximize button |
 | `window-restore-symbolic` | Symbolic | `16 pt` | `@text-primary` / `@text-backdrop` | HeaderBar far-right Restore button (when maximized) |
@@ -376,7 +376,7 @@ All icons resolve from the shared read-only `icons.gvp` (`H_APP_ICONS`) pack com
 | `go-down-symbolic` | Symbolic | `14 pt` | Orange (`#D95B16` / `#FFA154`) | Process & Storage Write I/O indicator |
 | `security-high-symbolic` | Symbolic | `12 / 14 pt` | `@text-muted` / Green security pill | Protected system process indicator; Capability Sandbox row |
 | `emblem-enabled-symbolic` | Symbolic | `14 pt` | Green (`#3A9104` / `#9BDB4D`) | W^X & IOMMU active security status badges |
-| `application-x-executable` | Full-color GVEC | `24 / 48 pt` | Fallback app icon | Generic processes without a `.app` bundle `icon.gvec` |
+| `application-x-executable` | Full-color VEX | `24 / 48 pt` | Fallback app icon | Generic processes without a `.app` bundle `icon.vex` |
 | `system-run-symbolic` | Symbolic | `14 pt` | `@text-secondary` | Capability Handle list rows (`Port` / `ChannelEnd` / `VmObj`) |
 | `system-shutdown` + `dialog-question` | Full-color + badge | `48 pt` + `16 pt` | Dialog hero icon | `Shut Down` confirmation modal dialog |
 | `computer-fail` + `process-stop` | Full-color + badge | `48 pt` + `16 pt` | Dialog hero icon | `End Process` (Force Quit) confirmation modal dialog |

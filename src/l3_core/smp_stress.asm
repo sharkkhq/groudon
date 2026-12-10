@@ -361,7 +361,7 @@ region text
                         break
                     end
                     pa := r0
-                    movi @t0, typ.GROUDON_HHDM_BASE
+                    movi @t0, typ.RUBY_HHDM_BASE
                     t0 += pa
                     t1 = canary
                     t1 ~= n
@@ -575,8 +575,8 @@ end
             end
 
             // Reject if overlapping [kernel_phys_base, kernel_phys_base + kernel_size)
-            t0 = mem64[boot + bi.GroudonBootInfo.kernel_phys_base]
-            t1 = mem64[boot + bi.GroudonBootInfo.kernel_size]
+            t0 = mem64[boot + bi.RubyBootInfo.kernel_phys_base]
+            t1 = mem64[boot + bi.RubyBootInfo.kernel_size]
             t1 += t0
             if pa <u t1 then
                 if pa_end >u t0 then
@@ -585,15 +585,15 @@ end
                 end
             end
 
-            cur = mem64[boot + bi.GroudonBootInfo.mmap_phys]
-            movi @t0, typ.GROUDON_HHDM_BASE
+            cur = mem64[boot + bi.RubyBootInfo.mmap_phys]
+            movi @t0, typ.RUBY_HHDM_BASE
             cur += t0
-            cnt:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+            cnt:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
             while cnt ~= 0 do
-                t0:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                t0:32 = mem32[cur + bi.RubyMemRegion.kind]
                 if t0:32 == bi.MEM_REGION_USABLE then
-                    t0 = mem64[cur + bi.GroudonMemRegion.base]
-                    t1 = mem64[cur + bi.GroudonMemRegion.len]
+                    t0 = mem64[cur + bi.RubyMemRegion.base]
+                    t1 = mem64[cur + bi.RubyMemRegion.len]
                     t1 += t0
                     if t1 >=u t0 then
                         if t0 <=u pa then
@@ -604,7 +604,7 @@ end
                         end
                     end
                 end
-                cur += bi.GroudonMemRegion.SIZE
+                cur += bi.RubyMemRegion.SIZE
                 cnt -= 1
             end
             r0 = 0
@@ -718,7 +718,7 @@ end
                 if t0 ~= 0 then
                     t1 &= pt.PLAT_F_PSCI_HVC
                 else
-                    t1 = mem64[boot + bi.GroudonBootInfo.flags]
+                    t1 = mem64[boot + bi.RubyBootInfo.flags]
                     t1 &= bi.BOOT_FLAG_PSCI_HVC
                 end
                 addr @t0, smp_use_hvc
@@ -735,9 +735,9 @@ end
                 // ---- Step 1: Discover secondary APs ----
                 t0 = SMP_IS_ARM64
                 if t0 ~= 0 then
-                    a0 = mem64[boot + bi.GroudonBootInfo.dtb_phys]
+                    a0 = mem64[boot + bi.RubyBootInfo.dtb_phys]
                     if a0 ~= 0 then
-                        a1 = mem64[boot + bi.GroudonBootInfo.dtb_size]
+                        a1 = mem64[boot + bi.RubyBootInfo.dtb_size]
                         if a1 == 0 then
                             // Probe totalsize from first 4 KiB via temporary fw_ro window
                             mem64[stack + frame.rsdp_va] = a0
@@ -762,7 +762,7 @@ end
                             movi @t0, smp_hal.FDT_MAX_SIZE
                             if a1 <=u t0 then
                                 mem64[stack + frame.madt_len] = a1
-                                a0 = mem64[boot + bi.GroudonBootInfo.dtb_phys]
+                                a0 = mem64[boot + bi.RubyBootInfo.dtb_phys]
                                 invoke vmm.vmm_map_fw_ro
                                 if r1 == err.OK then
                                     mem64[stack + frame.madt_va] = r0
@@ -784,7 +784,7 @@ end
                 end
 
                 // ACPI RSDP -> XSDT/RSDT -> MADT ("APIC") mapping full table lengths up to 64 KiB
-                a0 = mem64[boot + bi.GroudonBootInfo.rsdp_phys]
+                a0 = mem64[boot + bi.RubyBootInfo.rsdp_phys]
                 if a0 == 0 then
                     goto .disc_done
                 end
@@ -941,7 +941,7 @@ end
                         if r1 ~= err.OK then
                             goto .done_bringup
                         end
-                        movi @t0, typ.GROUDON_HHDM_BASE
+                        movi @t0, typ.RUBY_HHDM_BASE
                         r0 += t0
                         addr @t0, ap_priv_vas
                         mem64[t0 + cid * 8] = r0
@@ -975,7 +975,7 @@ end
                     end
 
                     // Copy 16->32->64 trampoline to HHDM + tramp_pa and map identity VA tramp_pa -> PA tramp_pa RX
-                    movi @a0, typ.GROUDON_HHDM_BASE + smp_hal.AP_TRAMP_PA_X64
+                    movi @a0, typ.RUBY_HHDM_BASE + smp_hal.AP_TRAMP_PA_X64
                     invoke smp_hal.smp_copy_x64_trampoline
                     movi @a0, smp_hal.AP_TRAMP_PA_X64
                     invoke vmm.vmm_map_low_tramp
@@ -998,7 +998,7 @@ end
                     cid = 1
                     while cid <=u ap_cnt do
                         // Populate ApBootInfo mailbox at HHDM + (tramp_pa + 0x200)
-                        movi @t0, typ.GROUDON_HHDM_BASE + smp_hal.AP_MBOX_PA_X64
+                        movi @t0, typ.RUBY_HHDM_BASE + smp_hal.AP_MBOX_PA_X64
                         mem64[t0 + lt.ApBootInfo.cpu_id] = cid
                         addr @t1, ap_hw_ids
                         a1 = mem64[t1 + cid * 8]
@@ -1012,7 +1012,7 @@ end
                         mem64[t0 + lt.ApBootInfo.kstack_top] = a2
                         a0 := cid
                         invoke cpu_hal.cpu_get_local
-                        movi @t0, typ.GROUDON_HHDM_BASE + smp_hal.AP_MBOX_PA_X64
+                        movi @t0, typ.RUBY_HHDM_BASE + smp_hal.AP_MBOX_PA_X64
                         mem64[t0 + lt.ApBootInfo.cpu_local_va] = r0
                         addr @a2, ap_entry_high
                         mem64[t0 + lt.ApBootInfo.entry_va] = a2
@@ -1083,9 +1083,9 @@ end
                 else
                     // aarch64: build temporary 4-page identity TTBR0 for ap_trampoline_a64 PA and invoke PSCI CPU_ON
                     invoke smp_hal.smp_a64_tramp_va
-                    movi @t0, typ.GROUDON_KERNEL_VBASE
+                    movi @t0, typ.RUBY_KERNEL_VBASE
                     r0 -= t0
-                    t0 = mem64[boot + bi.GroudonBootInfo.kernel_phys_base]
+                    t0 = mem64[boot + bi.RubyBootInfo.kernel_phys_base]
                     r0 += t0
                     mem64[stack + frame.madt_va] = r0       // tramp_pa
 
@@ -1135,7 +1135,7 @@ end
                     mem64[stack + frame.rsdp_va] = r0       // mbox_pa
 
                     // Wire 1 identity RX leaf for tramp_pa across L0..L3
-                    movi @t1, typ.GROUDON_HHDM_BASE
+                    movi @t1, typ.RUBY_HHDM_BASE
                     a2 = mem64[stack + frame.madt_va]       // tramp_pa
                     addr_stack @a3, frame.pas
                     a0 = a2
@@ -1182,7 +1182,7 @@ end
                     while t0 <u 4 do
                         addr_stack @t1, frame.pas
                         a0 = mem64[t1 + t0 * 8]
-                        movi @t1, typ.GROUDON_HHDM_BASE
+                        movi @t1, typ.RUBY_HHDM_BASE
                         a0 += t1
                         a1 = typ.PAGE_SIZE
                         invoke smp_hal.smp_a64_clean_poc
@@ -1195,7 +1195,7 @@ end
                     mem64[stack + frame.all_acked] = t0
                     cid = 1
                     while cid <=u ap_cnt do
-                        movi @t0, typ.GROUDON_HHDM_BASE
+                        movi @t0, typ.RUBY_HHDM_BASE
                         t1 = mem64[stack + frame.rsdp_va]
                         t0 += t1
                         mem64[t0 + lt.ApBootInfo.cpu_id] = cid
@@ -1444,7 +1444,7 @@ end
                 res = err.ERR_INVAL
                 invoke smp_online_count
                 online := r0
-                movi @test_va, typ.GROUDON_VMALLOC_BASE + 0x200000
+                movi @test_va, typ.RUBY_VMALLOC_BASE + 0x200000
                 addr @t0, stress_test_va
                 mem64[t0] = test_va
 
@@ -1464,7 +1464,7 @@ end
                 end
                 pa_b := r0
 
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 movi @t1, 0x1111222233334444
                 mem64[t0 + pa_a] = t1
                 movi @t1, 0x5555666677778888

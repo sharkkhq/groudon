@@ -81,14 +81,14 @@ uefi_handoff:
 
     // Populate timer_freq_hz & bsp_hw_id while UEFI identity mapping is still active
     mrs x9, cntfrq_el0
-    str x9, [x26, bi.GroudonBootInfo.timer_freq_hz]
+    str x9, [x26, bi.RubyBootInfo.timer_freq_hz]
     mrs x9, mpidr_el1
     and w9, w9, 0x00ffffff
-    str w9, [x26, bi.GroudonBootInfo.bsp_hw_id]
+    str w9, [x26, bi.RubyBootInfo.bsp_hw_id]
 
-    // Clean kernel image, page tables, GroudonBootInfo, mmap, and handoff_trampoline_page to PoC
-    ldr x0, [x26, bi.GroudonBootInfo.kernel_phys_base]
-    ldr x1, [x26, bi.GroudonBootInfo.kernel_size]
+    // Clean kernel image, page tables, RubyBootInfo, mmap, and handoff_trampoline_page to PoC
+    ldr x0, [x26, bi.RubyBootInfo.kernel_phys_base]
+    ldr x1, [x26, bi.RubyBootInfo.kernel_size]
     bl uefi_dcache_clean_poc
 
     mov x9, (uefi.SCRATCH_BOOT_INFO_OFF >> 12)
@@ -98,13 +98,13 @@ uefi_handoff:
     sub x1, x1, x0                          // allocated PT pool bytes
     bl uefi_dcache_clean_poc
 
-    mov x0, x26                             // GroudonBootInfo + cmdline page
+    mov x0, x26                             // RubyBootInfo + cmdline page
     mov x1, 4096
     bl uefi_dcache_clean_poc
 
-    ldr x0, [x26, bi.GroudonBootInfo.mmap_phys]
-    ldr w1, [x26, bi.GroudonBootInfo.mmap_count]
-    mov x2, bi.GroudonMemRegion.SIZE
+    ldr x0, [x26, bi.RubyBootInfo.mmap_phys]
+    ldr w1, [x26, bi.RubyBootInfo.mmap_count]
+    mov x2, bi.RubyMemRegion.SIZE
     mul x1, x1, x2
     bl uefi_dcache_clean_poc
 

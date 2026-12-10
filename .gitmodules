@@ -3,61 +3,65 @@
 	url = https://github.com/sharkkhq/kahlua.git
 [submodule "user/lib/gfx"]
 	path = user/lib/gfx
-	url = https://github.com/groudon-os/gfx.git
+	url = https://github.com/sharkkhq/gfx.git
 	branch = main
-[submodule "assets/rayquaza/icons"]
-	path = assets/rayquaza/icons
-	url = https://github.com/groudon-os/icons.git
+[submodule "assets/emerald/icons"]
+	path = assets/emerald/icons
+	url = https://github.com/sharkkhq/icons.git
 	branch = main
-[submodule "user/rayquaza"]
-	path = user/rayquaza
-	url = https://github.com/groudon-os/rayquaza.git
+[submodule "user/emerald"]
+	path = user/emerald
+	url = https://github.com/sharkkhq/emerald.git
 	branch = main
 [submodule "user/lib/milotic"]
 	path = user/lib/milotic
-	url = https://github.com/groudon-os/milotic.git
+	url = https://github.com/sharkkhq/milotic.git
 	branch = main
 [submodule "user/apps/terminal"]
 	path = user/apps/terminal
-	url = https://github.com/groudon-os/terminal.git
+	url = https://github.com/sharkkhq/terminal.git
 	branch = main
 [submodule "user/apps/code"]
 	path = user/apps/code
-	url = https://github.com/groudon-os/code.git
+	url = https://github.com/sharkkhq/code.git
 	branch = main
 [submodule "user/apps/files"]
 	path = user/apps/files
-	url = https://github.com/groudon-os/files.git
+	url = https://github.com/sharkkhq/files.git
 	branch = main
 [submodule "user/apps/klink"]
 	path = user/apps/klink
-	url = https://github.com/groudon-os/klink.git
+	url = https://github.com/sharkkhq/klink.git
 	branch = main
 [submodule "user/apps/showcase"]
 	path = user/apps/showcase
-	url = https://github.com/groudon-os/showcase.git
+	url = https://github.com/sharkkhq/showcase.git
 	branch = main
 [submodule "user/apps/onboarding"]
 	path = user/apps/onboarding
-	url = https://github.com/groudon-os/onboarding.git
+	url = https://github.com/sharkkhq/onboarding.git
+	branch = main
 [submodule "user/apps/calculator"]
 	path = user/apps/calculator
-	url = https://github.com/groudon-os/calculator.git
+	url = https://github.com/sharkkhq/calculator.git
+	branch = main
 [submodule "user/apps/monitor"]
 	path = user/apps/monitor
-	url = https://github.com/groudon-os/monitor.git
+	url = https://github.com/sharkkhq/monitor.git
+	branch = main
 [submodule "user/apps/viewer"]
 	path = user/apps/viewer
-	url = https://github.com/groudon-os/viewer.git
+	url = https://github.com/sharkkhq/viewer.git
+	branch = main
 [submodule "user/gfs"]
 	path = user/gfs
-	url = https://github.com/groudon-os/gfs.git
+	url = https://github.com/sharkkhq/gfs.git
 	branch = main
-[submodule "user/gfnt"]
-	path = user/gfnt
-	url = https://github.com/groudon-os/gfnt.git
+[submodule "user/glyf"]
+	path = user/glyf
+	url = https://github.com/sharkkhq/glyf.git
 	branch = main
-[submodule "user/gvec"]
-	path = user/gvec
-	url = https://github.com/groudon-os/gvec.git
+[submodule "user/vex"]
+	path = user/vex
+	url = https://github.com/sharkkhq/vex.git
 	branch = main

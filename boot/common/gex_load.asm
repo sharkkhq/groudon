@@ -1,4 +1,4 @@
-// boot/common/gex_load.asm — Portable GEX1 kernel loader & GroudonMemRegion normalizer
+// boot/common/gex_load.asm — Portable GEX1 kernel loader & RubyMemRegion normalizer
 // Reuses Kyogre's audited freestanding std/gex.asm (zero custom executable header parser).
 // Shared across boot/direct/{x86_64_pvh,aarch64_fdt}.asm (M0) and boot/uefi/ (M2).
 
@@ -78,7 +78,7 @@ region text
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(k_base: u64, k_len: u64, k_meta: u64, a_end: u64, b_base: u64, b_end: u64, prio_a: u64, cap_v: u64), align 16
                 arr = in_arr
                 idx_i = in_cnt
-                movi @limit, typ.GROUDON_HHDM_LIMIT
+                movi @limit, typ.RUBY_HHDM_LIMIT
                 movi @pmask, typ.PAGE_MASK
                 a0 = BOOT_MMAP_CAP
                 mem64[stack + frame.cap_v] = a0
@@ -89,10 +89,10 @@ region text
                 cur = arr
                 dst = arr
                 while a0 <u idx_i do
-                    base_v = mem64[cur + bi.GroudonMemRegion.base]
-                    end_v = mem64[cur + bi.GroudonMemRegion.len]
-                    kind:32 = mem32[cur + bi.GroudonMemRegion.kind]
-                    flg:32 = mem32[cur + bi.GroudonMemRegion.flags]
+                    base_v = mem64[cur + bi.RubyMemRegion.base]
+                    end_v = mem64[cur + bi.RubyMemRegion.len]
+                    kind:32 = mem32[cur + bi.RubyMemRegion.kind]
+                    flg:32 = mem32[cur + bi.RubyMemRegion.flags]
                     if end_v ~= 0 then
                         end_v += base_v
                         if end_v >u base_v then
@@ -114,16 +114,16 @@ region text
                                 end
                             end
                             end_v -= base_v
-                            mem64[dst + bi.GroudonMemRegion.base] = base_v
-                            mem64[dst + bi.GroudonMemRegion.len] = end_v
-                            mem32[dst + bi.GroudonMemRegion.kind] = kind:32
-                            mem32[dst + bi.GroudonMemRegion.flags] = flg:32
-                            dst += bi.GroudonMemRegion.SIZE
+                            mem64[dst + bi.RubyMemRegion.base] = base_v
+                            mem64[dst + bi.RubyMemRegion.len] = end_v
+                            mem32[dst + bi.RubyMemRegion.kind] = kind:32
+                            mem32[dst + bi.RubyMemRegion.flags] = flg:32
+                            dst += bi.RubyMemRegion.SIZE
                             out_n += 1
                         end
                     end
                 .skip_entry:
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     a0 += 1
                 end
 
@@ -136,47 +136,47 @@ region text
                 idx_i = 1
                 while idx_i <u out_n do
                     cur = idx_i
-                    kind = bi.GroudonMemRegion.SIZE
+                    kind = bi.RubyMemRegion.SIZE
                     cur *= kind
                     cur += arr
-                    base_v = mem64[cur + bi.GroudonMemRegion.base]
-                    end_v = mem64[cur + bi.GroudonMemRegion.len]
-                    flg = mem64[cur + bi.GroudonMemRegion.kind]
+                    base_v = mem64[cur + bi.RubyMemRegion.base]
+                    end_v = mem64[cur + bi.RubyMemRegion.len]
+                    flg = mem64[cur + bi.RubyMemRegion.kind]
                     mem64[stack + frame.k_base] = base_v
                     mem64[stack + frame.k_len] = end_v
                     mem64[stack + frame.k_meta] = flg
-                    a0:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                    a0:32 = mem32[cur + bi.RubyMemRegion.kind]
                     invoke mmap_kind_prio
                     mem64[stack + frame.prio_a] = res
 
                     dst = cur
                     while dst >u arr do
                         cur = dst
-                        cur -= bi.GroudonMemRegion.SIZE
-                        end_v = mem64[cur + bi.GroudonMemRegion.base]
+                        cur -= bi.RubyMemRegion.SIZE
+                        end_v = mem64[cur + bi.RubyMemRegion.base]
                         if end_v <u base_v then
                             break
                         end
                         if end_v == base_v then
-                            a0:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                            a0:32 = mem32[cur + bi.RubyMemRegion.kind]
                             invoke mmap_kind_prio
                             kind = mem64[stack + frame.prio_a]
                             if res >=u kind then
                                 break
                             end
                         end
-                        mem64[dst + bi.GroudonMemRegion.base] = end_v
-                        kind = mem64[cur + bi.GroudonMemRegion.len]
-                        mem64[dst + bi.GroudonMemRegion.len] = kind
-                        flg = mem64[cur + bi.GroudonMemRegion.kind]
-                        mem64[dst + bi.GroudonMemRegion.kind] = flg
+                        mem64[dst + bi.RubyMemRegion.base] = end_v
+                        kind = mem64[cur + bi.RubyMemRegion.len]
+                        mem64[dst + bi.RubyMemRegion.len] = kind
+                        flg = mem64[cur + bi.RubyMemRegion.kind]
+                        mem64[dst + bi.RubyMemRegion.kind] = flg
                         dst = cur
                     end
-                    mem64[dst + bi.GroudonMemRegion.base] = base_v
+                    mem64[dst + bi.RubyMemRegion.base] = base_v
                     end_v = mem64[stack + frame.k_len]
-                    mem64[dst + bi.GroudonMemRegion.len] = end_v
+                    mem64[dst + bi.RubyMemRegion.len] = end_v
                     flg = mem64[stack + frame.k_meta]
-                    mem64[dst + bi.GroudonMemRegion.kind] = flg
+                    mem64[dst + bi.RubyMemRegion.kind] = flg
                     idx_i += 1
                 end
 
@@ -189,16 +189,16 @@ region text
                         break
                     end
                     cur = idx_i
-                    kind = bi.GroudonMemRegion.SIZE
+                    kind = bi.RubyMemRegion.SIZE
                     cur *= kind
                     cur += arr
                     dst = cur
-                    dst += bi.GroudonMemRegion.SIZE
+                    dst += bi.RubyMemRegion.SIZE
 
-                    base_v = mem64[cur + bi.GroudonMemRegion.base]
-                    end_v = mem64[cur + bi.GroudonMemRegion.len]
+                    base_v = mem64[cur + bi.RubyMemRegion.base]
+                    end_v = mem64[cur + bi.RubyMemRegion.len]
                     end_v += base_v
-                    kind = mem64[dst + bi.GroudonMemRegion.base]
+                    kind = mem64[dst + bi.RubyMemRegion.base]
                     if end_v <=u kind then
                         idx_i += 1
                         continue
@@ -207,14 +207,14 @@ region text
                     // Overlap: A = [base_v, end_v) at cur, B = [kind, b_end) at dst
                     mem64[stack + frame.a_end] = end_v
                     mem64[stack + frame.b_base] = kind
-                    flg = mem64[dst + bi.GroudonMemRegion.len]
+                    flg = mem64[dst + bi.RubyMemRegion.len]
                     flg += kind
                     mem64[stack + frame.b_end] = flg
 
-                    a0:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                    a0:32 = mem32[cur + bi.RubyMemRegion.kind]
                     invoke mmap_kind_prio
                     mem64[stack + frame.prio_a] = res
-                    a0:32 = mem32[dst + bi.GroudonMemRegion.kind]
+                    a0:32 = mem32[dst + bi.RubyMemRegion.kind]
                     invoke mmap_kind_prio
                     kind = mem64[stack + frame.prio_a]
 
@@ -232,7 +232,7 @@ region text
                         mem64[stack + frame.k_base] = end_v
                         flg -= end_v
                         mem64[stack + frame.k_len] = flg
-                        flg = mem64[dst + bi.GroudonMemRegion.kind]
+                        flg = mem64[dst + bi.RubyMemRegion.kind]
                         mem64[stack + frame.k_meta] = flg
                         goto .bubble_next
                     end
@@ -248,25 +248,25 @@ region text
                             goto .del_at_a1
                         end
                         // Replace E[idx_i] with B, then bubble trimmed A [b_end, a_end) forward
-                        a0 = mem64[cur + bi.GroudonMemRegion.kind]
+                        a0 = mem64[cur + bi.RubyMemRegion.kind]
                         mem64[stack + frame.k_meta] = a0
                         mem64[stack + frame.k_base] = flg
                         end_v -= flg
                         mem64[stack + frame.k_len] = end_v
 
-                        a0 = mem64[dst + bi.GroudonMemRegion.base]
-                        mem64[cur + bi.GroudonMemRegion.base] = a0
-                        a0 = mem64[dst + bi.GroudonMemRegion.len]
-                        mem64[cur + bi.GroudonMemRegion.len] = a0
-                        a0 = mem64[dst + bi.GroudonMemRegion.kind]
-                        mem64[cur + bi.GroudonMemRegion.kind] = a0
+                        a0 = mem64[dst + bi.RubyMemRegion.base]
+                        mem64[cur + bi.RubyMemRegion.base] = a0
+                        a0 = mem64[dst + bi.RubyMemRegion.len]
+                        mem64[cur + bi.RubyMemRegion.len] = a0
+                        a0 = mem64[dst + bi.RubyMemRegion.kind]
+                        mem64[cur + bi.RubyMemRegion.kind] = a0
                         goto .bubble_next
                     end
 
                     // A starts strictly before B: truncate A to [base_v, b_base)
                     a0 = kind
                     a0 -= base_v
-                    mem64[cur + bi.GroudonMemRegion.len] = a0
+                    mem64[cur + bi.RubyMemRegion.len] = a0
                     end_v = mem64[stack + frame.a_end]
                     flg = mem64[stack + frame.b_end]
                     if end_v >u flg then
@@ -276,36 +276,36 @@ region text
                             mem64[stack + frame.k_base] = flg
                             end_v -= flg
                             mem64[stack + frame.k_len] = end_v
-                            a0 = mem64[cur + bi.GroudonMemRegion.kind]
+                            a0 = mem64[cur + bi.RubyMemRegion.kind]
                             mem64[stack + frame.k_meta] = a0
 
                             a1 := out_n
                             dst = a1
-                            kind = bi.GroudonMemRegion.SIZE
+                            kind = bi.RubyMemRegion.SIZE
                             dst *= kind
                             dst += arr
                             a0 = idx_i
                             a0 += 1
                             while a1 >u a0 do
                                 cur = dst
-                                cur -= bi.GroudonMemRegion.SIZE
-                                base_v = mem64[cur + bi.GroudonMemRegion.base]
+                                cur -= bi.RubyMemRegion.SIZE
+                                base_v = mem64[cur + bi.RubyMemRegion.base]
                                 if base_v <=u flg then
                                     break
                                 end
-                                mem64[dst + bi.GroudonMemRegion.base] = base_v
-                                kind = mem64[cur + bi.GroudonMemRegion.len]
-                                mem64[dst + bi.GroudonMemRegion.len] = kind
-                                end_v = mem64[cur + bi.GroudonMemRegion.kind]
-                                mem64[dst + bi.GroudonMemRegion.kind] = end_v
+                                mem64[dst + bi.RubyMemRegion.base] = base_v
+                                kind = mem64[cur + bi.RubyMemRegion.len]
+                                mem64[dst + bi.RubyMemRegion.len] = kind
+                                end_v = mem64[cur + bi.RubyMemRegion.kind]
+                                mem64[dst + bi.RubyMemRegion.kind] = end_v
                                 dst = cur
                                 a1 -= 1
                             end
-                            mem64[dst + bi.GroudonMemRegion.base] = flg
+                            mem64[dst + bi.RubyMemRegion.base] = flg
                             end_v = mem64[stack + frame.k_len]
-                            mem64[dst + bi.GroudonMemRegion.len] = end_v
+                            mem64[dst + bi.RubyMemRegion.len] = end_v
                             end_v = mem64[stack + frame.k_meta]
-                            mem64[dst + bi.GroudonMemRegion.kind] = end_v
+                            mem64[dst + bi.RubyMemRegion.kind] = end_v
                             out_n += 1
                         end
                     end
@@ -314,20 +314,20 @@ region text
 
                 .del_at_a1:
                     dst = a1
-                    kind = bi.GroudonMemRegion.SIZE
+                    kind = bi.RubyMemRegion.SIZE
                     dst *= kind
                     dst += arr
                     a0 = a1
                     a0 += 1
                     while a0 <u out_n do
                         cur = dst
-                        cur += bi.GroudonMemRegion.SIZE
-                        base_v = mem64[cur + bi.GroudonMemRegion.base]
-                        mem64[dst + bi.GroudonMemRegion.base] = base_v
-                        end_v = mem64[cur + bi.GroudonMemRegion.len]
-                        mem64[dst + bi.GroudonMemRegion.len] = end_v
-                        flg = mem64[cur + bi.GroudonMemRegion.kind]
-                        mem64[dst + bi.GroudonMemRegion.kind] = flg
+                        cur += bi.RubyMemRegion.SIZE
+                        base_v = mem64[cur + bi.RubyMemRegion.base]
+                        mem64[dst + bi.RubyMemRegion.base] = base_v
+                        end_v = mem64[cur + bi.RubyMemRegion.len]
+                        mem64[dst + bi.RubyMemRegion.len] = end_v
+                        flg = mem64[cur + bi.RubyMemRegion.kind]
+                        mem64[dst + bi.RubyMemRegion.kind] = flg
                         dst = cur
                         a0 += 1
                     end
@@ -338,7 +338,7 @@ region text
                     a1 = idx_i
                     a1 += 1
                     dst = a1
-                    kind = bi.GroudonMemRegion.SIZE
+                    kind = bi.RubyMemRegion.SIZE
                     dst *= kind
                     dst += arr
                     base_v = mem64[stack + frame.k_base]
@@ -346,24 +346,24 @@ region text
                     a0 += 1
                     while a0 <u out_n do
                         cur = dst
-                        cur += bi.GroudonMemRegion.SIZE
-                        end_v = mem64[cur + bi.GroudonMemRegion.base]
+                        cur += bi.RubyMemRegion.SIZE
+                        end_v = mem64[cur + bi.RubyMemRegion.base]
                         if end_v >=u base_v then
                             break
                         end
-                        mem64[dst + bi.GroudonMemRegion.base] = end_v
-                        kind = mem64[cur + bi.GroudonMemRegion.len]
-                        mem64[dst + bi.GroudonMemRegion.len] = kind
-                        flg = mem64[cur + bi.GroudonMemRegion.kind]
-                        mem64[dst + bi.GroudonMemRegion.kind] = flg
+                        mem64[dst + bi.RubyMemRegion.base] = end_v
+                        kind = mem64[cur + bi.RubyMemRegion.len]
+                        mem64[dst + bi.RubyMemRegion.len] = kind
+                        flg = mem64[cur + bi.RubyMemRegion.kind]
+                        mem64[dst + bi.RubyMemRegion.kind] = flg
                         dst = cur
                         a0 += 1
                     end
-                    mem64[dst + bi.GroudonMemRegion.base] = base_v
+                    mem64[dst + bi.RubyMemRegion.base] = base_v
                     end_v = mem64[stack + frame.k_len]
-                    mem64[dst + bi.GroudonMemRegion.len] = end_v
+                    mem64[dst + bi.RubyMemRegion.len] = end_v
                     flg = mem64[stack + frame.k_meta]
-                    mem64[dst + bi.GroudonMemRegion.kind] = flg
+                    mem64[dst + bi.RubyMemRegion.kind] = flg
                 end
 
                 // Pass 4: inward-trim USABLE to 4 KiB post-split & coalesce adjacent identical-kind regions
@@ -372,10 +372,10 @@ region text
                 cur = arr
                 dst = arr
                 while limit <u out_n do
-                    base_v = mem64[cur + bi.GroudonMemRegion.base]
-                    end_v = mem64[cur + bi.GroudonMemRegion.len]
-                    kind:32 = mem32[cur + bi.GroudonMemRegion.kind]
-                    flg = mem64[cur + bi.GroudonMemRegion.kind]
+                    base_v = mem64[cur + bi.RubyMemRegion.base]
+                    end_v = mem64[cur + bi.RubyMemRegion.len]
+                    kind:32 = mem32[cur + bi.RubyMemRegion.kind]
+                    flg = mem64[cur + bi.RubyMemRegion.kind]
                     if end_v == 0 then
                         goto .next_coal
                     end
@@ -391,26 +391,26 @@ region text
                     end
                     if a1 ~= 0 then
                         kind = dst
-                        kind -= bi.GroudonMemRegion.SIZE
-                        res = mem64[kind + bi.GroudonMemRegion.kind]
+                        kind -= bi.RubyMemRegion.SIZE
+                        res = mem64[kind + bi.RubyMemRegion.kind]
                         if res == flg then
-                            res = mem64[kind + bi.GroudonMemRegion.base]
-                            idx_i = mem64[kind + bi.GroudonMemRegion.len]
+                            res = mem64[kind + bi.RubyMemRegion.base]
+                            idx_i = mem64[kind + bi.RubyMemRegion.len]
                             res += idx_i
                             if res == base_v then
                                 idx_i += end_v
-                                mem64[kind + bi.GroudonMemRegion.len] = idx_i
+                                mem64[kind + bi.RubyMemRegion.len] = idx_i
                                 goto .next_coal
                             end
                         end
                     end
-                    mem64[dst + bi.GroudonMemRegion.base] = base_v
-                    mem64[dst + bi.GroudonMemRegion.len] = end_v
-                    mem64[dst + bi.GroudonMemRegion.kind] = flg
-                    dst += bi.GroudonMemRegion.SIZE
+                    mem64[dst + bi.RubyMemRegion.base] = base_v
+                    mem64[dst + bi.RubyMemRegion.len] = end_v
+                    mem64[dst + bi.RubyMemRegion.kind] = flg
+                    dst += bi.RubyMemRegion.SIZE
                     a1 += 1
                 .next_coal:
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     limit += 1
                 end
                 res := a1
@@ -474,8 +474,8 @@ region text
                 i = 0
                 cur = arr
                 while i <u cnt do
-                    ebase = mem64[cur + bi.GroudonMemRegion.base]
-                    eend = mem64[cur + bi.GroudonMemRegion.len]
+                    ebase = mem64[cur + bi.RubyMemRegion.base]
+                    eend = mem64[cur + bi.RubyMemRegion.len]
                     if eend == 0 then
                         goto .next_e
                     end
@@ -492,50 +492,50 @@ region text
                     if ebase >=u cbase then
                         if eend <=u cend then
                             tmp = 0
-                            mem64[cur + bi.GroudonMemRegion.len] = tmp
+                            mem64[cur + bi.RubyMemRegion.len] = tmp
                         else
-                            mem64[cur + bi.GroudonMemRegion.base] = cend
+                            mem64[cur + bi.RubyMemRegion.base] = cend
                             tmp = eend
                             tmp -= cend
-                            mem64[cur + bi.GroudonMemRegion.len] = tmp
+                            mem64[cur + bi.RubyMemRegion.len] = tmp
                         end
                         goto .next_e
                     end
                     tmp = cbase
                     tmp -= ebase
-                    mem64[cur + bi.GroudonMemRegion.len] = tmp
+                    mem64[cur + bi.RubyMemRegion.len] = tmp
                     if eend >u cend then
                         if cnt <u cap then
                             dst = cnt
-                            tmp = bi.GroudonMemRegion.SIZE
+                            tmp = bi.RubyMemRegion.SIZE
                             dst *= tmp
                             dst += arr
-                            mem64[dst + bi.GroudonMemRegion.base] = cend
+                            mem64[dst + bi.RubyMemRegion.base] = cend
                             tmp = eend
                             tmp -= cend
-                            mem64[dst + bi.GroudonMemRegion.len] = tmp
-                            ekind = mem64[cur + bi.GroudonMemRegion.kind]
-                            mem64[dst + bi.GroudonMemRegion.kind] = ekind
+                            mem64[dst + bi.RubyMemRegion.len] = tmp
+                            ekind = mem64[cur + bi.RubyMemRegion.kind]
+                            mem64[dst + bi.RubyMemRegion.kind] = ekind
                             cnt += 1
                         end
                     end
                 .next_e:
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     i += 1
                 end
 
                 if cnt <u cap then
                     dst = cnt
-                    tmp = bi.GroudonMemRegion.SIZE
+                    tmp = bi.RubyMemRegion.SIZE
                     dst *= tmp
                     dst += arr
-                    mem64[dst + bi.GroudonMemRegion.base] = cbase
+                    mem64[dst + bi.RubyMemRegion.base] = cbase
                     tmp = mem64[stack + frame.clen]
-                    mem64[dst + bi.GroudonMemRegion.len] = tmp
+                    mem64[dst + bi.RubyMemRegion.len] = tmp
                     tmp = mem64[stack + frame.ckind]
-                    mem32[dst + bi.GroudonMemRegion.kind] = tmp:32
+                    mem32[dst + bi.RubyMemRegion.kind] = tmp:32
                     tmp = 0
-                    mem32[dst + bi.GroudonMemRegion.flags] = tmp:32
+                    mem32[dst + bi.RubyMemRegion.flags] = tmp:32
                     cnt += 1
                 end
 
@@ -562,10 +562,10 @@ region text
             let cand @ abi.arg4, eend @ abi.arg5, kind @ abi.t0, res @ abi.ret0
 
             while cnt ~= 0 do
-                kind:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                kind:32 = mem32[cur + bi.RubyMemRegion.kind]
                 if kind:32 == bi.MEM_REGION_USABLE then
-                    cand = mem64[cur + bi.GroudonMemRegion.base]
-                    eend = mem64[cur + bi.GroudonMemRegion.len]
+                    cand = mem64[cur + bi.RubyMemRegion.base]
+                    eend = mem64[cur + bi.RubyMemRegion.len]
                     eend += cand
                     if cand <u min_pa then
                         cand = min_pa
@@ -582,7 +582,7 @@ region text
                         end
                     end
                 end
-                cur += bi.GroudonMemRegion.SIZE
+                cur += bi.RubyMemRegion.SIZE
                 cnt -= 1
             end
             res = 0
@@ -625,7 +625,7 @@ region text
                 end
 
                 t0 = mem64[info + sgex.GexInfo.image_base]
-                movi @t1, typ.GROUDON_KERNEL_VBASE
+                movi @t1, typ.RUBY_KERNEL_VBASE
                 if t0 ~= t1 then
                     r0 = gex.GEX_ERR_INVAL
                     goto .done

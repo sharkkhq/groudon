@@ -1,4 +1,4 @@
-// user/tools/gcheck/core/lint_and_g1.hydro — Pure Dual-Arch G5 Repo Linter & G1 Stack Verifier
+// user/tools/gcheck/core/lint_and_g1.hydro — Pure Dual-Arch Ruby G5 Repo Linter & G1 Stack Verifier
 // Enforces 100% of:
 //   4. tools/ci/check_g1_stack.py (G1 worst-case kernel stack <= 12 KiB proof parser & evaluator)
 //   5. tools/ci/lint_repo.py      (G5 acyclic L0..L5 DAG, zero-byte-on-import, stdlib isolation, LOC telemetry)

@@ -2,14 +2,14 @@
 """Live QEMU VirtIO-GPU E2E verification harness for Porygon (Phase 2B).
 
 Boots a temporary GRD1 initrd containing:
-  - A minimal temporary PID-1 test launcher (`overseer.gex` in tempdir)
-  - `porygon.gex` (pure-CSD bare-metal compositor & WM)
-  - `porygon_smoke_client.gex` (standalone zero-ambient-capability CSD client)
-  - `default_light.png`, `default_dark.png`, `core_icons.gvp`
+  - A minimal temporary PID-1 test launcher (`overseer.exe` in tempdir)
+  - `porygon.exe` (pure-CSD bare-metal compositor & WM)
+  - `porygon_smoke_client.exe` (standalone zero-ambient-capability CSD client)
+  - `default_light.png`, `default_dark.png`, `core_icons.vpk`
 
 Drives live QMP VirtIO-Tablet + VirtIO-Keyboard events, ShellControl commands,
 and QMP `screendump` PPM pixel checks to verify:
-  1. Display bring-up (1024x768), real PNG wallpaper decode, GVEC v1 vector cursor,
+  1. Display bring-up (1024x768), real PNG wallpaper decode, VEX v1 vector cursor,
      and initial CSD smoke window rendering.
   2. Partial inline DamageRect update on clicking the content tile.
   3. Bogus-serial `MSG_BEGIN_MOVE(0xDEAD)` rejection without moving the window.
@@ -40,19 +40,19 @@ from host_env import qemu_cmd
 ROOT = Path(__file__).resolve().parents[2]
 KYOGRE = ROOT / ".kyogre-pinned" / "kyogre"
 GPACK_TOOL = ROOT / "build" / "gpack-tool"
-KERNEL_PVH = ROOT / "build" / "groudon-pvh.elf"
-PORYGON_GEX = ROOT / "build" / "x64" / "porygon.gex"
-SMOKE_GEX = ROOT / "build" / "x64" / "porygon_smoke_client.gex"
-WP_LIGHT = ROOT / "assets" / "rayquaza" / "wallpapers" / "default_light.png"
-WP_DARK = ROOT / "assets" / "rayquaza" / "wallpapers" / "default_dark.png"
-CORE_ICONS = ROOT / "assets" / "rayquaza" / "icons" / "core_icons.gvp"
-ICONS_GVP = ROOT / "assets" / "rayquaza" / "icons" / "icons.gvp"
+KERNEL_PVH = ROOT / "build" / "ruby-pvh.elf"
+PORYGON_EXE = ROOT / "build" / "x64" / "porygon.exe"
+SMOKE_EXE = ROOT / "build" / "x64" / "porygon_smoke_client.exe"
+WP_LIGHT = ROOT / "assets" / "emerald" / "wallpapers" / "default_light.png"
+WP_DARK = ROOT / "assets" / "emerald" / "wallpapers" / "default_dark.png"
+CORE_ICONS = ROOT / "assets" / "emerald" / "icons" / "core_icons.vpk"
+ICONS_VPK = ROOT / "assets" / "emerald" / "icons" / "icons.vpk"
 
 SCREEN_W = 1024
 SCREEN_H = 768
 
 # Minimal temporary PID-1 test launcher for live Porygon E2E verification.
-# Opens DEV_KIND_DISPLAY + DEV_KIND_INPUT, spawns porygon.gex + porygon_smoke_client.gex
+# Opens DEV_KIND_DISPLAY + DEV_KIND_INPUT, spawns porygon.exe + porygon_smoke_client.exe
 # (zero ambient capabilities on client!), forwards ShellControl window-list beacons to
 # serial, and translates 1-byte serial test commands into privileged ShellControl messages.
 LAUNCHER_ASM = r"""
@@ -65,7 +65,7 @@ import "l0/syscalls.asm" as sc
 import "l0/errors.asm" as err
 import "user/lib/system_calls.asm" as usys
 import "user/lib/gfx/math.asm" as math
-import "user/lib/rayquaza/protocol.asm" as proto
+import "user/lib/emerald/protocol.asm" as proto
 
 if_arch x86
     bits 64
@@ -80,8 +80,8 @@ H_CONSOLE    = (1 << 16) | 4
 H_INITRD     = (1 << 16) | 5
 
 region rodata, alloc, align=8
-    str_porygon:   byte "porygon.gex", 0
-    str_smoke:     byte "porygon_smoke_client.gex", 0
+    str_porygon:   byte "porygon.exe", 0
+    str_smoke:     byte "porygon_smoke_client.exe", 0
     str_boot:      byte "[launcher] starting porygon e2e\n", 0
     str_spawned:   byte "[launcher] spawned porygon + smoke client\n", 0
     str_fail:      byte "[launcher] FAIL\n", 0
@@ -624,7 +624,7 @@ region text, exec, align=16
             addr @a0, str_boot
             invoke write_cstr
 
-            // 1. Load porygon.gex & porygon_smoke_client.gex from GRD1 initrd
+            // 1. Load porygon.exe & porygon_smoke_client.exe from GRD1 initrd
             addr @a0, str_porygon
             invoke load_initrd_gex
             if r0 == 0 then
@@ -885,7 +885,7 @@ region text, exec, align=16
             a2 = mem64[t0]
             invoke send_shell_hdr
 
-            // 6. Spawn porygon_smoke_client.gex in isolated 32 MiB Job with ONLY Slot 3 (HANDLE_WINDOW)!
+            // 6. Spawn porygon_smoke_client.exe in isolated 32 MiB Job with ONLY Slot 3 (HANDLE_WINDOW)!
             a0 = sc.SYS_JOB_CREATE
             movi @a1, H_ROOT_JOB
             a2 = 0
@@ -1276,8 +1276,8 @@ def ensure_binaries() -> None:
     if not KERNEL_PVH.exists():
         subprocess.run(["make", "direct"], cwd=ROOT, check=True)
     for src, out in [
-        (ROOT / "user/rayquaza/porygon/porygon.asm", PORYGON_GEX),
-        (ROOT / "user/tests/porygon_smoke_client.asm", SMOKE_GEX),
+        (ROOT / "user/emerald/porygon/porygon.asm", PORYGON_EXE),
+        (ROOT / "user/tests/porygon_smoke_client.asm", SMOKE_EXE),
     ]:
         out.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
@@ -1297,14 +1297,14 @@ def main() -> int:
     try:
         # 1. Assemble temporary PID-1 test launcher & build temporary GRD1 initrd
         launcher_asm = tmp_dir / "launcher.asm"
-        launcher_gex = tmp_dir / "overseer.gex"
+        launcher_exe = tmp_dir / "overseer.exe"
         initrd_img = tmp_dir / "initrd.img"
         qmp_sock = tmp_dir / "qmp.sock"
         ppm_path = tmp_dir / "frame.ppm"
 
         launcher_asm.write_text(LAUNCHER_ASM, encoding="utf-8")
         subprocess.run(
-            [str(KYOGRE), "build", "--emit", "gex", "--target", "sysv_x64", "--prune", "-I", str(ROOT), "-o", str(launcher_gex), str(launcher_asm)],
+            [str(KYOGRE), "build", "--emit", "gex", "--target", "sysv_x64", "--prune", "-I", str(ROOT), "-o", str(launcher_exe), str(launcher_asm)],
             cwd=ROOT,
             check=True,
         )
@@ -1314,13 +1314,13 @@ def main() -> int:
                 "initrd",
                 "-o",
                 str(initrd_img),
-                f"overseer.gex={launcher_gex}",
-                f"porygon.gex={PORYGON_GEX}",
-                f"porygon_smoke_client.gex={SMOKE_GEX}",
+                f"overseer.exe={launcher_exe}",
+                f"porygon.exe={PORYGON_EXE}",
+                f"porygon_smoke_client.exe={SMOKE_EXE}",
                 f"default_light.png={WP_LIGHT}",
                 f"default_dark.png={WP_DARK}",
-                f"core_icons.gvp={CORE_ICONS}",
-                f"icons.gvp={ICONS_GVP}",
+                f"core_icons.vpk={CORE_ICONS}",
+                f"icons.vpk={ICONS_VPK}",
             ],
             cwd=ROOT,
             check=True,
@@ -1351,7 +1351,7 @@ def main() -> int:
         qmp = QmpClient(qmp_sock)
 
         # --------------------------------------------------------------------
-        # Check 1: Display Bring-Up, PNG Wallpaper, GVEC Cursor & CSD Window
+        # Check 1: Display Bring-Up, PNG Wallpaper, VEX Cursor & CSD Window
         # --------------------------------------------------------------------
         ok, serial_buf = read_until(fd, "[porygon] ready 1024x768 scale=65536", serial_buf, timeout=20.0)
         assert ok, "Porygon did not emit ready 1024x768 beacon"
@@ -1376,15 +1376,15 @@ def main() -> int:
         assert color_close(max_px, (0x68, 0xB7, 0x23)), f"max button expected green, got {max_px}"
         assert color_close(tile_px, (0x36, 0x89, 0xE6)), f"content tile expected Aqua Blue, got {tile_px}"
         assert color_close(body_px, (0xFA, 0xFA, 0xFA)), f"window body expected Light #FAFAFA, got {body_px}"
-        # Verify GVEC vector cursor drew non-body pixels inside [512..536) x [384..408)
+        # Verify VEX vector cursor drew non-body pixels inside [512..536) x [384..408)
         cursor_diff = sum(
             1
             for cy in range(384, 408)
             for cx in range(512, 536)
             if not color_close(px_rgb(w, pix1, cx, cy), (0xFA, 0xFA, 0xFA), tol=12)
         )
-        assert cursor_diff >= 20, f"GVEC cursor did not render visibly at (512,384) (diff pixels={cursor_diff})"
-        print(f"  [PASS 1/14] Display 1024x768 + PNG wallpaper {wp_light_px} + GVEC cursor ({cursor_diff} px) + CSD window")
+        assert cursor_diff >= 20, f"VEX cursor did not render visibly at (512,384) (diff pixels={cursor_diff})"
+        print(f"  [PASS 1/14] Display 1024x768 + PNG wallpaper {wp_light_px} + VEX cursor ({cursor_diff} px) + CSD window")
 
         # --------------------------------------------------------------------
         # Check 2: Partial Inline DamageRect Update on Content Tile Click
@@ -1551,7 +1551,7 @@ def main() -> int:
         print(f"  [PASS 8/14] Super+S toggled Multitasking View (workspace pill {pill_px}) and exited cleanly")
 
         # --------------------------------------------------------------------
-        # Check 9: Dynamic GVEC Cursor Switch (MSG_SET_CURSOR -> CURSOR_TEXT)
+        # Check 9: Dynamic VEX Cursor Switch (MSG_SET_CURSOR -> CURSOR_TEXT)
         # --------------------------------------------------------------------
         qmp.move_abs(600, 420)
         serial_buf = drain_serial(fd, serial_buf, 0.20)
@@ -1570,14 +1570,14 @@ def main() -> int:
             for cx in range(584, 624)
             if px_rgb(w, pix_cur_def, cx, cy) != px_rgb(w, pix_cur_txt, cx, cy)
         )
-        assert cur_changed >= 15, f"Dynamic GVEC cursor switch did not visibly change cursor pixels (diff={cur_changed})"
+        assert cur_changed >= 15, f"Dynamic VEX cursor switch did not visibly change cursor pixels (diff={cur_changed})"
         mark = len(serial_buf)
         qmp.key("r", True)
         time.sleep(0.05)
         qmp.key("r", False)
         ok, serial_buf = read_until(fd, "[porygon] cursor=0", serial_buf, timeout=5.0, start_pos=mark)
         assert ok, "Failed to switch cursor back to CURSOR_DEFAULT (0)"
-        print(f"  [PASS 9/14] Dynamic GVEC cursor switch (CURSOR_DEFAULT <-> CURSOR_TEXT, {cur_changed} px diff)")
+        print(f"  [PASS 9/14] Dynamic VEX cursor switch (CURSOR_DEFAULT <-> CURSOR_TEXT, {cur_changed} px diff)")
 
         # --------------------------------------------------------------------
         # Check 10: Visual Edge-Snap Preview Ghost + Left-Half Tile Commit + Super+Down Restore
@@ -1620,9 +1620,9 @@ def main() -> int:
         qmp.key("c", True)
         time.sleep(0.05)
         qmp.key("c", False)
-        ok, serial_buf = read_until(fd, "title=Clip:GroudonClip!", serial_buf, timeout=5.0, start_pos=mark)
+        ok, serial_buf = read_until(fd, "title=Clip:RubyClip!", serial_buf, timeout=5.0, start_pos=mark)
         assert ok, f"Focus-gated clipboard round-trip failed; tail: {serial_buf[mark:]}"
-        print("  [PASS 11/14] Focus-gated clipboard round-tripped exact UTF-8 payload ('GroudonClip!')")
+        print("  [PASS 11/14] Focus-gated clipboard round-tripped exact UTF-8 payload ('RubyClip!')")
 
         # --------------------------------------------------------------------
         # Check 12: Serial-Validated Drag-and-Drop (MSG_BEGIN_DRAG -> CURSOR_COPY -> EVENT_DROP)

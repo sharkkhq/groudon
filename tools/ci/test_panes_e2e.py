@@ -3,7 +3,7 @@
   - `run clock`: live timer ticks, CON_OP_RESIZE, strict handle confinement (`s3=0 s4=1 s5=1 s6=0 s7=0`), Ctrl-C cancel
   - `run kahlua`: standalone isolated Kahlua Lua 5.5 REPL in its own 4 MiB Job (`print(6 * 7)` -> `42`, clean `exit`)
   - Child fault isolation (`run clock` + `!` null-deref -> `[mux] pane #1 faulted`, shell stays alive with `restarts=0`)
-  - Allowlist / traversal rejection (`run ../overseer.gex`, `run nope` -> `[mux] spawn failed`)
+  - Allowlist / traversal rejection (`run ../overseer.exe`, `run nope` -> `[mux] spawn failed`)
 """
 
 import os
@@ -54,7 +54,7 @@ def main() -> int:
         "-cpu", "qemu64,+smep,+smap,+nx",
         "-smp", "4",
         "-m", "256M",
-        "-kernel", "build/groudon-pvh.elf",
+        "-kernel", "build/ruby-pvh.elf",
         "-initrd", "build/initrd-x64.img",
         "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
         "-serial", "stdio",
@@ -65,9 +65,9 @@ def main() -> int:
     out = ""
     try:
         fd = p.stdout.fileno()
-        ok, out = read_until(fd, "groudon> ", out, timeout=8.0)
+        ok, out = read_until(fd, "ruby> ", out, timeout=8.0)
         if not ok:
-            raise RuntimeError("did not reach groudon> prompt")
+            raise RuntimeError("did not reach ruby> prompt")
 
         # 1. `run clock`: verify live startup, resize, tick, strict handle confinement, and Ctrl-C exit
         pos = len(out)
@@ -75,28 +75,28 @@ def main() -> int:
         p.stdin.flush()
         ok, out = read_since(fd, pos, "[clock] online", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("clock.gex did not start")
+            raise RuntimeError("clock.exe did not start")
         ok, out = read_since(fd, pos, "[clock] tick=", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("clock.gex did not emit live timer tick")
+            raise RuntimeError("clock.exe did not emit live timer tick")
 
         pos_i = len(out)
         p.stdin.write(b"i")
         p.stdin.flush()
         ok, out = read_since(fd, pos_i, "s3=0 s4=1 s5=1 s6=0 s7=0", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("clock.gex confinement check failed (expected s3=0 s4=1 s5=1 s6=0 s7=0)")
+            raise RuntimeError("clock.exe confinement check failed (expected s3=0 s4=1 s5=1 s6=0 s7=0)")
 
         pos_c = len(out)
         p.stdin.write(b"\x03")  # Ctrl-C -> CON_OP_CANCEL
         p.stdin.flush()
         ok, out = read_since(fd, pos_c, "[clock] bye", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("clock.gex did not exit cleanly on Ctrl-C")
+            raise RuntimeError("clock.exe did not exit cleanly on Ctrl-C")
         ok, out = read_since(fd, pos_c, "exited", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("shell did not report clock.gex clean exit")
-        ok, out = read_since(fd, out.rfind("exited"), "groudon> ", out, timeout=5.0)
+            raise RuntimeError("shell did not report clock.exe clean exit")
+        ok, out = read_since(fd, out.rfind("exited"), "ruby> ", out, timeout=5.0)
 
         # 2. `run kahlua`: standalone isolated Lua 5.5 REPL in its own 4 MiB Job
         pos = len(out)
@@ -104,14 +104,14 @@ def main() -> int:
         p.stdin.flush()
         ok, out = read_since(fd, pos, "lua> ", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("standalone kahlua.gex did not reach lua> prompt")
+            raise RuntimeError("standalone kahlua.exe did not reach lua> prompt")
 
         pos_e = len(out)
         p.stdin.write(b"print(6 * 7)\n")
         p.stdin.flush()
         ok, out = read_since(fd, pos_e, "42", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("standalone kahlua.gex did not evaluate print(6 * 7) -> 42")
+            raise RuntimeError("standalone kahlua.exe did not evaluate print(6 * 7) -> 42")
         ok, out = read_since(fd, out.rfind("42"), "lua> ", out, timeout=5.0)
 
         pos_x = len(out)
@@ -119,9 +119,9 @@ def main() -> int:
         p.stdin.flush()
         ok, out = read_since(fd, pos_x, "[lua] bye", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("standalone kahlua.gex did not exit cleanly")
+            raise RuntimeError("standalone kahlua.exe did not exit cleanly")
         ok, out = read_since(fd, pos_x, "exited", out, timeout=5.0)
-        ok, out = read_since(fd, out.rfind("exited"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("exited"), "ruby> ", out, timeout=5.0)
 
         # 3. Child fault isolation (`run clock` + `!` deliberate fault -> shell stays alive!)
         pos = len(out)
@@ -134,7 +134,7 @@ def main() -> int:
         ok, out = read_since(fd, pos_f, "crashed", out, timeout=5.0)
         if not ok:
             raise RuntimeError("shell did not report child fault")
-        ok, out = read_since(fd, out.rfind("crashed"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("crashed"), "ruby> ", out, timeout=5.0)
 
         pos_st = len(out)
         p.stdin.write(b"status\n")
@@ -142,16 +142,16 @@ def main() -> int:
         ok, out = read_since(fd, pos_st, "restarts=0", out, timeout=5.0)
         if not ok:
             raise RuntimeError("shell did not stay alive (restarts=0) after child fault!")
-        ok, out = read_since(fd, out.rfind("restarts=0"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("restarts=0"), "ruby> ", out, timeout=5.0)
 
         # 4. Path traversal & unknown program rejection
         pos_r = len(out)
-        p.stdin.write(b"run ../overseer.gex\n")
+        p.stdin.write(b"run ../overseer.exe\n")
         p.stdin.flush()
         ok, out = read_since(fd, pos_r, "could not start app", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("overseer did not reject traversal spawn '../overseer.gex'")
-        ok, out = read_since(fd, out.rfind("could not start app"), "groudon> ", out, timeout=5.0)
+            raise RuntimeError("overseer did not reject traversal spawn '../overseer.exe'")
+        ok, out = read_since(fd, out.rfind("could not start app"), "ruby> ", out, timeout=5.0)
 
         # 5. Clean halt
         pos = len(out)

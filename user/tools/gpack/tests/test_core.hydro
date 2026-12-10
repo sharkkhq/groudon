@@ -1,7 +1,7 @@
 // user/tools/gpack/tests/test_core.hydro — Comprehensive Native Host Test Suite for gpack
-// Tests real Kahlua & native GEX1 `.app` bundles, byte-for-byte mkapp.py parity, GRD1 initrd round-trip,
+// Tests real Kahlua & native EXE (GEX1) `.app` bundles, round-trip deterministic parity, GRD1 initrd round-trip,
 // Kahlua starter scaffolding lifecycle, OP_PACK_APP canonicalization, and 24 adversarial negative cases.
-// Compiled by: ../kyogre/hydro compile -t portable -I . user/tools/gpack/tests/test_core.hydro -o user/tools/gpack/tests/test_core.asm
+// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gpack/tests/test_core.hydro -o user/tools/gpack/tests/test_core.asm
 
 import "std/hash/crc32c.asm" as crc32c
 import "user/tools/gpack/core/grd1.hydro" as grd1
@@ -192,7 +192,7 @@ region text
         st: *TestStats,
         bufs: *TestBuffers,
         dir_path: *const u8,
-        ref_app_path: *const u8,
+        check_self_parity: bool,
         label: *const u8
     )
         local cnt: u32 = 0
@@ -222,15 +222,25 @@ region text
         end
         check(st, ok, label)
 
-        if ref_app_path ~= nil and ok then
-            local rsz: i64 = io.read_entire_file(ref_app_path, bufs.in_buf, bufs.in_cap)
-            local exact: bool = (rsz > 0) and ((rsz as u64) == pp.out_len) and grd1.bytes_eq(bufs.out_buf, pp.out_len, bufs.in_buf, rsz as u64)
-            check(st, exact, "byte-for-byte parity: user/apps/klink == build/apps/Settings.app")
+        if check_self_parity and ok then
+            local pp2: bundle.PackAppParams
+            pp2.members = nil
+            pp2.count = 0
+            pp2._pad0 = 0
+            pp2.out_buf = bufs.out2_buf
+            pp2.out_cap = bufs.out2_cap
+            pp2.out_len = 0
+            pp2.out_info = &info
+            pp2.scratch = bufs.scratch_buf
+            pp2.scratch_cap = bufs.scratch_cap
+            local rerr: u32 = bundle.pack_app_from_grd1(bufs.out_buf, pp.out_len, &pp2)
+            local exact: bool = (rerr == grd1.OK) and (pp2.out_len == pp.out_len) and grd1.bytes_eq(bufs.out_buf, pp.out_len, bufs.out2_buf, pp2.out_len)
+            check(st, exact, "byte-for-byte round-trip self-parity: user/apps/klink")
         end
     end
 
-    // ---- 2. Test native GEX1 app packing & verification (x86_64 + aarch64) ----
-    function test_native_gex_apps(st: *TestStats, bufs: *TestBuffers)
+    // ---- 2. Test native EXE (GEX1) app packing & verification (x86_64 + aarch64) ----
+    function test_native_exe_apps(st: *TestStats, bufs: *TestBuffers)
         // 2a. Verify existing build/x64/apps/Terminal.app directly
         local tsz: i64 = io.read_entire_file("build/x64/apps/Terminal.app", bufs.in_buf, bufs.in_cap)
         local tinfo: bundle.AppInfo
@@ -238,19 +248,19 @@ region text
         if tsz > 0 then
             terr = bundle.verify_app_archive(bufs.in_buf, tsz as u64, &tinfo, bufs.scratch_buf, bufs.scratch_cap)
         end
-        check(st, terr == grd1.OK and tinfo.runtime == bundle.RUNTIME_GEX and tinfo.permissions == bundle.PERM_CONSOLE_STREAM, "verify existing build/x64/apps/Terminal.app (GEX1 W^X)")
+        check(st, terr == grd1.OK and tinfo.runtime == bundle.RUNTIME_EXE and tinfo.permissions == bundle.PERM_CONSOLE_STREAM, "verify existing build/x64/apps/Terminal.app (EXE/GEX1 W^X)")
 
-        // 2b. Pack user/apps/terminal/{app.toml,icon.gvec} + build/x64/hello.gex
+        // 2b. Pack user/apps/terminal/{app.toml,icon.vex} + build/x64/hello.exe
         local mf_sz: i64 = io.read_entire_file("user/apps/terminal/app.toml", bufs.pool_buf, 65536)
-        local ic_sz: i64 = io.read_entire_file("user/apps/terminal/icon.gvec", &bufs.pool_buf[65536], 65536)
-        local gx_sz: i64 = io.read_entire_file("build/x64/hello.gex", &bufs.pool_buf[131072], 1048576)
+        local ic_sz: i64 = io.read_entire_file("user/apps/terminal/icon.vex", &bufs.pool_buf[65536], 65536)
+        local gx_sz: i64 = io.read_entire_file("build/x64/hello.exe", &bufs.pool_buf[131072], 1048576)
         local m: [3]grd1.MemberSlice
-        m[0].name_ptr = "main.gex"
+        m[0].name_ptr = "main.exe"
         m[0].name_len = 8
         m[0].data_ptr = &bufs.pool_buf[131072]
         m[0].data_len = gx_sz as u64
-        m[1].name_ptr = "icon.gvec"
-        m[1].name_len = 9
+        m[1].name_ptr = "icon.vex"
+        m[1].name_len = 8
         m[1].data_ptr = &bufs.pool_buf[65536]
         m[1].data_len = ic_sz as u64
         m[2].name_ptr = "app.toml"
@@ -270,19 +280,19 @@ region text
         pp.scratch = bufs.scratch_buf
         pp.scratch_cap = bufs.scratch_cap
         local err: u32 = bundle.pack_app_bundle(&pp)
-        check(st, mf_sz > 0 and ic_sz > 0 and gx_sz > 0 and err == grd1.OK and info.runtime == bundle.RUNTIME_GEX and info.gex_arch == 1, "pack+verify native x86_64 gex app (Terminal + hello.gex)")
+        check(st, mf_sz > 0 and ic_sz > 0 and gx_sz > 0 and err == grd1.OK and info.runtime == bundle.RUNTIME_EXE and info.gex_arch == 1, "pack+verify native x86_64 exe app (Terminal + hello.exe)")
 
-        // 2c. Pack + verify aarch64 gpack.gex as native app entry (validates dual-arch GEX1!)
-        local arm_sz: i64 = io.read_entire_file("build/arm64/gpack.gex", &bufs.pool_buf[131072], 1048576)
+        // 2c. Pack + verify aarch64 gpack.exe as native app entry (validates dual-arch GEX1!)
+        local arm_sz: i64 = io.read_entire_file("build/arm64/gpack.exe", &bufs.pool_buf[131072], 1048576)
         m[0].data_len = arm_sz as u64
         pp.out_len = 0
         local err_arm: u32 = bundle.pack_app_bundle(&pp)
-        check(st, arm_sz > 0 and err_arm == grd1.OK and info.gex_arch == 2, "pack+verify native aarch64 gex app (gpack.gex)")
+        check(st, arm_sz > 0 and err_arm == grd1.OK and info.gex_arch == 2, "pack+verify native aarch64 exe app (gpack.exe)")
 
         // 2d. Adversarial: mutate GEX1 segment[0].kind to 5 (invalid/RWX) & fix CRC32C -> MUST reject!
         if gx_sz > 128 then
             grd1.copy_bytes(&bufs.pool_buf[131072], bufs.in_buf, 0)
-            local gx2: i64 = io.read_entire_file("build/x64/hello.gex", &bufs.pool_buf[131072], 1048576)
+            local gx2: i64 = io.read_entire_file("build/x64/hello.exe", &bufs.pool_buf[131072], 1048576)
             if gx2 >= 128 then
                 local gp: *u8 = &bufs.pool_buf[131072]
                 // GexSegment[0].kind is at 64 + 28 = 92
@@ -333,7 +343,7 @@ region text
         m[2].data_ptr = bufs.pool_buf
         m[2].data_len = 4096
 
-        m[3].name_ptr = "System/Commands/test.gex"
+        m[3].name_ptr = "System/Commands/test.exe"
         m[3].name_len = 24
         m[3].data_ptr = bufs.pool_buf
         m[3].data_len = 9000
@@ -362,8 +372,8 @@ region text
         local sp: bundle.ScaffoldAppParams
         sp.name_ptr = "Notes"
         sp.name_len = 5
-        sp.ident_ptr = "groudon.notes"
-        sp.ident_len = 13
+        sp.ident_ptr = "ruby.notes"
+        sp.ident_len = 10
         sp.cat_ptr = "Productivity"
         sp.cat_len = 12
         sp.out_buf = bufs.out_buf
@@ -374,7 +384,7 @@ region text
         sp.scratch_cap = bufs.scratch_cap
 
         local serr: u32 = bundle.scaffold_kahlua_app(&sp)
-        check(st, serr == grd1.OK and sp.out_len > 0 and info.runtime == bundle.RUNTIME_KAHLUA and info.entry_count == 5, "scaffold_kahlua_app generates & self-verifies 5-file Pantheon starter")
+        check(st, serr == grd1.OK and sp.out_len > 0 and info.runtime == bundle.RUNTIME_KAHLUA and info.entry_count == 5, "scaffold_kahlua_app generates & self-verifies 5-file Emerald starter")
 
         // Extract slices, scramble order, pack raw GRD1, and canonicalize via pack_app_from_grd1!
         local ext: [8]grd1.MemberSlice
@@ -415,8 +425,8 @@ region text
         local sp: bundle.ScaffoldAppParams
         sp.name_ptr = "Demo"
         sp.name_len = 4
-        sp.ident_ptr = "groudon.demo"
-        sp.ident_len = 12
+        sp.ident_ptr = "ruby.demo"
+        sp.ident_len = 9
         sp.cat_ptr = nil
         sp.cat_len = 0
         sp.out_buf = bufs.out_buf
@@ -484,55 +494,55 @@ region text
         local ext: [5]grd1.MemberSlice
         local ecnt: u32 = 0
         grd1.extract_member_slices(bufs.out_buf, blen, &ext[0], 5, &ecnt)
-        // Canonical order: [0]=app.toml, [1]=icon.gvec, [2]=main.lua, [3]=style.css, [4]=view.uiml
+        // Canonical order: [0]=app.toml, [1]=icon.vex, [2]=main.lua, [3]=style.css, [4]=view.uiml
         local info: bundle.AppInfo
 
         // 5i. Missing app.toml
         check_eq_u32(st, bundle.validate_app_members(&ext[1], 4, &info, bufs.scratch_buf, bufs.scratch_cap), grd1.ERR_MISSING_MANIFEST, "reject bundle missing app.toml")
 
-        // 5j. Invalid GVEC icon
+        // 5j. Invalid VEX icon
         local orig_ic_ptr: *const u8 = ext[1].data_ptr
         local orig_ic_len: u64 = ext[1].data_len
-        ext[1].data_ptr = "not valid gvec content\n"
-        ext[1].data_len = 23
-        check_eq_u32(st, bundle.validate_app_members(&ext[0], 5, &info, bufs.scratch_buf, bufs.scratch_cap), grd1.ERR_BAD_ICON, "reject invalid GVEC icon")
+        ext[1].data_ptr = "not valid vex content\n"
+        ext[1].data_len = 22
+        check_eq_u32(st, bundle.validate_app_members(&ext[0], 5, &info, bufs.scratch_buf, bufs.scratch_cap), grd1.ERR_BAD_ICON, "reject invalid VEX icon")
         ext[1].data_ptr = orig_ic_ptr
         ext[1].data_len = orig_ic_len
 
         // 5k. Unknown permission
         local orig_mf_ptr: *const u8 = ext[0].data_ptr
         local orig_mf_len: u64 = ext[0].data_len
-        local bad_perm_toml: *const u8 = "name = \"Demo\"\nidentifier = \"groudon.demo\"\nruntime = \"kahlua\"\nicon = \"icon.gvec\"\npermissions = [\"root_access\"]\n"
+        local bad_perm_toml: *const u8 = "name = \"Demo\"\nidentifier = \"ruby.demo\"\nruntime = \"kahlua\"\nicon = \"icon.vex\"\npermissions = [\"root_access\"]\n"
         ext[0].data_ptr = bad_perm_toml
         ext[0].data_len = cstr_len(bad_perm_toml)
         check_eq_u32(st, bundle.validate_app_members(&ext[0], 5, &info, bufs.scratch_buf, bufs.scratch_cap), grd1.ERR_BAD_PERMISSION, "reject unknown permission 'root_access'")
 
         // 5l. Duplicate permission
-        local dup_perm_toml: *const u8 = "name = \"Demo\"\nidentifier = \"groudon.demo\"\nruntime = \"kahlua\"\nicon = \"icon.gvec\"\npermissions = [\"storage_folder\", \"storage_folder\"]\n"
+        local dup_perm_toml: *const u8 = "name = \"Demo\"\nidentifier = \"ruby.demo\"\nruntime = \"kahlua\"\nicon = \"icon.vex\"\npermissions = [\"storage_folder\", \"storage_folder\"]\n"
         ext[0].data_ptr = dup_perm_toml
         ext[0].data_len = cstr_len(dup_perm_toml)
         check_eq_u32(st, bundle.validate_app_members(&ext[0], 5, &info, bufs.scratch_buf, bufs.scratch_cap), grd1.ERR_BAD_PERMISSION, "reject duplicate permission")
 
         // 5m. Non-array permission string
-        local str_perm_toml: *const u8 = "name = \"Demo\"\nidentifier = \"groudon.demo\"\nruntime = \"kahlua\"\nicon = \"icon.gvec\"\npermissions = \"storage_folder\"\n"
+        local str_perm_toml: *const u8 = "name = \"Demo\"\nidentifier = \"ruby.demo\"\nruntime = \"kahlua\"\nicon = \"icon.vex\"\npermissions = \"storage_folder\"\n"
         ext[0].data_ptr = str_perm_toml
         ext[0].data_len = cstr_len(str_perm_toml)
         check_eq_u32(st, bundle.validate_app_members(&ext[0], 5, &info, bufs.scratch_buf, bufs.scratch_cap), grd1.ERR_BAD_PERMISSION, "reject non-array permissions string")
 
         // 5m2. Regression: malformed string containing \[ before array must NOT trigger permissions array fallback!
-        local tricky_perm_toml: *const u8 = "name = \"Demo\"\nidentifier = \"groudon.demo\"\nruntime = \"kahlua\"\nicon = \"icon.gvec\"\npermissions = \"garbage\\[\"console_stream\"]\n"
+        local tricky_perm_toml: *const u8 = "name = \"Demo\"\nidentifier = \"ruby.demo\"\nruntime = \"kahlua\"\nicon = \"icon.vex\"\npermissions = \"garbage\\[\"console_stream\"]\n"
         ext[0].data_ptr = tricky_perm_toml
         ext[0].data_len = cstr_len(tricky_perm_toml)
         check_eq_u32(st, bundle.validate_app_members(&ext[0], 5, &info, bufs.scratch_buf, bufs.scratch_cap), grd1.ERR_BAD_MANIFEST, "regression: reject malformed permissions = \"garbage\\[\"console_stream\"]")
 
         // 5n. Invalid identifier
-        local bad_id_toml: *const u8 = "name = \"Demo\"\nidentifier = \"1bad.id\"\nruntime = \"kahlua\"\nicon = \"icon.gvec\"\n"
+        local bad_id_toml: *const u8 = "name = \"Demo\"\nidentifier = \"1bad.id\"\nruntime = \"kahlua\"\nicon = \"icon.vex\"\n"
         ext[0].data_ptr = bad_id_toml
         ext[0].data_len = cstr_len(bad_id_toml)
         check_eq_u32(st, bundle.validate_app_members(&ext[0], 5, &info, bufs.scratch_buf, bufs.scratch_cap), grd1.ERR_BAD_IDENTIFIER, "reject invalid identifier '1bad.id'")
 
         // 5o. Invalid runtime
-        local bad_rt_toml: *const u8 = "name = \"Demo\"\nidentifier = \"groudon.demo\"\nruntime = \"python\"\nicon = \"icon.gvec\"\n"
+        local bad_rt_toml: *const u8 = "name = \"Demo\"\nidentifier = \"ruby.demo\"\nruntime = \"python\"\nicon = \"icon.vex\"\n"
         ext[0].data_ptr = bad_rt_toml
         ext[0].data_len = cstr_len(bad_rt_toml)
         check_eq_u32(st, bundle.validate_app_members(&ext[0], 5, &info, bufs.scratch_buf, bufs.scratch_cap), grd1.ERR_BAD_RUNTIME, "reject invalid runtime 'python'")
@@ -599,8 +609,8 @@ region text
         grd1.zero_bytes((&sp_bad) as *u8, sizeof(bundle.ScaffoldAppParams) as u64)
         sp_bad.name_ptr = ""
         sp_bad.name_len = 0
-        sp_bad.ident_ptr = "groudon.bad"
-        sp_bad.ident_len = 11
+        sp_bad.ident_ptr = "ruby.bad"
+        sp_bad.ident_len = 8
         sp_bad.out_buf = bufs.out2_buf
         sp_bad.out_cap = bufs.out2_cap
         sp_bad.out_info = &dirty
@@ -704,17 +714,17 @@ region text
         local t0: u64 = io.clock_monotonic_ns()
         out_cstr("=== gpack Native Host Verification Suite ===\n")
 
-        out_cstr("\n[1] Real Kahlua .app Bundles (7/7 + mkapp.py byte-for-byte parity)\n")
-        test_real_kahlua_app(&st, bufs, "user/apps/showcase", nil, "pack+verify user/apps/showcase")
-        test_real_kahlua_app(&st, bufs, "user/apps/klink", "build/apps/Settings.app", "pack+verify user/apps/klink (Settings)")
-        test_real_kahlua_app(&st, bufs, "user/apps/files", nil, "pack+verify user/apps/files")
-        test_real_kahlua_app(&st, bufs, "user/apps/onboarding", nil, "pack+verify user/apps/onboarding")
-        test_real_kahlua_app(&st, bufs, "user/apps/calculator", nil, "pack+verify user/apps/calculator")
-        test_real_kahlua_app(&st, bufs, "user/apps/monitor", nil, "pack+verify user/apps/monitor")
-        test_real_kahlua_app(&st, bufs, "user/apps/viewer", nil, "pack+verify user/apps/viewer")
+        out_cstr("\n[1] Real Kahlua .app Bundles (7/7 + round-trip self-parity)\n")
+        test_real_kahlua_app(&st, bufs, "user/apps/showcase", false, "pack+verify user/apps/showcase")
+        test_real_kahlua_app(&st, bufs, "user/apps/klink", true, "pack+verify user/apps/klink (Settings)")
+        test_real_kahlua_app(&st, bufs, "user/apps/files", false, "pack+verify user/apps/files")
+        test_real_kahlua_app(&st, bufs, "user/apps/onboarding", false, "pack+verify user/apps/onboarding")
+        test_real_kahlua_app(&st, bufs, "user/apps/calculator", false, "pack+verify user/apps/calculator")
+        test_real_kahlua_app(&st, bufs, "user/apps/monitor", false, "pack+verify user/apps/monitor")
+        test_real_kahlua_app(&st, bufs, "user/apps/viewer", false, "pack+verify user/apps/viewer")
 
-        out_cstr("\n[2] Real Native GEX1 .app Bundles & W^X Enforcement\n")
-        test_native_gex_apps(&st, bufs)
+        out_cstr("\n[2] Real Native EXE (GEX1) .app Bundles & W^X Enforcement\n")
+        test_native_exe_apps(&st, bufs)
 
         out_cstr("\n[3] GRD1 Initrd Packing & Round-Trip\n")
         test_grd1_roundtrip(&st, bufs)

@@ -1,15 +1,15 @@
 # 12 — `overseer`: Bare-Metal PID 1 & Plain-English Service Supervision
 
 > **Core Axiom:** *"Hand each program exactly what it needs, listen on one Port, and speak plain English."*
-> `overseer` is Groudon's purpose-built bare-metal PID 1. It is **not** systemd: there are zero INI unit files, zero dependency graph solvers, zero D-Bus daemons, zero socket-activation state machines, and zero binary log databases.
+> `overseer` is Ruby's purpose-built bare-metal PID 1. It is **not** systemd: there are zero INI unit files, zero dependency graph solvers, zero D-Bus daemons, zero socket-activation state machines, and zero binary log databases.
 
 ---
 
 ## 1. Why `overseer` Is Tiny (Instead of Systemd-Esque)
 
-Systemd exists to patch five missing primitives in POSIX: resource trees (cgroups), non-ambient isolation (namespaces/seccomp), non-destructive crash records (`waitpid` races), unified async event waiting, and capability passing. Groudon **already builds those five primitives directly into the kernel**:
+Systemd exists to patch five missing primitives in POSIX: resource trees (cgroups), non-ambient isolation (namespaces/seccomp), non-destructive crash records (`waitpid` races), unified async event waiting, and capability passing. Ruby **already builds those five primitives directly into the kernel**:
 
-| Systemd Subsystem Refused | Groudon Native Mechanism | What `overseer` Actually Does |
+| Systemd Subsystem Refused | Ruby Native Mechanism | What `overseer` Actually Does |
 | :--- | :--- | :--- |
 | **cgroups v2 + `systemd-slice`** | Hierarchical `Job` quotas | Calls `job_create` + `job_set_quota` once per service |
 | **INI unit files + `After=`/`Wants=`/`Requires=`** | Pre-wired `ChannelEnd` pairs | Hands provider/client handles atomically at `proc_spawn` |
@@ -30,15 +30,15 @@ Instead of ordering services with `After=` / `Before=` timers, `overseer` reads 
 ```toml
 [[service]]
 name = "network"
-program = "/network.gex"
+program = "/network.exe"
 memory = "16M"
 give = ["nic0", "rng"]
 provide = "network"
 restart = "always"
 
 [[service]]
-name = "rayquaza"
-program = "/rayquaza.gex"
+name = "emerald"
+program = "/emerald.exe"
 memory = "64M"
 give = ["display0", "input", "apps_dir", "settings_dir"]
 restart = "always"
@@ -85,6 +85,6 @@ Both internal kernel/init helpers and the external control protocol use **simple
 
 ## 4. Phased Bring-Up Alignment (`M4`–`M6`)
 
-- **`M4` (First Userspace):** Kernel unpacks `overseer` (`GEX_KIND_USER`) from `initrd.lz4` with a read-only boot grant table; `overseer` starts the first Ring-3 / EL0 test child, observes its `FaultRecord`, and verifies `GroudonSysPage` clocks and `Job`-fair scheduling.
+- **`M4` (First Userspace):** Kernel unpacks `overseer` (`GEX_KIND_USER`) from `initrd.lz4` with a read-only boot grant table; `overseer` starts the first Ring-3 / EL0 test child, observes its `FaultRecord`, and verifies `RubySysPage` clocks and `Job`-fair scheduling.
 - **`M5` (Ports, Channels & `Console`):** `overseer` activates its single `Port` loop, `/boot.toml` loader, private control channels, and bounded `ByteStream` log rings.
 - **`M6` (Full Bare-Metal Desktop & Server):** `overseer` supervises `netd` (with crash-restart recovery), `rotom` (display/input), and `regigigas` (scoped `Dir` + `GFS` transactions) cleanly under one plain-English control surface.

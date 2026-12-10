@@ -29,7 +29,7 @@ struct NetRespHdr, layout=c
     version:    u16                         // +0x04  NETD_PROTO_VERSION (2)
     op:         u16                         // +0x06  echoed NETD_OP_*
     req_id:     u32                         // +0x08  echoed caller req_id
-    status:     i32                         // +0x0C  canonical Groudon error code (0=OK, <0=ERR_*)
+    status:     i32                         // +0x0C  canonical Ruby error code (0=OK, <0=ERR_*)
     aux0:       u64                         // +0x10  ipv4_be / unix_epoch_sec / sock_idx
 end
 assert NetRespHdr.SIZE == 24

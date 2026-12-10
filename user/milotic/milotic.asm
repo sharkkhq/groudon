@@ -1,18 +1,18 @@
-// user/milotic/milotic.asm — Shared Milotic Kahlua App Runner (GEX_KIND_USER, 100% PIC, Strict W^X, Dual-Arch)
-// Normative Specs: docs/spec/14-rayquaza-architecture.md & docs/spec/15-milotic-uiml-and-css.md
+// user/milotic/milotic.asm — Shared Milotic Kahlua App Runner (EXE_KIND_USER, 100% PIC, Strict W^X, Dual-Arch)
+// Normative Specs: docs/spec/14-emerald-architecture.md & docs/spec/15-milotic-uiml-and-css.md
 //
 // Shared Read-Only Code, Independently Isolated Processes:
 //   Each Kahlua `.app` instance executes in its own Proc, VmSpace, Job quota, Kahlua heap, and handle table.
-//   Multiple Kahlua apps share ONLY this immutable, sealed RO `milotic.gex` executable VmObj.
+//   Multiple Kahlua apps share ONLY this immutable, sealed RO `milotic.exe` executable VmObj.
 //
 // Standard Graphical App Handle Slots (Zero Ambient Authority):
 //   Slot 0: Self Proc   | Slot 1: Self VmSpace | Slot 2: Self Job
-//   Slot 3: HANDLE_WINDOW (private ChannelEnd to porygon.gex)
-//   Slot 4: HANDLE_FONTS  (RO VmObj: fonts.gfnt — raw "GFNT" at +0 or u64-len prefixed at +8)
-//   Slot 5: HANDLE_ICONS  (RO VmObj: icons.gvp / core_icons.gvp — raw "GVP2" at +0 or u64-len prefixed at +8)
+//   Slot 3: HANDLE_WINDOW (private ChannelEnd to porygon.exe)
+//   Slot 4: HANDLE_FONTS  (RO VmObj: fonts.glyf — raw "GLYF" at +0 or u64-len prefixed at +8)
+//   Slot 5: HANDLE_ICONS  (RO VmObj: icons.vpk / core_icons.vpk — raw "VPK2" at +0 or u64-len prefixed at +8)
 //   Slot 6: HANDLE_BUNDLE  (Storage Protocol v1 ChannelEnd for `.app/` dir bundle OR RO VmObj for flat GRD1 fallback)
 //   Slot 7: HANDLE_EXTRA   (optional: ChannelEnd for system_settings)
-//   Slot 8: HANDLE_STORAGE (optional: ChannelEnd for Storage Protocol v1 via storage.gex)
+//   Slot 8: HANDLE_STORAGE (optional: ChannelEnd for Storage Protocol v1 via storage.exe)
 
 import "l0/types.asm" as typ
 import "l0/mm_types.asm" as mm
@@ -38,11 +38,11 @@ import "user/lib/gfx/color.asm" as color
 import "user/lib/gfx/surface.asm" as surf
 import "user/lib/gfx/blur_shadow.asm" as effects
 import "user/lib/gfx/font.asm" as font
-import "user/gvec/vector.asm" as vec
+import "user/vex/vector.asm" as vec
 import "user/lib/gfx/jpeg.asm" as jpeg
-import "user/lib/rayquaza/protocol.asm" as proto
-import "user/lib/rayquaza/client.asm" as window
-import "user/lib/rayquaza/runtime.asm" as rt
+import "user/lib/emerald/protocol.asm" as proto
+import "user/lib/emerald/client.asm" as window
+import "user/lib/emerald/runtime.asm" as rt
 import "user/lib/milotic/types.asm" as mtypes
 import "user/lib/milotic/uiml.asm" as muiml
 import "user/lib/milotic/css.asm" as mcss
@@ -80,7 +80,7 @@ struct RuntimeState, layout=c
     fonts_map_len:   u64                // +0x90  prefix-stripped Slot 4 data_len from rt.map_ro_asset_vmo (fallback only, never unmapped)
     fonts_ready:     u32                // +0x98
     config_serial:   u32                // +0x9C
-    icons_data_ptr:  u64                // +0xA0  mapped RO icons.gvp
+    icons_data_ptr:  u64                // +0xA0  mapped RO icons.vpk
     icons_data_len:  u64                // +0xA8
     bundle_data_ptr: u64                // +0xB0  mapped RO .app GRD1 bundle
     bundle_data_len: u64                // +0xB8
@@ -91,7 +91,7 @@ struct RuntimeState, layout=c
     media_va:        u64                // +0xE0  mapped VA of media_vmo_h
     extra_kind:      u32                // +0xE8
     _pad0:           u32                // +0xEC
-    custom_font_vmo: u64                // +0xF0  active hot-swapped GFNT RO VmObj handle
+    custom_font_vmo: u64                // +0xF0  active hot-swapped GLYF RO VmObj handle
     custom_font_va:  u64                // +0xF8  mapped RO VA of custom_font_vmo
     custom_font_mlen: u64               // +0x100 mapped byte length of custom_font_vmo
 end
@@ -275,7 +275,7 @@ end
 
 region rodata, alloc, align=16
     sys_css_start:
-        incbin "assets/rayquaza/styles/system.css"
+        incbin "assets/emerald/styles/system.css"
     sys_css_end:
 
     // Kahlua host native names
@@ -322,7 +322,7 @@ region rodata, alloc, align=16
     str_wp_night:             byte "default:night"
     str_wp_solid:             byte "default:solid"
     str_app_toml:             byte "app.toml"
-    str_icon_gvec:            byte "icon.gvec"
+    str_icon_vex:             byte "icon.vex"
 
     align 8
     emit deflate.rodata
@@ -503,7 +503,7 @@ region text, exec, align=16
     // Loads a real macOS-style `.app/` directory bundle anchored at Storage Protocol v1 `bundle_ch`:
     //   app.toml (optional) -> parsed via shared rcore.parse_bundle_manifest
     //   view (required, default "view.uiml"), style (optional, "style.css"),
-    //   entry (optional, "main.lua"), icon (optional, "icon.gvec").
+    //   entry (optional, "main.lua"), icon (optional, "icon.vex").
     align 4
     load_bundle_dir:
         do
@@ -573,7 +573,7 @@ region text, exec, align=16
                 a4 += rcore.BundleFiles.script_len
                 invoke load_bundle_file_ro
 
-                // 6. Optional GVEC app icon
+                // 6. Optional VEX app icon
                 a0 := bch
                 addr_stack @a1, frame.names
                 a2:32 = mem32[a1 + rcore.BundleManifestNames.icon_len]
@@ -1111,7 +1111,7 @@ region text, exec, align=16
         end
 
     // os_load_media(node_id: i32, path_ptr, path_len) -> ret0 = 1 ok, 0 fail
-    // Reads a .png, .qoi, .jpg, .gvec, .app (GRD1), or .app/ directory bundle's icon.gvec via Storage Protocol v1 and decodes into media VMO.
+    // Reads a .png, .qoi, .jpg, .vex, .app (GRD1), or .app/ directory bundle's icon.vex via Storage Protocol v1 and decodes into media VMO.
     align 4
     os_load_media:
         do
@@ -1148,7 +1148,7 @@ region text, exec, align=16
                     goto .done
                 end
 
-                // 1. Resolve file (or `.app/` directory bundle's child `icon.gvec`) via storage.open_path
+                // 1. Resolve file (or `.app/` directory bundle's child `icon.vex`) via storage.open_path
                 addr @t0, rstate
                 a0 = mem64[t0 + RuntimeState.storage_h]
                 a1 := t0
@@ -1165,14 +1165,14 @@ region text, exec, align=16
                 addr_stack @t0, frame.info
                 t1 = mem16[t0 + sproto.ObjectInfo.kind]
                 if t1 == sproto.OBJECT_KIND_DIRECTORY then
-                    // Directory bundle (e.g. /Applications/Calculator.app) -> open child "icon.gvec"
+                    // Directory bundle (e.g. /Applications/Calculator.app) -> open child "icon.vex"
                     a2 = mem64[t0 + sproto.ObjectInfo.object_id]
                     addr @t1, rstate
                     a0 = mem64[t1 + RuntimeState.storage_h]
                     a1 := t1
                     a1 += RuntimeState.fs_port_h
-                    addr @a3, str_icon_gvec
-                    a4 = 9
+                    addr @a3, str_icon_vex
+                    a4 = 8
                     addr_stack @a5, frame.info
                     invoke storage.open_path
                     if r0 ~= err.OK then
@@ -1234,7 +1234,7 @@ region text, exec, align=16
                     t1 := r0
                 end
 
-                // 4. Decode PNG / QOI / JPEG / GVEC / GRD1 icon.gvec via runner_core
+                // 4. Decode PNG / QOI / JPEG / VEX / GRD1 icon.vex via runner_core
                 addr_stack @a1, frame.mspec
                 mem32[a1 + rcore.MediaDecodeSpec.node_id] = nid:32
                 t0 = 0
@@ -1398,7 +1398,7 @@ region text, exec, align=16
                     goto .cleanup
                 end
 
-                // 3. Build SHELL_SET_WALLPAPER header + GRANT_MOVE descriptor (preserving RIGHT_TRANSFER for Rayquaza -> Porygon hop)
+                // 3. Build SHELL_SET_WALLPAPER header + GRANT_MOVE descriptor (preserving RIGHT_TRANSFER for Emerald -> Porygon hop)
                 addr_stack @t0, frame.hdr
                 a0 = proto.SHELL_SET_WALLPAPER
                 mem16[t0 + proto.Header.kind] = a0
@@ -1443,7 +1443,7 @@ region text, exec, align=16
                 invoke usys.u_syscall5
                 if r1 == err.OK then
                     t0 = 0
-                    mem64[stack + frame.vmo_h] = t0     // moved atomically to Rayquaza -> Porygon
+                    mem64[stack + frame.vmo_h] = t0     // moved atomically to Emerald -> Porygon
                     ok = 1
                 end
 
@@ -2447,9 +2447,9 @@ region text, exec, align=16
                 mem64[a0 + mtypes.PaintContext.scratch] = t1
                 t1 = mem64[t0 + rcore.RunnerState.vec_scratch_len]
                 mem64[a0 + mtypes.PaintContext.scratch_len] = t1
-                t1 = mem64[t0 + rcore.RunnerState.icon_gvec_ptr]
+                t1 = mem64[t0 + rcore.RunnerState.icon_vex_ptr]
                 mem64[a0 + mtypes.PaintContext.vector_src] = t1
-                t1 = mem64[t0 + rcore.RunnerState.icon_gvec_len]
+                t1 = mem64[t0 + rcore.RunnerState.icon_vex_len]
                 mem64[a0 + mtypes.PaintContext.vector_len] = t1
                 t1 = mem64[t0 + rcore.RunnerState.media_ptr]
                 mem64[a0 + mtypes.PaintContext.media_data] = t1
@@ -2955,7 +2955,7 @@ region text, exec, align=16
                 elseif kind == proto.EVENT_FONT_CHANGED then
                     if rxh ~= 0 then
                         a0 := rxh
-                        movi @a1, rt.MAGIC_GFNT
+                        movi @a1, rt.MAGIC_GLYF
                         a2 = 48
                         a3 = 1
                         addr_stack @a4, frame.new_va
@@ -3211,9 +3211,9 @@ region text, exec, align=16
             a3:32 = mem32[t0 + RuntimeState.extra_kind]
             invoke rcore.init
 
-            // 4. Map Slot 4 (HANDLE_FONTS: fonts.gfnt) and initialize FontService
+            // 4. Map Slot 4 (HANDLE_FONTS: fonts.glyf) and initialize FontService
             movi @a0, proto.HANDLE_FONTS
-            movi @a1, rt.MAGIC_GFNT
+            movi @a1, rt.MAGIC_GLYF
             a2 = 32
             a3 = 1
             invoke rt.map_ro_asset_vmo
@@ -3235,9 +3235,9 @@ region text, exec, align=16
                 end
             end
 
-            // 5. Map Slot 5 (HANDLE_ICONS: icons.gvp / core_icons.gvp)
+            // 5. Map Slot 5 (HANDLE_ICONS: icons.vpk / core_icons.vpk)
             movi @a0, proto.HANDLE_ICONS
-            movi @a1, rt.MAGIC_GVP2
+            movi @a1, rt.MAGIC_VPK2
             a2 = 32
             a3 = 1
             invoke rt.map_ro_asset_vmo

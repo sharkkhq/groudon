@@ -1,8 +1,8 @@
 # Klink (`Settings.app`) — Visual & UX Design Specification
 
 **Target Artifact:** `user/apps/klink/` → `/apps/Settings.app` (`runtime = "kahlua"`, Milotic UIML + scoped CSS)  
-**Design Baseline:** Clean-room specification modeled on elementary OS 8 System Settings (`Switchboard`) and its 9 core settings plugs, adapted natively for Groudon OS, Rayquaza, Porygon, Wingull, Pelipper, GVEC v1, and Milotic.  
-**Normative Companion Specs:** `docs/spec/13-gvec-vector-format.md`, `docs/spec/14-rayquaza-architecture.md`, `docs/spec/15-milotic-uiml-and-css.md`, `docs/plans/05-klink-settings.md`.
+**Design Baseline:** Clean-room specification modeled on elementary OS 8 System Settings (`Switchboard`) and its 9 core settings plugs, adapted natively for Ruby OS, Emerald, Porygon, Wingull, Pelipper, VEX v1, and Milotic.  
+**Normative Companion Specs:** `docs/spec/13-vex-vector-format.md`, `docs/spec/14-emerald-architecture.md`, `docs/spec/15-milotic-uiml-and-css.md`, `docs/plans/05-klink-settings.md`.
 
 ---
 
@@ -93,13 +93,13 @@ Each plug tile is an interactive horizontal row (`FlowBoxChild` / Grid cell) wit
 | Metric / Property | Value |
 | :--- | :--- |
 | **Layout** | Horizontal flex row (`align: center`, `justify: start`, `gap: 10 pt` — upstream `HALF` = `6 pt` to `10 pt` visual balance) |
-| **Icon** | `48 × 48 pt` full-color GVEC v1 vector icon loaded from shared RO `icons.gvp` |
+| **Icon** | `48 × 48 pt` full-color VEX v1 vector icon loaded from shared RO `icons.vpk` |
 | **Title Label** | `13 pt` Regular, `@text-primary`, left-aligned (`xalign: 0`), `wrap: word-char` (max 2 lines), optional subtle 1-line subtitle (`11 pt`, `@text-secondary`) only if enabled in narrow/list layouts; standard elementary Home Hub shows crisp icon + plug name with full description in hover tooltip |
 | **Tile Geometry** | `padding: 8–10 pt`, `min-height: 64–68 pt`, `border-radius: 8 pt`, uniform column width across all categories via shared horizontal `SizeGroup` |
 | **Grid Columns** | `3` columns at default `780–830 pt` width; `2` columns below `680 pt`; up to `5` columns when maximized (`column-spacing: 12 pt`, `row-spacing: 12 pt`) |
 | **Activation** | Single-click activates immediately (release-inside tracking); alphabetical ordering within each category (or canonical HIG priority order) |
 
-#### Canonical Plug Icon Registry (GVEC v1 / `icons.gvp`)
+#### Canonical Plug Icon Registry (VEX v1 / `icons.vpk`)
 | Plug | Category | Canonical Icon Name | Tooltip / Subtitle |
 | :--- | :--- | :--- | :--- |
 | **Desktop** | Personal | `preferences-desktop` | Configure wallpaper, appearance, dock, and hot corners |
@@ -126,7 +126,7 @@ As soon as `<search-field>` contains 1 or more characters, the `800 pt`-clamped 
 
 - **Index Scope:** Matches both top-level plug names (`Desktop`) and deep setting paths (`Desktop → Appearance → Accent Color`, `Displays → Night Light → Color temperature`, `System → Hardware → Memory`).
 - **Row Anatomy (`rich-list`, `border-radius: 3 pt`, `padding: 8 pt 12 pt`):**
-  - **Col 0 (row-span 2):** `32 pt` plug GVEC icon (`12 pt` gap to text).
+  - **Col 0 (row-span 2):** `32 pt` plug VEX icon (`12 pt` gap to text).
   - **Col 1, Row 0:** Leaf setting title (`13 pt`, `@text-primary`) with the matched query substring styled **Bold**.
   - **Col 1, Row 1:** Full breadcrumb path (`11 pt`, `@text-secondary`, middle-ellipsized, e.g. `Desktop → Multitasking → Hot Corners`) with matched substring styled **Bold**.
 - **Ranking:** Case-insensitive substring match; prefix matches sort before mid-string matches, then lexicographically.
@@ -201,14 +201,14 @@ Grouped multi-row settings (e.g., Accessibility toggles in Desktop, Permissions 
   - `OFFLINE` (`emblem-disabled`, Graphite `#7E8087`) — e.g., `Disconnected`, `Disabled`
   - `WARNING` (`emblem-warning`, Orange/Yellow `#F9C440`) — e.g., `Limited Connectivity`, `Cable Unplugged`
   - `ERROR` (`emblem-error`, Red `#C6262E`) — e.g., `Failed`, `Unavailable`
-- **Inline Status Pills:** Compact `border-radius: 12 pt` badges (`padding: 2 pt 8 pt`, `11 pt` SemiBold) tinted with `15%–22%` semantic background + high-contrast foreground text (e.g., `Connected`, `Offline`, `Native GEX`, `Isolated Kahlua`, `Sandboxed`).
+- **Inline Status Pills:** Compact `border-radius: 12 pt` badges (`padding: 2 pt 8 pt`, `11 pt` SemiBold) tinted with `15%–22%` semantic background + high-contrast foreground text (e.g., `Connected`, `Offline`, `Native EXE`, `Isolated Kahlua`, `Sandboxed`).
 - **Contextual `InfoBar` Banner:** Full-width rounded frame (`border-radius: 6 pt`, `padding: 12 pt`, `margin-bottom: 18–24 pt`) revealed via smooth slide animation when a global override is active (e.g., purple `#8B53C8` Do Not Disturb banner in Notifications).
 
 ### 3.7 Empty / Placeholder States
 
 When a list has zero items (no Wi-Fi APs, no Startup apps, no cable plugged in, no search hits):
 - Vertically & horizontally centered stack (`max-width: 420 pt`, `gap: 8 pt`):
-  - Optional `48 pt` muted/symbolic GVEC icon.
+  - Optional `48 pt` muted/symbolic VEX icon.
   - `18 pt` Regular title (`@text-primary`, centered).
   - `12 pt` Regular wrapped explanation (`@text-secondary`, centered, max 3 lines).
   - Optional secondary/suggested action button below (`12 pt` top margin).
@@ -238,7 +238,7 @@ All persistent settings are stored in human-readable TOML under `/settings/*.tom
   - `Manual` — inline `From: [TimePicker]` `To: [TimePicker]` (`6 pt` gap; insensitive unless Manual is selected).
 - **Accent Color (`margin-top: 18 pt`):**
   - `HeaderLabel("Accent Color")` + horizontal wrap row (`6 pt` gap) of circular `24 × 24 pt` swatch radio buttons (`border-radius: 50%`, `1 pt` inner border, crisp checkmark/ring when selected) for all **8 Aqua-named accents** (`Blue`, `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite`) plus an optional `"Follow wallpaper"` automatic swatch/toggle.
-  - Clicking any circle live-updates `@accent-*` tokens across the entire Rayquaza desktop immediately.
+  - Clicking any circle live-updates `@accent-*` tokens across the entire Emerald desktop immediately.
 - **Text & Motion Card (`margin-top: 18 pt`, `.card` rounded list with hairlines):**
   - **Text Size:** Segmented `<mode-buttons>` (`Default` | `Large`) or `0.75×..1.50×` scale slider with tick marks at `1.0` and `1.25`.
   - **Reduce Motion:** Switch row (`"Disable animations in the window manager and some other interface elements."`).
@@ -428,7 +428,7 @@ All persistent settings are stored in human-readable TOML under `/settings/*.tom
     - `Router / Gateway` (`10.0.2.2`)
     - `DNS` (`10.0.2.3`)
   - **Live TX/RX Telemetry Row (`margin-top: 12 pt`, centered horizontal row, `6 pt` gap):**
-    - `go-up-symbolic` + live Sent bytes/rate (from `network.gex`) · `go-down-symbolic` + live Received bytes/rate.
+    - `go-up-symbolic` + live Sent bytes/rate (from `network.exe`) · `go-down-symbolic` + live Received bytes/rate.
   - **Connection Behavior Switches (`margin-top: 24 pt` / `12 pt`):**
     - `"Reduce background data usage"` + descriptive subtitle + `<switch>`.
     - `"Automatically connect"` + `<switch>`.
@@ -449,12 +449,12 @@ All persistent settings are stored in human-readable TOML under `/settings/*.tom
   - `Defaults` (`preferences-system`)
   - `Startup` (`preferences-desktop-startup`)
 - **Installed Apps Section (live scan of `/apps/*.app`, zero central registry):**
-  - Each row shows the app's own `32 pt` `icon.gvec` + display name from `app.toml` + subtle runtime badge/subtitle (`Native GEX` or `Isolated Kahlua`).
+  - Each row shows the app's own `32 pt` `icon.vex` + display name from `app.toml` + subtle runtime badge/subtitle (`Native EXE` or `Isolated Kahlua`).
 
 #### Sub-View 1: Defaults
 - **2-Column Homogeneous Flow Grid (`column-spacing: 24 pt`, `row-spacing: 12 pt`, max 2 children per line):**
   - Each cell (`6 pt` vertical stack): `HeaderLabel` + expanding `AppChooserButton` showing the chosen app's `16–24 pt` icon and name.
-  - Canonical Groudon slots: **Terminal** (`Terminal.app`), **Text Editor** (`Code.app`), **File Manager** (`Files.app`), plus extensible slots (`Web Browser`, `Image Viewer`, `Email Client`, `Calendar`, `Music Player`, `Video Player`, `PDF Viewer`) as apps are dropped into `/apps/`.
+  - Canonical Ruby slots: **Terminal** (`Terminal.app`), **Text Editor** (`Code.app`), **File Manager** (`Files.app`), plus extensible slots (`Web Browser`, `Image Viewer`, `Email Client`, `Calendar`, `Music Player`, `Video Player`, `PDF Viewer`) as apps are dropped into `/apps/`.
 
 #### Sub-View 2: Startup
 - **Framed Rich List (`.card`)** with drag-and-drop `.app` support:
@@ -462,9 +462,9 @@ All persistent settings are stored in human-readable TOML under `/settings/*.tom
   - Empty state: `"Launch Apps on Startup"` / `"Add apps to the Startup list by clicking the button in the toolbar below."`
   - Attached flat bottom `ActionBar`: left-aligned `application-add-symbolic` + `"Add Startup App…"` button.
 
-#### Sub-View 3: Installed `.app` Permissions & Capability Inspector (Groudon Signature View)
+#### Sub-View 3: Installed `.app` Permissions & Capability Inspector (Ruby Signature View)
 Selecting any `.app` in the sidebar opens its `SettingsPage` (`600 pt` clamp):
-- **Header:** App's `48 pt` `icon.gvec` + App Name (`H2`) + secondary line with bundle ID, version, and runtime pill (`Native GEX` or `Isolated Kahlua — Own Proc & VmSpace`).
+- **Header:** App's `48 pt` `icon.vex` + App Name (`H2`) + secondary line with bundle ID, version, and runtime pill (`Native EXE` or `Isolated Kahlua — Own Proc & VmSpace`).
 - **Base Sandbox Summary Pill / Card (`.card.boxed-list`):**
   - Always displays the strict least-privilege baseline granted to every graphical `.app`:
     - `Window Surface` (`H_APP_WINDOW`), `System Fonts (Read-Only)`, `System Icons (Read-Only)`, `Own App Bundle (Read-Only)`.
@@ -501,14 +501,14 @@ Selecting any `.app` in the sidebar opens its `SettingsPage` (`600 pt` clamp):
 
 #### Sub-View 1: Operating System (`600 pt` clamp)
 - **OS Identity Banner (Horizontal row, `16 pt` gap):**
-  - **OS Crest (`48 × 48 pt` circular badge, `.logo`):** Accent gradient disc (`@accent-500 @ 25%` → `@accent-700 @ 75%`), `100%` border-radius, crisp inner specular highlights (`inset 0 2pt @highlight @ 30%`, `inset 0 0 0 1pt black @ 70%`), centered `42 pt` white symbolic Groudon OS crest with subtle drop shadow.
+  - **OS Crest (`48 × 48 pt` circular badge, `.logo`):** Accent gradient disc (`@accent-500 @ 25%` → `@accent-700 @ 75%`), `100%` border-radius, crisp inner specular highlights (`inset 0 2pt @highlight @ 30%`, `inset 0 0 0 1pt black @ 70%`), centered `42 pt` white symbolic Ruby OS crest with subtle drop shadow.
   - **Identity Text Stack:**
-    - `H2` title: **`Groudon OS`** `0.1.0` — `Rayquaza Desktop` (`selectable: true`).
-    - Small dim subtitle: Kernel build string from `GroudonSysPage` (e.g., `Groudon Kernel 0.1.0 (x86_64 / Pure-CSD Linear-Light)`).
+    - `H2` title: **`Ruby OS`** `0.1.0` — `Emerald Desktop` (`selectable: true`).
+    - Small dim subtitle: Kernel build string from `RubySysPage` (e.g., `Ruby Kernel 0.1.0 (x86_64 / Pure-CSD Linear-Light)`).
 - **System Status / Updates Card (`.card`, `padding: 12 pt`):**
   - Left `32 pt` status icon (`software-update-available` / `emblem-default`), title (`"Your system is up to date"`), dim description, optional progress bar revealer, and right-aligned action button (`Check for Updates` / `Download`).
 - **Quick Actions & Resources Card (`.card.boxed-list`, clickable rows with `go-next-symbolic` trailing chevrons, `padding: 10 pt 12 pt`):**
-  - `"Run Onboarding Again…"` (re-launches first-run Rayquaza setup experience).
+  - `"Run Onboarding Again…"` (re-launches first-run Emerald setup experience).
   - `"Open System Monitor…"` (inspect live `Proc` / `Job` / `VmSpace` telemetry).
   - `"Restore Default Settings…"` (opens forgiving confirmation dialog before resetting `/settings/desktop.toml`).
 - **Session & Power ActionBar (Bottom bar or aligned action row):**
@@ -516,14 +516,14 @@ Selecting any `.app` in the sidebar opens its `SettingsPage` (`600 pt` clamp):
 
 #### Sub-View 2: Hardware (`600 pt` clamp)
 - **Two-Column Horizontal Hero Layout (`32 pt` horizontal gap, vertically centered):**
-  - **Left:** `128 × 128 pt` platform / device artwork (`computer` GVEC icon or OEM emblem, adapts automatically between Light and Dark themes).
+  - **Left:** `128 × 128 pt` platform / device artwork (`computer` VEX icon or OEM emblem, adapts automatically between Light and Dark themes).
   - **Right (`6 pt` vertical stack, `details_box`):**
     - **Device Name (`H2` inline editable `<text-field>`):** Shows current hostname; displays `document-save-symbolic` on edit, `process-completed-symbolic` on save, or `changes-prevent-symbolic` if read-only.
-    - **Live Hardware Telemetry Rows (populated directly from read-only `GroudonSysPage` + GFS volume stats, `margin-top: 12 pt`):**
+    - **Live Hardware Telemetry Rows (populated directly from read-only `RubySysPage` + GFS volume stats, `margin-top: 12 pt`):**
       - **Processor:** e.g. `4-Core x86_64` / `4-Core ARM64` (live core count + architecture).
       - **Memory:** e.g. `512 MiB memory` (live physical RAM total & in-use summary).
       - **Graphics:** `Porygon Pure-CSD · Linear-Light 12-bit (VirtIO-GPU / UEFI GOP)`.
-      - **Storage:** `Groudon HD — GFS Copy-on-Write` with a live capacity `<progress-bar>` (`@accent-300` / pink-accent filled segment over `@border-subtle` trough) showing exact used / available MiB.
+      - **Storage:** `Ruby HD — GFS Copy-on-Write` with a live capacity `<progress-bar>` (`@accent-300` / pink-accent filled segment over `@border-subtle` trough) showing exact used / available MiB.
 
 ---
 
@@ -601,5 +601,5 @@ All 8 Aqua accents provide calibrated `100 / 300 / 500 / 700 / 900` stops so Lig
    - Light mode relies on crisp `rgba(0,0,0,0.18)` outer strokes + bright `80%` white top inner highlights (`@inner-highlight`).
    - Dark mode deepens outer strokes to `45%–65%` black and attenuates top inner highlights to `9%` white (`0x17FFFFFF`) so buttons and cards retain tactile Pantheon depth without chalky white outlines.
 5. **Linear-Light 12-Bit Compositing & Live Theme Swapping:**
-   - All anti-aliased GVEC icons, rounded borders, focus rings, and translucent tints composite in 12-bit linear-light (`color.asm`), preventing dark fringing around light text on dark cards or warm Night Light surfaces.
+   - All anti-aliased VEX icons, rounded borders, focus rings, and translucent tints composite in 12-bit linear-light (`color.asm`), preventing dark fringing around light text on dark cards or warm Night Light surfaces.
    - Switching Light/Dark mode or any Aqua accent inside the **Desktop → Appearance** plug re-resolves Milotic's style table and repaints Klink immediately in a single damage-rect frame with zero flicker or restart.

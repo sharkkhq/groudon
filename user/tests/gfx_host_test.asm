@@ -1322,7 +1322,7 @@ expected_accents:
     dword 0xFFD1FF82, 0xFF9BDB4D, 0xFF68B723, 0xFF3A9104, 0xFF206B00
     dword 0xFF95A3AB, 0xFF667885, 0xFF485A6C, 0xFF273445, 0xFF0E141F
 
-s_banner:       byte "=== Rayquaza Graphics Foundation (user/lib/gfx/*) Host Verification ===\n"
+s_banner:       byte "=== Emerald Graphics Foundation (user/lib/gfx/*) Host Verification ===\n"
 s_banner_e:
 s_all_ok:       byte "=== ALL 11 GFX HOST TESTS PASSED ===\n"
 s_all_ok_e:

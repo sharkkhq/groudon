@@ -11,7 +11,7 @@ DEV_OP_INPUT_SNAPSHOT        = 0x04
 DEV_OP_RNG_READ              = 0x05
 DEV_OP_NET_MAC               = 0x06
 DEV_OP_INPUT_READ            = 0x07
-// 0x10..0x13 retired (legacy in-kernel GFS ops removed; served by userspace storage.gex)
+// 0x10..0x13 retired (legacy in-kernel GFS ops removed; served by userspace storage.exe)
 DEV_OP_BLK_SCOPE             = 0x14
 DEV_OP_FI_WEDGE              = 0x80         // arg: 0=off, 1=slow, 2=permanent (B5)
 // 0x81 retired (legacy in-kernel FI_GFS_CUT removed)

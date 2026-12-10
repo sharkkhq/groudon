@@ -1,7 +1,7 @@
 # Files — Visual & UX Design Specification
 
 **Document Type:** Clean-Room Visual & Interaction Design Specification  
-**Target Application:** `/apps/Files.app` (Rayquaza Desktop / Milotic UI Framework)  
+**Target Application:** `/apps/Files.app` (Emerald Desktop / Milotic UI Framework)  
 **Visual Benchmark:** elementary OS 8 (Pantheon) Files — 1:1 visual craft, proportions, typography, and direct-manipulation ergonomics  
 **Status:** Authoritative Design Reference
 
@@ -224,7 +224,7 @@ The TabBar sits directly below the HeaderBar and spans **only the right content 
 
 ### 3.3 Single-Tab Visibility Policy
 
-- **Dynamic Mode (Recommended Default for Rayquaza / Milotic):** When `tab_count == 1`, the TabBar collapses smoothly (`height: 0 pt`, `150 ms` ease-out) so single-folder browsing maximizes vertical content space; pressing `Ctrl+T` or opening a folder in a new tab immediately reveals the `32 pt` TabBar with both tabs, the `+` button, and the Closed Tabs history button.
+- **Dynamic Mode (Recommended Default for Emerald / Milotic):** When `tab_count == 1`, the TabBar collapses smoothly (`height: 0 pt`, `150 ms` ease-out) so single-folder browsing maximizes vertical content space; pressing `Ctrl+T` or opening a folder in a new tab immediately reveals the `32 pt` TabBar with both tabs, the `+` button, and the Closed Tabs history button.
 - **Persistent Bar Option (Upstream Parity):** Upstream elementary OS 8 sets `autohide = false`, keeping the `32 pt` TabBar visible even with 1 tab so `+` and Closed Tabs remain persistently clickable. Implementations may expose this as a preference or follow Dynamic Mode when `tab_count == 1` and no closed-tab history is pending.
 
 ---
@@ -239,7 +239,7 @@ The Sidebar provides persistent one-click access to personal places, bookmarks, 
 - **Scroll Behavior:** Vertically scrollable (`hscrollbar: NEVER`, overlay vertical scrollbar only when overflowing).
 - **Three Collapsible Sections** (expanded state persisted independently in settings):
   1. **Bookmarks** *(tooltip: "Common places plus saved folders and files")*
-  2. **Storage** *(tooltip: "Internal and connected storage devices")* — *also labelled `DEVICES` in uppercase HIG variants; canonical Groudon Files uses `BOOKMARKS` / `DEVICES` / `NETWORK` or elementary `H4` title-case `Bookmarks` / `Storage` / `Network` per Section 4.1.1*
+  2. **Storage** *(tooltip: "Internal and connected storage devices")* — *also labelled `DEVICES` in uppercase HIG variants; canonical Ruby Files uses `BOOKMARKS` / `DEVICES` / `NETWORK` or elementary `H4` title-case `Bookmarks` / `Storage` / `Network` per Section 4.1.1*
   3. **Network** *(tooltip: "Devices and places available via a network"; hidden when running as Administrator)*
 
 #### 4.1.1 Section Header (`SidebarExpander`) Anatomy
@@ -409,7 +409,7 @@ Miller Columns arranges nested directory levels side-by-side inside a horizontal
   - Middle `TextRenderer` (single line, left-aligned, vertically centered, end-ellipsized `…`).
   - Trailing indicators (`12 pt` right margin):
     - `EmblemRenderer`: `16 pt` symbolic emblems (`emblem-readonly-symbolic`, `emblem-symbolic-link-symbolic`, etc.).
-    - **Folder disclosure chevron** *(Groudon/Rayquaza HIG refinement)*: subtle muted `pan-end-symbolic` (`12 pt`, `@text_tertiary`) at the far right of every folder row, immediately signaling drillable hierarchy without crowding emblems.
+    - **Folder disclosure chevron** *(Ruby/Emerald HIG refinement)*: subtle muted `pan-end-symbolic` (`12 pt`, `@text_tertiary`) at the far right of every folder row, immediately signaling drillable hierarchy without crowding emblems.
 - **Active vs. Ancestor Column Selection Contrast:**
   - *Active (focused) column selection:* Vivid accent selection highlight (`@selection_row_bg`, e.g., soft Aqua Blue tint) + `selection-checked` blue badge.
   - *Inactive ancestor column selection (breadcrumb trail):* Muted neutral grey highlight (`@selection_unfocused_bg`) preserving clear visual tracing of the active path without competing against the focused column.

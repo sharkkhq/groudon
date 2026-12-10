@@ -1,7 +1,7 @@
 // boot/direct/x86_64_pvh.asm — Fast QEMU Q35 PVH direct-boot shim
-// Embeds build/groudon-x64.gex via incbin, validates & loads GEX1 via std/gex.asm,
+// Embeds build/ruby-x64.exe via incbin, validates & loads GEX1 via std/gex.asm,
 // builds RAM-only HHDM + W^X kernel + 1-page identity trampoline via boot_pt.asm,
-// populates GroudonBootInfo v1, and enters higher-half kmain(rdi = hhdm + boot_pa).
+// populates RubyBootInfo v1, and enters higher-half kmain(rdi = hhdm + boot_pa).
 // Spec: docs/spec/02-boot-and-platform.md §2.2, 11-gex-executable-format.md
 
 import "std/abi/elf64.asm" as elf
@@ -225,14 +225,14 @@ pvh_protect_range:
             ret
         end
         endp -= pa
-        m = bi.GroudonMemRegion.SIZE
+        m = bi.RubyMemRegion.SIZE
         cnt *= m
         arr += cnt
-        mem64[arr + bi.GroudonMemRegion.base] = pa
-        mem64[arr + bi.GroudonMemRegion.len] = endp
-        mem32[arr + bi.GroudonMemRegion.kind] = kind:32
+        mem64[arr + bi.RubyMemRegion.base] = pa
+        mem64[arr + bi.RubyMemRegion.len] = endp
+        mem32[arr + bi.RubyMemRegion.kind] = kind:32
         m = 0
-        mem32[arr + bi.GroudonMemRegion.flags] = m:32
+        mem32[arr + bi.RubyMemRegion.flags] = m:32
         res += 1
         ret
     end
@@ -247,7 +247,7 @@ pvh_main64:
 
         frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(ksize: u64, entry_va: u64), align 16
             hvm = in_hvm
-            movi @hhdm, typ.GROUDON_HHDM_BASE
+            movi @hhdm, typ.RUBY_HHDM_BASE
 
             // Init PtPool
             addr.near @a0, pt_pool_desc
@@ -293,13 +293,13 @@ pvh_main64:
                 when 4 then
                     a1 = bi.MEM_REGION_ACPI_NVS
                 end
-                mem64[a4 + bi.GroudonMemRegion.base] = t0
-                mem64[a4 + bi.GroudonMemRegion.len] = t1
-                mem32[a4 + bi.GroudonMemRegion.kind] = a1:32
+                mem64[a4 + bi.RubyMemRegion.base] = t0
+                mem64[a4 + bi.RubyMemRegion.len] = t1
+                mem32[a4 + bi.RubyMemRegion.kind] = a1:32
                 a1 = 0
-                mem32[a4 + bi.GroudonMemRegion.flags] = a1:32
+                mem32[a4 + bi.RubyMemRegion.flags] = a1:32
                 a2 += 24
-                a4 += bi.GroudonMemRegion.SIZE
+                a4 += bi.RubyMemRegion.SIZE
                 cnt += 1
                 a3 -= 1
             end
@@ -336,8 +336,8 @@ pvh_main64:
             if a1 ~= 0 then
                 t0 = bi.BOOT_FLAG_ACPI
             end
-            mem64[a0 + bi.GroudonBootInfo.flags] = t0
-            mem64[a0 + bi.GroudonBootInfo.rsdp_phys] = a1
+            mem64[a0 + bi.RubyBootInfo.flags] = t0
+            mem64[a0 + bi.RubyBootInfo.rsdp_phys] = a1
 
             // Protect hvm_start_info (56 B), PVH memmap, and RSDP (36 B) without downgrading RESERVED/ACPI_NVS
             addr.near @a0, boot_mmap
@@ -359,7 +359,7 @@ pvh_main64:
             cnt := r0
 
             addr.near @t0, boot_info
-            a2 = mem64[t0 + bi.GroudonBootInfo.rsdp_phys]
+            a2 = mem64[t0 + bi.RubyBootInfo.rsdp_phys]
             if a2 ~= 0 then
                 addr.near @a0, boot_mmap
                 a1 := cnt
@@ -403,8 +403,8 @@ pvh_main64:
                     a4 = mem64[a1 + 8]
                     if a4 ~= 0 then
                         addr.near @a0, boot_info
-                        mem64[a0 + bi.GroudonBootInfo.initrd_phys] = a3
-                        mem64[a0 + bi.GroudonBootInfo.initrd_size] = a4
+                        mem64[a0 + bi.RubyBootInfo.initrd_phys] = a3
+                        mem64[a0 + bi.RubyBootInfo.initrd_size] = a4
                         addr.near @a0, boot_mmap
                         a1 := cnt
                         a2 = BOOT_MMAP_CAP
@@ -428,8 +428,8 @@ pvh_main64:
                 end
                 if a2 ~= 0 then
                     addr.near @a3, boot_info
-                    mem64[a3 + bi.GroudonBootInfo.cmdline_phys] = a1
-                    mem64[a3 + bi.GroudonBootInfo.cmdline_len] = a2
+                    mem64[a3 + bi.RubyBootInfo.cmdline_phys] = a1
+                    mem64[a3 + bi.RubyBootInfo.cmdline_len] = a2
                 end
             end
 
@@ -470,7 +470,7 @@ pvh_main64:
             end
             pml4 := r0
 
-            // Populate GroudonBootInfo v1 via shared boot_finalize_info
+            // Populate RubyBootInfo v1 via shared boot_finalize_info
             addr.near @a0, boot_info
             a1 := kphys
             a2 = mem64[stack + frame.ksize]
@@ -478,9 +478,9 @@ pvh_main64:
             a4 := cnt
             invoke bpt.boot_finalize_info
             t0 = 0x3f8
-            mem64[a0 + bi.GroudonBootInfo.uart_addr] = t0
+            mem64[a0 + bi.RubyBootInfo.uart_addr] = t0
             t0 = bi.UART_KIND_NS16550_PIO
-            mem32[a0 + bi.GroudonBootInfo.uart_kind] = t0:32
+            mem32[a0 + bi.RubyBootInfo.uart_kind] = t0:32
 
             // Apply optional compile-time fault injection (0 = no-op)
             a1 = a0
@@ -528,7 +528,7 @@ emit crc.rodata
 
 align 4096
 embedded_kernel_gex:
-    incbin "groudon-x64.gex"
+    incbin "ruby-x64.exe"
 embedded_kernel_gex_end:
 pvh_file_end:
 

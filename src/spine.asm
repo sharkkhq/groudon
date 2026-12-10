@@ -43,7 +43,7 @@ import "l5/kmain.asm" as kmain_mod
 import "l5/ktest.asm" as ktest_mod
 import "l5/syscall.asm" as sys_mod
 
-org typ.GROUDON_KERNEL_VBASE
+org typ.RUBY_KERNEL_VBASE
 export _start
 
 // ---- Segment 0 (SEG_RX): Executable .text ----

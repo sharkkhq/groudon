@@ -1,4 +1,4 @@
-// user/lib/agent_messages.asm — Frozen agent.gex <-> shell.gex Framed IPC Protocol v2 (0 bytes emitted)
+// user/lib/agent_messages.asm — Frozen agent.exe <-> shell.exe Framed IPC Protocol v2 (0 bytes emitted)
 // Carries streaming AI text deltas, structured tool proposals, authorized tool results,
 // config updates, and cancellation over a ChannelEnd (max 4096 B = 16 B header + <= 4080 B payload).
 

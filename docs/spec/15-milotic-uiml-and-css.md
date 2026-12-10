@@ -7,7 +7,7 @@
 
 ## 1. Purpose & Anti-Browser-Creep Invariant
 
-Milotic exists to build crisp, native-feeling desktop applications in Rayquaza — with **1:1 elementary/Pantheon defaults** and clean expressive freedom for bespoke layouts and custom CSDs — **without ever growing into a web browser engine**.
+Milotic exists to build crisp, native-feeling desktop applications in Emerald — with **1:1 elementary/Pantheon defaults** and clean expressive freedom for bespoke layouts and custom CSDs — **without ever growing into a web browser engine**.
 
 Any feature outside the finite tables in Sections 2–5 is **forbidden by default**. Adding a new tag, selector combinator, or CSS property requires an explicit amendment to this specification and a written justification against Section 7 (Refusal Ledger).
 
@@ -76,8 +76,8 @@ Every tag has a single, unambiguous role. Unknown tags are parse errors.
 | :--- | :--- |
 | `<label>` | Styled wrapped or single-line text leaf (rendered via `FontService`) |
 | `<progress-bar>` | Determinate or indeterminate progress bar (`fraction`) |
-| `<icon>` | System symbolic or full-color icon from `icons.gvp` (`name`, `size`) |
-| `<vector>` | Direct GVEC v1 artwork from the `.app` bundle (`src`, `width`, `height`) |
+| `<icon>` | System symbolic or full-color icon from `icons.vpk` (`name`, `size`) |
+| `<vector>` | Direct VEX v1 artwork from the `.app` bundle (`src`, `width`, `height`) |
 | `<canvas>` | Raw client pixel buffer / custom drawing hook (`width`, `height`) |
 
 *(Transient `<popover>`, `<toast>`, and `<dialog>` surfaces are created either declaratively inside `<overlay>` or via Milotic API calls such as `win:show_popover(...)` / `win:show_toast(...)` / `win:show_dialog(...)`, backed by `role.popover` surfaces in Porygon.)*
@@ -170,4 +170,4 @@ Checked before allocation on every `.uiml` / `.css` load:
 
 1. **No HTML5 compatibility or Web DOM:** No `innerHTML`, `document`, `window.location`, tag-soup recovery, `<script>`, `<iframe>`, `<form>` HTTP submission, or `<table>` layout.
 2. **No CSS Box-Model Quirks:** No `content-box`, no collapsing margins, no floats/clearfix, no inline-vs-block flow interleaving, no `z-index` stacking-context trees, no CSS animations/keyframes engine (animations live in explicit bounded transitions only), no `@font-face` network loads, no `calc()` expression parser.
-3. **No Ambient Resource Loading:** `.uiml` and `.css` can reference **only** system icon names (`icons.gvp`) and paths inside the app's own read-only `H_APP_BUNDLE`. Zero filesystem traversal and zero network URLs.
+3. **No Ambient Resource Loading:** `.uiml` and `.css` can reference **only** system icon names (`icons.vpk`) and paths inside the app's own read-only `H_APP_BUNDLE`. Zero filesystem traversal and zero network URLs.

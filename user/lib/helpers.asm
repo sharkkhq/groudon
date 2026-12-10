@@ -1,5 +1,5 @@
 // user/lib/helpers.asm — Frozen Dual-Arch Userspace Runtime Spine for Hydro & Kyogre (.asm)
-// Provides Hydro-callable (`extern "asm"`) Groudon syscalls, Lua 5.5 safe floor div/mod,
+// Provides Hydro-callable (`extern "asm"`) Ruby syscalls, Lua 5.5 safe floor div/mod,
 // scalar IEEE-754 f64 arithmetic (SSE2 x86_64 / FP aarch64), and memory primitives.
 // Zero-byte-on-import (`region text, exec, align=16 ... end`; emit from binary spine).
 
@@ -34,7 +34,7 @@ region text, exec, align=16
         end
 
     // g_sys_call5(a0=sys_num, a1=args_u64x5_ptr, a2=err_out_ptr) -> ret0=val
-    // Passes all 5 Groudon syscall args from a u64[5] array!
+    // Passes all 5 Ruby syscall args from a u64[5] array!
     align 4
     g_sys_call5:
         do

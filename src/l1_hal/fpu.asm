@@ -2,7 +2,7 @@
 // Spec: docs/spec/04-arch-hal-traps-and-scheduling.md §3, 03-memory-and-vmm.md §2
 // Note: Vector/FPU instructions live exclusively inside `region fpu_simd, exec, allow_simd` (G0 --no-simd).
 
-// Portable CPU feature bitmask for GroudonSysPage.cpu_features
+// Portable CPU feature bitmask for RubySysPage.cpu_features
 CPU_FEAT_SSE2_NEON   = 1 << 0
 CPU_FEAT_XSAVE       = 1 << 1
 CPU_FEAT_AVX         = 1 << 2
@@ -89,7 +89,7 @@ region text
             ret
         end
 
-    // fpu_probe_features() -> ret0=portable cpu_features bitmask for GroudonSysPage.cpu_features
+    // fpu_probe_features() -> ret0=portable cpu_features bitmask for RubySysPage.cpu_features
     // bit0=SSE2/NEON, bit1=XSAVE, bit2=AVX, bit3=RDRAND/RNDR, bit4=SMEP/PAN, bit5=SMAP, bit6=PCID/ASID16
     align 4
     contract fpu_probe_features

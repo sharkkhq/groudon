@@ -1,4 +1,4 @@
-# Klink (`/apps/Settings.app`) — Idiomatic Groudon & Rayquaza Implementation Plan
+# Klink (`/apps/Settings.app`) — Idiomatic Ruby & Emerald Implementation Plan
 
 > **Status:** Authoritative Delta-Driven Implementation Plan  
 > **Target Bundle:** `user/apps/klink/` → `/apps/Settings.app` (`runtime = "kahlua"`, Milotic UIML v1 + Scoped CSS v1 + Kahlua Lua 5.5)  
@@ -8,15 +8,15 @@
 
 ## 1. Architectural Posture & Anti-Cruft Contract
 
-Klink runs as an isolated Kahlua 5.5 `.app` process hosted on the shared read-only `milotic.gex` runner (`Own Proc`, `Own VmSpace`, `Own Job` quota, 1 MiB Kahlua heap, 2.5 MiB Milotic arena with `NODE_CAP = 1024` and `RULE_CAP = 1024`). It holds only the base graphical handles (Slots 3–6: `H_APP_WINDOW`, `H_APP_FONTS` RO, `H_APP_ICONS` RO, `H_APP_BUNDLE` RO) plus the two capabilities explicitly declared in `user/apps/klink/app.toml`: `system_settings` and `storage_folder`.
+Klink runs as an isolated Kahlua 5.5 `.app` process hosted on the shared read-only `milotic.exe` runner (`Own Proc`, `Own VmSpace`, `Own Job` quota, 1 MiB Kahlua heap, 2.5 MiB Milotic arena with `NODE_CAP = 1024` and `RULE_CAP = 1024`). It holds only the base graphical handles (Slots 3–6: `H_APP_WINDOW`, `H_APP_FONTS` RO, `H_APP_ICONS` RO, `H_APP_BUNDLE` RO) plus the two capabilities explicitly declared in `user/apps/klink/app.toml`: `system_settings` and `storage_folder`.
 
-### 1.1 Native Groudon/Rayquaza State & Reactivity Backbone
+### 1.1 Native Ruby/Emerald State & Reactivity Backbone
 
-| Concern | Idiomatic Groudon / Rayquaza Mechanism |
+| Concern | Idiomatic Ruby / Emerald Mechanism |
 | :--- | :--- |
-| **Live State Read** | `ui_sys_info()` (`NAT_UI_SYS_INFO`, `runner_core.hydro:1680`) returning `GroudonSysPage` hardware (`cores`, `ram_mib`, `arch`, `version`, `summary`) + live compositor/session state (`theme`, `accent`, `scale_q16`, `night_light`, `hot_corners`, `dock_intellihide`, `clock_24h`, `dnd_enabled`). |
-| **Bi-Directional Live Sync** | `on_appearance_changed(theme, accent, scale_q16)` (dispatched on Porygon `ConfigureEvent` deltas) and `on_prefs_changed()` (dispatched when Rayquaza broadcasts `SHELL_SET_PREFS` from Wingull/Pelipper/Onboarding). |
-| **Atomic Persistence** | `ui_set_appearance(theme, accent, scale_q16)` → `SHELL_SET_APPEARANCE` and `ui_set_prefs(night_light, hot_corners, dock_intellihide, onboarding_done, clock_24h, dnd_enabled)` → `SHELL_SET_PREFS`, persisted atomically by `rayquaza.gex` into `/settings/desktop.toml` via shared `std/toml.asm`. |
+| **Live State Read** | `ui_sys_info()` (`NAT_UI_SYS_INFO`, `runner_core.hydro:1680`) returning `RubySysPage` hardware (`cores`, `ram_mib`, `arch`, `version`, `summary`) + live compositor/session state (`theme`, `accent`, `scale_q16`, `night_light`, `hot_corners`, `dock_intellihide`, `clock_24h`, `dnd_enabled`). |
+| **Bi-Directional Live Sync** | `on_appearance_changed(theme, accent, scale_q16)` (dispatched on Porygon `ConfigureEvent` deltas) and `on_prefs_changed()` (dispatched when Emerald broadcasts `SHELL_SET_PREFS` from Wingull/Pelipper/Onboarding). |
+| **Atomic Persistence** | `ui_set_appearance(theme, accent, scale_q16)` → `SHELL_SET_APPEARANCE` and `ui_set_prefs(night_light, hot_corners, dock_intellihide, onboarding_done, clock_24h, dnd_enabled)` → `SHELL_SET_PREFS`, persisted atomically by `emerald.exe` into `/settings/desktop.toml` via shared `std/toml.asm`. |
 | **Storage & App Discovery** | `ui_list_dir("/apps")` and `fs_volume_info()` directly over scoped GFS handles — zero central app registry. |
 | **System Actions & Overlays** | `ui_notify(...)` (`SHELL_NOTIFY`), `ui_launch_app(...)`, `ui_show_dialog(...)`, `ui_show_file_chooser(...)`, `ui_show_toast(...)`, `ui_close()`. |
 | **Theming & Contrast** | Strict Milotic `@token` resolution in `style.css` (`user/lib/milotic/css.hydro` + `user/lib/gfx/color.asm` 12-bit linear-light compositing) across Light/Dark + 8 Aqua 5-shade ramps. |
@@ -25,13 +25,13 @@ Klink runs as an isolated Kahlua 5.5 `.app` process hosted on the shared read-on
 
 Klink **must never** introduce or emulate legacy Linux/POSIX desktop daemon sprawl:
 
-| Refused Legacy Cruft | Idiomatic Groudon / Rayquaza Replacement |
+| Refused Legacy Cruft | Idiomatic Ruby / Emerald Replacement |
 | :--- | :--- |
-| `systemd-timedated`, `hostnamed`, `logind` | Direct `GroudonSysPage` read-only telemetry, Rayquaza session prefs (`/settings/desktop.toml`), and explicit Overseer/Rayquaza power actions. |
-| `NetworkManager` / `D-Bus` / `ModemManager` | Userspace `network.gex` over `NetQueue` and human-readable `/settings/network.toml`. |
+| `systemd-timedated`, `hostnamed`, `logind` | Direct `RubySysPage` read-only telemetry, Emerald session prefs (`/settings/desktop.toml`), and explicit Overseer/Emerald power actions. |
+| `NetworkManager` / `D-Bus` / `ModemManager` | Userspace `network.exe` over `NetQueue` and human-readable `/settings/network.toml`. |
 | `Polkit` / ambient root elevation | Explicit least-privilege handle grants declared in `app.toml` and visible in Klink's Applications Capability Inspector. |
 | `GVfs` / XDG `.desktop` crawls / `dconf` / `GSettings` | Direct `/apps/*.app` directory scanning (`ui_list_dir`) and single-parser `std/toml.asm` TOML config files. |
-| `PulseAudio` / `PipeWire` / `Flatpak portals` / `fwupd` / `PackageKit` / `IBus` | Scoped native services only when present in Groudon; never fabricate fake daemon IPC or browser-like UIML/CSS extensions outside `docs/spec/15-milotic-uiml-and-css.md`. |
+| `PulseAudio` / `PipeWire` / `Flatpak portals` / `fwupd` / `PackageKit` / `IBus` | Scoped native services only when present in Ruby; never fabricate fake daemon IPC or browser-like UIML/CSS extensions outside `docs/spec/15-milotic-uiml-and-css.md`. |
 
 ---
 
@@ -47,14 +47,14 @@ The current implementation (`view.uiml` 702 lines, `style.css` 520 lines, `main.
 | **Content width clamps** | `.content-area` expands unconstrained when window is maximized. | Add centered `.home-clamp` (`max-width: 800pt`) on Home Hub and `.page-clamp` (`max-width: 600pt`) inside plug detail views. |
 | **Search submit (`Enter`)** | `<search-field>` binds only `on-input="on_search_input"`; pressing `Enter` does nothing. | Bind `on-submit="on_search_submit"` (already emitted by `milotic.hydro:1858` on `HID_ENTER`) to launch the top-ranked search match directly into its plug + sub-tab and clear search. |
 | **Keyboard navigation (`on_key`)** | `main.lua:812` handles only `escape` when `active_page ~= "page-home"`. | Implement deterministic key handling in `on_key(key, mods)` (`MOD_CTRL = 0x04`, `MOD_ALT = 0x08`): (1) `Esc` on `page-home` with non-empty query clears `#settings-search` (`ui_set_value("settings-search", "")`) and restores Category Grid; (2) `Esc` or `Alt+Left` inside a plug returns to Home; (3) `Ctrl+Q` calls `ui_close()`. |
-| **Re-entrancy & sync guards** | `sync_appearance_from_desktop()` calls `ui_set_*` directly; safe today because `ui_set_*` does not re-emit Lua events, but local state mutations should stay strictly non-re-entrant. | Keep a clean `is_syncing` guard around all `apply_*_ui` updates from `on_appearance_changed` / `on_prefs_changed` so external Wingull toggles never echo writes back to Rayquaza. |
+| **Re-entrancy & sync guards** | `sync_appearance_from_desktop()` calls `ui_set_*` directly; safe today because `ui_set_*` does not re-emit Lua events, but local state mutations should stay strictly non-re-entrant. | Keep a clean `is_syncing` guard around all `apply_*_ui` updates from `on_appearance_changed` / `on_prefs_changed` so external Wingull toggles never echo writes back to Emerald. |
 
 ### 2.2 Home Hub & Live Search Rich-List
 
 | Area | Current State | Target Delta |
 | :--- | :--- | :--- |
 | **Category layout** | **3 categories** in `view.uiml:21-100`: `Personal`, `Hardware`, `Network & System`. | Split into **4 canonical categories** (`24pt` vertical gap): **Personal** (Desktop, Notifications, Applications), **Hardware** (Displays, Keyboard, Mouse & Touchpad), **Network** (Network), **System** (Date & Time, System). |
-| **Icon names** | Uses `preferences-desktop-applications` (`icons.gvp` verified present) and `preferences-desktop-peripherals` (`icons.gvp` verified present). | Retain verified `icons.gvp` names (`preferences-desktop`, `preferences-system-notifications`, `preferences-desktop-applications`, `preferences-desktop-display`, `preferences-desktop-keyboard`, `preferences-desktop-peripherals`, `preferences-system-network`, `preferences-system-time`, `computer`) — zero missing GVEC icons. |
+| **Icon names** | Uses `preferences-desktop-applications` (`icons.vpk` verified present) and `preferences-desktop-peripherals` (`icons.vpk` verified present). | Retain verified `icons.vpk` names (`preferences-desktop`, `preferences-system-notifications`, `preferences-desktop-applications`, `preferences-desktop-display`, `preferences-desktop-keyboard`, `preferences-desktop-peripherals`, `preferences-system-network`, `preferences-system-time`, `computer`) — zero missing VEX icons. |
 | **Live search UX** | `apply_search_filter()` only hides/shows top-level grid tiles via flat keyword substrings. No breadcrumbs, no sub-tab targeting, no ranking. | Switch `#home-view-stack` (or toggle `.hidden`) between `#home-grid` (empty query) and `#home-search-results` (non-empty query):<br>• Index every plug + sub-tab + individual setting (`{ title, breadcrumb, keywords, icon, page, tab_idx, stack_id, tab_id }`, e.g., `Dark style` / `Desktop → Appearance → Dark style`).<br>• Rank prefix matches on `title` first, then substring matches, then alphabetical.<br>• Render clickable `.search-result-row` entries dynamically via `ui_clear` + `ui_add` (`32pt` plug icon, bold/primary leaf title, dimmed `Plug → Section → Setting` breadcrumb, top row marked `.search-result-top` so `Enter` target is unmistakable).<br>• Empty query hit state displays `"No Results for “<query>”"` + `"Try changing search terms."`. |
 
 ### 2.3 Per-Plug Deltas (All 9 Plugs)
@@ -62,7 +62,7 @@ The current implementation (`view.uiml` 702 lines, `style.css` 520 lines, `main.
 #### Plug 1 — Desktop (`page-desktop`)
 - **Current gaps:**
   1. `dtab-appearance`: Light & Dark miniature preview cards render only a single mini window (`view.uiml:121-147`) and omit the **Dim Wallpaper With Dark Style** toggle and **Text & Motion** card (`Text Size`, `Reduce Motion`, `Always Show Scrollbars`).
-  2. `dtab-multitasking`: **Wire-protocol bug in `main.lua:591-624`** — `on_hot_corners_toggle` and `cycle_corner` pass scalar `0` or `1` to `ui_set_prefs(-1, 1, ...)`, whereas Porygon (`user/rayquaza/porygon/input.asm:2070`) and `protocol.asm:322` expect a **packed 4×`u8` bitfield** (`TL | (TR << 8) | (BL << 16) | (BR << 24)`, with `1 = Multitasking View`). Also, the 4 corners are plain `<button>`s rather than a visual 4-corner display diagram with corner accent glow cards.
+  2. `dtab-multitasking`: **Wire-protocol bug in `main.lua:591-624`** — `on_hot_corners_toggle` and `cycle_corner` pass scalar `0` or `1` to `ui_set_prefs(-1, 1, ...)`, whereas Porygon (`user/emerald/porygon/input.asm:2070`) and `protocol.asm:322` expect a **packed 4×`u8` bitfield** (`TL | (TR << 8) | (BL << 16) | (BR << 24)`, with `1 = Multitasking View`). Also, the 4 corners are plain `<button>`s rather than a visual 4-corner display diagram with corner accent glow cards.
   3. `dtab-wallpaper`: Hardcoded to 2 gradient cards whose clicks just call `select_theme(0/1)` (conflating wallpaper with Light/Dark theme), no `/wallpapers/` directory scan, no checkmark badge on active tile, no `"Import Photo…"` file chooser action, and no Solid Color tile option.
   4. `dtab-dock`: Only `dock_intellihide` persists via `ui_set_prefs`; `dock-size`, `dock-ws`, and `panel-trans` only update local text without clearly indicating session-preview status (until `PrefsRequest` extends in Phase 2).
 - **Target implementation:**
@@ -88,7 +88,7 @@ The current implementation (`view.uiml` 702 lines, `style.css` 520 lines, `main.
   - Add top `<mode-buttons id="keyboard-tabs" items="Layout|Behavior|Shortcuts"/>` + `<stack id="keyboard-stack"/>`.
   - **Layout tab:** Active keyboard layout card (`English (US)` — Porygon HID seat), modifier summary (`Switch layout`, `Compose key`, `⌘ key behavior: Applications Menu`, `Caps Lock behavior: Default`), plus live `<text-field id="kb-layout-test" placeholder="Type to test your layout…"/>`.
   - **Behavior tab:** Key Repeat switch + Delay (`150..800 ms`) & Interval/Speed (`10..60 chars/s`) sliders (disabling sliders when off), Cursor Blinking + Sticky/Bounce/Slow Keys rows (marked `Session Preview` until Porygon seat prefs land), plus `<text-field id="kb-behavior-test" placeholder="Type to test your settings…"/>`.
-  - **Shortcuts tab:** Clean 2-column shortcuts table organized by category (`Windows`, `Workspaces`, `Applications`, `System`) with crisp `.keycap` badges covering every real Rayquaza/Porygon binding (`Super`, `Super+S`, `Super+Left / Right`, `Super+Up / Down`, `Super+1..9`, `Alt+Tab`, `Alt+F4`, `Ctrl+Alt+T`, `Ctrl+Shift+C / V`).
+  - **Shortcuts tab:** Clean 2-column shortcuts table organized by category (`Windows`, `Workspaces`, `Applications`, `System`) with crisp `.keycap` badges covering every real Emerald/Porygon binding (`Super`, `Super+S`, `Super+Left / Right`, `Super+Up / Down`, `Super+1..9`, `Alt+Tab`, `Alt+F4`, `Ctrl+Alt+T`, `Ctrl+Shift+C / V`).
 
 #### Plug 4 — Mouse & Touchpad (`page-mouse`)
 - **Current gaps:** Single minimal card stack with only 4 controls; missing Touchpad tapping/scroll options and Gestures reference.
@@ -110,8 +110,8 @@ The current implementation (`view.uiml` 702 lines, `style.css` 520 lines, `main.
 #### Plug 6 — Network (`page-network`)
 - **Current gaps:** Single static card; lacks structured interface header (`48pt` icon + `H2` title + status pill) and live TX/RX telemetry row.
 - **Target implementation:**
-  - Upgrade to elementary `SettingsPage` Wired card (`48pt` `network-wired` icon, `Wired Ethernet — virtio-net0`, green semantic `Connected` pill, monospace `IPv4 Address`, `Subnet Mask`, `Default Gateway`, `DNS Resolver`, `Traffic (↑ Sent / ↓ Received)` row, and `network.gex` over `NetQueue` + TLS 1.3 + Zero Ambient Sockets capability summary).
-  - Keep read-only badge explicit until `ui_net_info()` bridges live `network.gex` stats in Phase 2.
+  - Upgrade to elementary `SettingsPage` Wired card (`48pt` `network-wired` icon, `Wired Ethernet — virtio-net0`, green semantic `Connected` pill, monospace `IPv4 Address`, `Subnet Mask`, `Default Gateway`, `DNS Resolver`, `Traffic (↑ Sent / ↓ Received)` row, and `network.exe` over `NetQueue` + TLS 1.3 + Zero Ambient Sockets capability summary).
+  - Keep read-only badge explicit until `ui_net_info()` bridges live `network.exe` stats in Phase 2.
 
 #### Plug 7 — Applications (`page-applications`)
 - **Current gaps:**
@@ -119,9 +119,9 @@ The current implementation (`view.uiml` 702 lines, `style.css` 520 lines, `main.
   2. Installed `/apps/*.app` list displays a single badge per row without exposing the 4 mandatory base sandbox slots (`H_APP_WINDOW`, `H_APP_FONTS`, `H_APP_ICONS`, `H_APP_BUNDLE`) or a dedicated per-app Capability Transparency Inspector detail view.
 - **Target implementation:**
   - Add top `<mode-buttons id="apps-tabs" items="Defaults|Installed Apps &amp; Capabilities"/>` + `<stack id="apps-stack"/>`.
-  - **Defaults tab:** 2-column homogeneous grid (`Terminal`, `Text Editor`, `File Manager`, `Image Viewer`, `System Monitor`) displaying real GVEC icons and active bundle names.
+  - **Defaults tab:** 2-column homogeneous grid (`Terminal`, `Text Editor`, `File Manager`, `Image Viewer`, `System Monitor`) displaying real VEX icons and active bundle names.
   - **Installed Apps & Capabilities tab:** Live scan of `/apps/*.app` (`ui_list_dir("/apps")`) with refresh button and count badge. Clicking any app row opens/updates an inline **Capability Transparency Inspector card** showing:
-    - Bundle name, size (`format_bytes`), and runtime pill (`Native GEX` vs `Isolated Kahlua — Own Proc & VmSpace`).
+    - Bundle name, size (`format_bytes`), and runtime pill (`Native EXE` vs `Isolated Kahlua — Own Proc & VmSpace`).
     - **Base Least-Privilege Grants (Always Enforced):** `Window Surface (Slot 3)`, `System Fonts RO (Slot 4)`, `System Icons RO (Slot 5)`, `Own App Bundle RO (Slot 6)`.
     - **Declared Extra Capabilities (`app.toml`):** Explicit chips for `system_settings`, `storage_folder`, `console_stream`, or green **"Sandboxed — Zero Extra Capabilities"** pill.
 
@@ -143,8 +143,8 @@ The current implementation (`view.uiml` 702 lines, `style.css` 520 lines, `main.
   3. Storage bar uses hardcoded `16.0 MiB` constant without surfacing `used_bytes` cleanly when `fs_volume_info()` returns live stats.
 - **Target implementation:**
   - Add top `<mode-buttons id="system-tabs" items="Operating System|Hardware"/>` + `<stack id="system-stack"/>`.
-  - **Operating System tab:** Circular accent-tinted OS crest + `"Groudon OS 0.1.0 — Rayquaza Desktop"` + live kernel/arch summary from `ui_sys_info()`, System Status card (`"Your system is up to date"`), Quick Actions (`Run Welcome Onboarding…` → `ui_set_prefs(-1,-1,-1,0,-1,-1)` + `ui_launch_app("/apps/Onboarding.app")`; `Open System Monitor…` → `ui_launch_app("/apps/Monitor.app")`), and **`Restore Default Settings…`** wired to `ui_show_dialog(...)` (destructive confirmation → atomically resets theme `0`, accent `0`, scale `65536`, `night_light = 0`, `hot_corners = 0`, `dock_intellihide = 1`, `clock_24h = 1`, `dnd_enabled = 0`).
-  - **Hardware tab:** Two-column hero (`computer` GVEC icon + live `GroudonSysPage` Architecture, Processor cores, Memory MiB, Graphics `Porygon Pure-CSD · 12-bit Linear-Light`, and GFS CoW Storage `<progress-bar>` populated from `fs_volume_info()`).
+  - **Operating System tab:** Circular accent-tinted OS crest + `"Ruby OS 0.1.0 — Emerald Desktop"` + live kernel/arch summary from `ui_sys_info()`, System Status card (`"Your system is up to date"`), Quick Actions (`Run Welcome Onboarding…` → `ui_set_prefs(-1,-1,-1,0,-1,-1)` + `ui_launch_app("/apps/Onboarding.app")`; `Open System Monitor…` → `ui_launch_app("/apps/Monitor.app")`), and **`Restore Default Settings…`** wired to `ui_show_dialog(...)` (destructive confirmation → atomically resets theme `0`, accent `0`, scale `65536`, `night_light = 0`, `hot_corners = 0`, `dock_intellihide = 1`, `clock_24h = 1`, `dnd_enabled = 0`).
+  - **Hardware tab:** Two-column hero (`computer` VEX icon + live `RubySysPage` Architecture, Processor cores, Memory MiB, Graphics `Porygon Pure-CSD · 12-bit Linear-Light`, and GFS CoW Storage `<progress-bar>` populated from `fs_volume_info()`).
 
 ---
 
@@ -171,12 +171,12 @@ Zero kernel, protocol, or runner changes required:
 3. **Input, Notifications & Network:** Add `Layout | Behavior | Shortcuts` tabs + test entries in Keyboard, `Clicking | Mouse | Touchpad & Gestures` tabs in Mouse & Touchpad, add purple live-synced DND InfoBar banner + per-app notification cards in Notifications, and polish Wired `virtio-net0` card in Network.
 4. **Applications, Date & Time, System:** Add `Defaults | Installed Apps & Capabilities` tabs with interactive Capability Transparency Inspector in Applications, add `SettingsPage` header + dependent `sw-show-weekday` disable in Date & Time, and split System into `Operating System | Hardware` with forgiving `"Restore Default Settings…"` modal (`ui_show_dialog`).
 
-### Phase 2 — Optional Rayquaza / Milotic Runner Extensions (Follow-Up Wave)
+### Phase 2 — Optional Emerald / Milotic Runner Extensions (Follow-Up Wave)
 Only after Phase 1 is verified green:
-1. Extend `PrefsRequest` (`user/lib/rayquaza/protocol.asm`) + `/settings/desktop.toml` (`session_core.hydro`) for `dock_icon_size`, `panel_translucency`, `show_date`, `show_weekday`, and `reduce_motion`.
-2. Expose live `network.gex` IP/TX/RX telemetry via a scoped `ui_net_info()` host binding in `runner_core.hydro`.
+1. Extend `PrefsRequest` (`user/lib/emerald/protocol.asm`) + `/settings/desktop.toml` (`session_core.hydro`) for `dock_icon_size`, `panel_translucency`, `show_date`, `show_weekday`, and `reduce_motion`.
+2. Expose live `network.exe` IP/TX/RX telemetry via a scoped `ui_net_info()` host binding in `runner_core.hydro`.
 3. Parse real `app.toml` metadata from `/apps/*.app` inside `runner_core.hydro` (via `std/toml.asm`) so Klink's Applications Capability Inspector requires zero static `known_apps` fallback entries.
-4. Wire `settings://<path>` deep-link URI argument forwarding from Rayquaza/Wingull Quick Settings into Klink's `on_open_uri(uri)` Lua hook.
+4. Wire `settings://<path>` deep-link URI argument forwarding from Emerald/Wingull Quick Settings into Klink's `on_open_uri(uri)` Lua hook.
 
 ---
 
@@ -192,7 +192,7 @@ Every item below must pass with real command output and visual inspection before
 
 ### 5.2 Window Geometry, Home Hub & Live Search Checks
 - [ ] Window opens at `830 × 520 pt` (`min 640 × 500 pt`) with close-left / maximize-right CSD chrome and centered `"System Settings"` title.
-- [ ] Home Hub displays **4 distinct categories** in exact order: `Personal` (3), `Hardware` (3), `Network` (1), `System` (2), clamped to `800 pt`, with frameless GVEC icon tiles.
+- [ ] Home Hub displays **4 distinct categories** in exact order: `Personal` (3), `Hardware` (3), `Network` (1), `System` (2), clamped to `800 pt`, with frameless VEX icon tiles.
 - [ ] Typing `"warm"`, `"accent"`, `"corner"`, `"dnd"`, `"clock"`, or `"ram"` replaces the grid with ranked rich-list results showing `Plug → Section → Setting` breadcrumbs.
 - [ ] Pressing **`Enter`** in `Search Settings` immediately opens the top-ranked match directly on its target sub-tab (e.g., `"night"` → Displays → Night Light; `"corner"` → Desktop → Multitasking) and clears the search field.
 - [ ] Pressing **`Esc`** while a search query is active clears the query and restores the 4-category Home grid; pressing **`Esc`** or **`Alt+Left`** inside any plug returns to Home; **`Ctrl+Q`** closes Klink cleanly.
@@ -204,10 +204,10 @@ Every item below must pass with real command output and visual inspection before
 - [ ] **Keyboard:** `Layout | Behavior | Shortcuts` tabs render cleanly; typing works in both test `<text-field>`s; Key Repeat toggle disables/enables delay & speed sliders; 2-column shortcuts show crisp `.keycap` badges.
 - [ ] **Mouse & Touchpad:** `Clicking | Mouse | Touchpad & Gestures` tabs render cleanly; Tap to click disables/enables chained Double-tap drag.
 - [ ] **Notifications:** Enabling DND reveals the purple `#8C53CB` `"Do Not Disturb is active"` banner immediately; `"Send Test Notification"` emits live `SHELL_NOTIFY` banner to Wingull when DND is off and is suppressed when DND is on; per-app cards update live status summaries.
-- [ ] **Network:** Wired `virtio-net0` card renders cleanly with `network.gex` over `NetQueue` details and `Connected` semantic badge.
+- [ ] **Network:** Wired `virtio-net0` card renders cleanly with `network.exe` over `NetQueue` details and `Connected` semantic badge.
 - [ ] **Applications:** `Defaults | Installed Apps & Capabilities` tabs render cleanly; `/apps/*.app` live scan populates every installed bundle; clicking an app inspects its 4 base sandbox slots + declared `app.toml` permissions (`Sandboxed` vs elevated).
 - [ ] **Date & Time:** `12-Hour | 24-Hour` toggles Wingull clock live; unchecking `Show Date in Panel` immediately disables `Show Day of Week`.
-- [ ] **System:** `Operating System | Hardware` tabs display live `GroudonSysPage` CPU/RAM/arch and `fs_volume_info()` GFS CoW storage bar; `"Run Welcome Onboarding…"` launches `Onboarding.app`; `"Open System Monitor…"` launches `Monitor.app`; `"Restore Default Settings…"` shows forgiving confirmation dialog and resets `/settings/desktop.toml` defaults on confirm.
+- [ ] **System:** `Operating System | Hardware` tabs display live `RubySysPage` CPU/RAM/arch and `fs_volume_info()` GFS CoW storage bar; `"Run Welcome Onboarding…"` launches `Onboarding.app`; `"Open System Monitor…"` launches `Monitor.app`; `"Restore Default Settings…"` shows forgiving confirmation dialog and resets `/settings/desktop.toml` defaults on confirm.
 
 ### 5.4 Real-Time Bi-Directional Sync & Persistence Matrix (QEMU E2E)
 - [ ] **Live Wingull → Klink Sync (while Klink stays open):**

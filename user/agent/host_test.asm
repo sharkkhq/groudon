@@ -29,7 +29,7 @@ region rodata, alloc, align=8
 
     // Test 1A: HTTP/1.1 200 OK chunked SSE response
     // Chunk 1 (0x4c = 76 B): data: {"choices":[{"delta":{"content":"Hello, "},"finish_reason":null}]}\n\n
-    // Chunk 2 (0x4e = 78 B): data: {"choices":[{"delta":{"content":"Groudon!\n"},"finish_reason":null}]}\n\n
+    // Chunk 2 (0x4e = 78 B): data: {"choices":[{"delta":{"content":"Ruby OS!\n"},"finish_reason":null}]}\n\n
     // Chunk 3 (0x0e = 14 B): data: [DONE]\n\n
     t1a_http:
         byte "HTTP/1.1 200 OK", 13, 10
@@ -40,7 +40,7 @@ region rodata, alloc, align=8
         byte "data: {\"choices\":[{\"delta\":{\"content\":\"Hello, \"},\"finish_reason\":null}]}", 10, 10
         byte 13, 10
         byte "4e", 13, 10
-        byte "data: {\"choices\":[{\"delta\":{\"content\":\"Groudon!\\n\"},\"finish_reason\":null}]}", 10, 10
+        byte "data: {\"choices\":[{\"delta\":{\"content\":\"Ruby OS!\\n\"},\"finish_reason\":null}]}", 10, 10
         byte 13, 10
         byte "e", 13, 10
         byte "data: [DONE]", 10, 10
@@ -49,7 +49,7 @@ region rodata, alloc, align=8
     t1a_http_end:
 
     t1a_exp1: byte "Hello, "
-    t1a_exp2: byte "Groudon!", 10
+    t1a_exp2: byte "Ruby OS!", 10
 
     // Test 1B: Raw SSE streaming tool_calls split across 7-byte reads
     t1b_http:
@@ -69,7 +69,7 @@ region rodata, alloc, align=8
     t2_prompt_pane_end:
     t2_exp_pane_tc: byte "{\"id\":\"t1\",\"name\":\"read_pane\",\"args\":{\"pane\":0}}"
     t2_exp_pane_tc_end:
-    t2_tool_res:    byte "{\"id\":\"t1\",\"ok\":true,\"output\":\"groudon> ls\"}"
+    t2_tool_res:    byte "{\"id\":\"t1\",\"ok\":true,\"output\":\"ruby> ls\"}"
     t2_tool_res_end:
     t2_exp_pref:    byte "Tool result: {\"id\":\"t1\""
     t2_exp_pref_end:
@@ -160,11 +160,11 @@ region rodata, alloc, align=8
     t8_exp_need_dns_end:
 
     t8_https_ip_sni:
-        byte "{\"mode\":\"http\",\"url\":\"https://10.0.2.2:8443/v1\",\"sni\":\"groudon.test\",\"model\":\"gpt-4o\",\"unix_now\":1765000000}"
+        byte "{\"mode\":\"http\",\"url\":\"https://10.0.2.2:8443/v1\",\"sni\":\"ruby.test\",\"model\":\"gpt-4o\",\"unix_now\":1765000000}"
     t8_https_ip_sni_end:
     t8_exp_ack_sni:   byte "mode=https host=10.0.2.2:8443 model=gpt-4o"
     t8_exp_ack_sni_end:
-    t8_hdr_host_sni:  byte "Host: groudon.test:8443", 13, 10
+    t8_hdr_host_sni:  byte "Host: ruby.test:8443", 13, 10
     t8_hdr_host_sni_end:
 
     t8_bad_sni_cfg:
@@ -1469,7 +1469,7 @@ _start:
     cmp dword [r12 + core.AgentState.http_port], 443
     jne .fail_8
 
-    // 8C. Bare IP https://10.0.2.2:8443/v1 WITH "sni":"groudon.test" -> ACCEPTED with Host: groudon.test:8443
+    // 8C. Bare IP https://10.0.2.2:8443/v1 WITH "sni":"ruby.test" -> ACCEPTED with Host: ruby.test:8443
     mov rdi, pag.AGENT_MSG_SET_CONFIG
     mov rsi, 0
     lea rdx, [rel t8_https_ip_sni]
@@ -1491,7 +1491,7 @@ _start:
     jne .fail_8
     cmp dword [r12 + core.AgentState.http_ipv4_be], 0x0202000a
     jne .fail_8
-    cmp dword [r12 + core.AgentState.sni_len], 12
+    cmp dword [r12 + core.AgentState.sni_len], 9
     jne .fail_8
     mov rax, 1765000000
     cmp qword [r12 + core.AgentState.unix_now_override], rax
@@ -1517,7 +1517,7 @@ _start:
     cmp rax, 1
     jne .fail_8
 
-    // Prompt -> MUST build HTTP/1.1 request with "Host: groudon.test:8443\r\n"
+    // Prompt -> MUST build HTTP/1.1 request with "Host: ruby.test:8443\r\n"
     mov rdi, pag.AGENT_MSG_PROMPT
     mov rsi, 402
     lea rdx, [rel t5_prompt]

@@ -1,4 +1,4 @@
-// src/l1_hal/boot_validate.asm — L1 HAL: GroudonBootInfo v1 contract validator (pre-PMM)
+// src/l1_hal/boot_validate.asm — L1 HAL: RubyBootInfo v1 contract validator (pre-PMM)
 // Spec: docs/spec/02-boot-and-platform.md §6
 
 import "l0/types.asm" as typ
@@ -43,8 +43,8 @@ region text
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(mmap_end: u64, boot_end: u64), align 16
                 boot = boot_in
-                movi @hhdm, typ.GROUDON_HHDM_BASE
-                movi @limit, typ.GROUDON_HHDM_LIMIT
+                movi @hhdm, typ.RUBY_HHDM_BASE
+                movi @limit, typ.RUBY_HHDM_LIMIT
 
                 // Verify boot_va lies inside HHDM window [hhdm, hhdm + 64 TiB - 192]
                 if boot <u hhdm then
@@ -54,7 +54,7 @@ region text
                 boot_pa = boot
                 boot_pa -= hhdm
                 tmp = boot_pa
-                tmp += bi.GroudonBootInfo.SIZE
+                tmp += bi.RubyBootInfo.SIZE
                 if tmp <u boot_pa then
                     res = BF_BAD_BOOT_PTR
                     goto .done
@@ -66,47 +66,47 @@ region text
                 mem64[stack + frame.boot_end] = tmp
 
                 // 1. magic, version, size, reserved0
-                tmp = mem64[boot + bi.GroudonBootInfo.magic]
-                movi @tmp2, bi.GROUDON_BOOT_MAGIC
+                tmp = mem64[boot + bi.RubyBootInfo.magic]
+                movi @tmp2, bi.RUBY_BOOT_MAGIC
                 if tmp ~= tmp2 then
                     res = BF_BAD_MAGIC
                     goto .done
                 end
 
-                tmp:32 = mem32[boot + bi.GroudonBootInfo.version]
-                if tmp:32 ~= bi.GROUDON_BOOT_VERSION then
+                tmp:32 = mem32[boot + bi.RubyBootInfo.version]
+                if tmp:32 ~= bi.RUBY_BOOT_VERSION then
                     res = BF_BAD_VERSION_OR_SIZE
                     goto .done
                 end
 
-                tmp:32 = mem32[boot + bi.GroudonBootInfo.size]
-                if tmp:32 ~= bi.GroudonBootInfo.SIZE then
+                tmp:32 = mem32[boot + bi.RubyBootInfo.size]
+                if tmp:32 ~= bi.RubyBootInfo.SIZE then
                     res = BF_BAD_VERSION_OR_SIZE
                     goto .done
                 end
 
-                tmp = mem64[boot + bi.GroudonBootInfo.reserved0]
+                tmp = mem64[boot + bi.RubyBootInfo.reserved0]
                 if tmp ~= 0 then
                     res = BF_BAD_RESERVED0
                     goto .done
                 end
 
                 // 2. hhdm_base, kernel_virt_base, kernel_phys_base, kernel_size
-                tmp = mem64[boot + bi.GroudonBootInfo.hhdm_base]
+                tmp = mem64[boot + bi.RubyBootInfo.hhdm_base]
                 if tmp ~= hhdm then
                     res = BF_BAD_BASES
                     goto .done
                 end
 
-                tmp = mem64[boot + bi.GroudonBootInfo.kernel_virt_base]
-                movi @tmp2, typ.GROUDON_KERNEL_VBASE
+                tmp = mem64[boot + bi.RubyBootInfo.kernel_virt_base]
+                movi @tmp2, typ.RUBY_KERNEL_VBASE
                 if tmp ~= tmp2 then
                     res = BF_BAD_BASES
                     goto .done
                 end
 
-                tmp = mem64[boot + bi.GroudonBootInfo.kernel_phys_base]
-                tmp2 = mem64[boot + bi.GroudonBootInfo.kernel_size]
+                tmp = mem64[boot + bi.RubyBootInfo.kernel_phys_base]
+                tmp2 = mem64[boot + bi.RubyBootInfo.kernel_size]
                 if tmp == 0 then
                     res = BF_BAD_KERNEL_SPAN
                     goto .done
@@ -134,23 +134,23 @@ region text
                 end
 
                 // 3. mmap header sanity & HHDM bounds BEFORE dereferencing mmap_phys
-                cnt:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+                cnt:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
                 if cnt:32 == 0 then
                     res = BF_BAD_MMAP_HEADER
                     goto .done
                 end
-                tmp:32 = mem32[boot + bi.GroudonBootInfo.mmap_entry_size]
-                if tmp:32 ~= bi.GroudonMemRegion.SIZE then
+                tmp:32 = mem32[boot + bi.RubyBootInfo.mmap_entry_size]
+                if tmp:32 ~= bi.RubyMemRegion.SIZE then
                     res = BF_BAD_MMAP_HEADER
                     goto .done
                 end
-                mmap_pa = mem64[boot + bi.GroudonBootInfo.mmap_phys]
+                mmap_pa = mem64[boot + bi.RubyBootInfo.mmap_phys]
                 if mmap_pa == 0 then
                     res = BF_BAD_MMAP_HEADER
                     goto .done
                 end
                 // mmap_bytes = cnt * 24 (cnt is u32 so cannot overflow u64)
-                tmp = bi.GroudonMemRegion.SIZE
+                tmp = bi.RubyMemRegion.SIZE
                 tmp *= cnt
                 end_pa = mmap_pa
                 end_pa += tmp
@@ -165,15 +165,15 @@ region text
                 mem64[stack + frame.mmap_end] = end_pa
 
                 // 5. Discovery source check (RSDP or DTB must be present)
-                tmp = mem64[boot + bi.GroudonBootInfo.rsdp_phys]
-                tmp2 = mem64[boot + bi.GroudonBootInfo.dtb_phys]
+                tmp = mem64[boot + bi.RubyBootInfo.rsdp_phys]
+                tmp2 = mem64[boot + bi.RubyBootInfo.dtb_phys]
                 tmp |= tmp2
                 if tmp == 0 then
                     res = BF_NO_DISCOVERY_TABLE
                     goto .done
                 end
 
-                // 4. Walk GroudonMemRegion[0..cnt) verifying order, alignment, 64 TiB cap & coverage
+                // 4. Walk RubyMemRegion[0..cnt) verifying order, alignment, 64 TiB cap & coverage
                 // cov bit 0 = boot_info covered by Direct-Mappable Normal RAM
                 // cov bit 1 = mmap array covered by Direct-Mappable Normal RAM
                 cur = mmap_pa
@@ -182,8 +182,8 @@ region text
                 cov = 0
 
                 repeat
-                    tmp = mem64[cur + bi.GroudonMemRegion.base]
-                    tmp2 = mem64[cur + bi.GroudonMemRegion.len]
+                    tmp = mem64[cur + bi.RubyMemRegion.base]
+                    tmp2 = mem64[cur + bi.RubyMemRegion.len]
                     if tmp2 == 0 then
                         res = BF_BAD_MMAP_ENTRY
                         goto .done
@@ -201,7 +201,7 @@ region text
                     prev_end = end_pa
 
                     // Validate region kind (1..8)
-                    res:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                    res:32 = mem32[cur + bi.RubyMemRegion.kind]
                     if res:32 == 0 then
                         res = BF_BAD_MMAP_ENTRY
                         goto .done
@@ -245,7 +245,7 @@ region text
                         end
                     end
 
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     cnt -= 1
                 until cnt == 0
 
@@ -254,9 +254,9 @@ region text
                     goto .done
                 end
 
-                // 6. Validate optional physical spans (initrd, cmdline, dtb): no overflow & < GROUDON_HHDM_LIMIT
-                tmp = mem64[boot + bi.GroudonBootInfo.initrd_phys]
-                tmp2 = mem64[boot + bi.GroudonBootInfo.initrd_size]
+                // 6. Validate optional physical spans (initrd, cmdline, dtb): no overflow & < RUBY_HHDM_LIMIT
+                tmp = mem64[boot + bi.RubyBootInfo.initrd_phys]
+                tmp2 = mem64[boot + bi.RubyBootInfo.initrd_size]
                 if tmp ~= 0 then
                     if tmp2 == 0 then
                         res = BF_BAD_AUX_SPAN
@@ -277,8 +277,8 @@ region text
                     goto .done
                 end
 
-                tmp = mem64[boot + bi.GroudonBootInfo.cmdline_phys]
-                tmp2 = mem64[boot + bi.GroudonBootInfo.cmdline_len]
+                tmp = mem64[boot + bi.RubyBootInfo.cmdline_phys]
+                tmp2 = mem64[boot + bi.RubyBootInfo.cmdline_len]
                 if tmp ~= 0 then
                     if tmp2 == 0 then
                         res = BF_BAD_AUX_SPAN
@@ -299,8 +299,8 @@ region text
                     goto .done
                 end
 
-                tmp = mem64[boot + bi.GroudonBootInfo.dtb_phys]
-                tmp2 = mem64[boot + bi.GroudonBootInfo.dtb_size]
+                tmp = mem64[boot + bi.RubyBootInfo.dtb_phys]
+                tmp2 = mem64[boot + bi.RubyBootInfo.dtb_size]
                 if tmp ~= 0 then
                     if tmp2 == 0 then
                         res = BF_BAD_AUX_SPAN
@@ -322,11 +322,11 @@ region text
                 end
 
                 // 7. Validate framebuffer geometry when BOOT_FLAG_FB is set
-                tmp = mem64[boot + bi.GroudonBootInfo.flags]
+                tmp = mem64[boot + bi.RubyBootInfo.flags]
                 tmp &= bi.BOOT_FLAG_FB
                 if tmp ~= 0 then
-                    tmp = mem64[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.phys]
-                    tmp2 = mem64[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.size]
+                    tmp = mem64[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.phys]
+                    tmp2 = mem64[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.size]
                     if tmp == 0 then
                         res = BF_BAD_FRAMEBUFFER
                         goto .done
@@ -341,9 +341,9 @@ region text
                         res = BF_BAD_FRAMEBUFFER
                         goto .done
                     end
-                    cur:32 = mem32[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.width]
-                    cnt:32 = mem32[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.height]
-                    prev_end:32 = mem32[boot + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.pitch]
+                    cur:32 = mem32[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.width]
+                    cnt:32 = mem32[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.height]
+                    prev_end:32 = mem32[boot + bi.RubyBootInfo.fb + bi.RubyFramebuffer.pitch]
                     if cur:32 == 0 then
                         res = BF_BAD_FRAMEBUFFER
                         goto .done

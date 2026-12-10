@@ -1,6 +1,6 @@
 # 07 — Storage, Transactional Filesystem & Userspace Networking
 
-> **Core Contract:** Groudon mediates every shared hardware queue to enforce LBA/flow isolation while transferring payloads zero-copy through registered `DmaBuf`s, executes its single native CoW transactional filesystem (**GFS v1**) and all foreign filesystem shims in restartable userspace services (`storage.gex`) over **Groudon Storage Protocol v1 (`"GSTOR001"`)**, and keeps the entire TCP/IP stack in one restartable userspace service (`netd`) per network namespace.
+> **Core Contract:** Ruby mediates every shared hardware queue to enforce LBA/flow isolation while transferring payloads zero-copy through registered `DmaBuf`s, executes its single native CoW transactional filesystem (**GeodeFS (GFS v1)**) and all foreign filesystem shims in restartable userspace services (`storage.exe`) over **Storage Protocol v1 (OSP) (`"GSTOR001"`)**, and keeps the entire TCP/IP stack in one restartable userspace service (`netd`) per network namespace.
 
 ---
 
@@ -72,38 +72,38 @@ assert BlockCq.SIZE == 32
 | **`BLOCK_F_FUA`** | Forces media persistence for that single write before completing; sets `BLOCK_CQ_MEDIA`. |
 | **`BLOCK_OP_FLUSH`** | Drains all previously **completed** writes on the same `BlockVolume` to non-volatile media before completing with `BLOCK_CQ_MEDIA`. |
 | **Cross-Queue Ordering** | **Never implicit.** Independent queues or concurrent in-flight requests may reorder freely; callers must wait for completion before issuing dependent writes or `FLUSH`. |
-| **Partition LBA Scoping** | `DEV_OP_BLK_SCOPE` (`0x14`) monotonically narrows a `BlockVolume` session to a 512-byte-aligned `[base_bytes, base_bytes + len_bytes)` extent; any attempt to widen returns `ERR_ACCESS`, allowing `overseer` / `storage.gex` to hand isolated sub-volumes to untrusted shims with zero kernel partition-table parser. |
+| **Partition LBA Scoping** | `DEV_OP_BLK_SCOPE` (`0x14`) monotonically narrows a `BlockVolume` session to a 512-byte-aligned `[base_bytes, base_bytes + len_bytes)` extent; any attempt to widen returns `ERR_ACCESS`, allowing `overseer` / `storage.exe` to hand isolated sub-volumes to untrusted shims with zero kernel partition-table parser. |
 
 ---
 
-## 2. Userspace Storage Service (`storage.gex`), GFS v1 & Storage Protocol v1
+## 2. Userspace Storage Service (`storage.exe`), GFS v1 & Storage Protocol v1
 
-> **Decisive Architecture Call:** Mirroring `netd` (§3), **all** filesystem parsing, B+Tree indexing, CoW allocation, caching, encryption/checksum verification, and foreign filesystem shims execute in **isolated, restartable userspace services** (`storage.gex` from `groudon-os/gfs`). Groudon maintains **zero in-kernel VFS and zero in-kernel filesystem drivers** beyond boot-time read-only `initrd.lz4` extraction (`VMO_KIND_FILE_RO`, `02-boot-and-platform.md`). Legacy syscall slots `0x50..0x58` and `DEV_OP_GFS_*` (`0x10..0x13`) are permanently retired and return `ERR_UNSUPPORTED`.
+> **Decisive Architecture Call:** Mirroring `netd` (§3), **all** filesystem parsing, B+Tree indexing, CoW allocation, caching, encryption/checksum verification, and foreign filesystem shims execute in **isolated, restartable userspace services** (`storage.exe` from `sharkkhq/gfs`). Ruby maintains **zero in-kernel VFS and zero in-kernel filesystem drivers** beyond boot-time read-only `initrd.lz4` extraction (`VMO_KIND_FILE_RO`, `02-boot-and-platform.md`). Legacy syscall slots `0x50..0x58` and `DEV_OP_GFS_*` (`0x10..0x13`) are permanently retired and return `ERR_UNSUPPORTED`.
 
-Authoritative standalone specifications live in the `groudon-os/gfs` component repository:
-- **On-Disk Format & CoW Engine:** `user/gfs/docs/gfs-v1-format.md` (**GFS v1**, `"GROUDFS1"`)
-- **Wire Protocol & Shim Contract:** `user/gfs/docs/storage-protocol-v1.md` (**Groudon Storage Protocol v1**, `"GSTOR001"`)
+Authoritative standalone specifications live in the `sharkkhq/gfs` component repository:
+- **On-Disk Format & CoW Engine:** `user/gfs/docs/gfs-v1-format.md` (**GeodeFS (GFS v1)**, `"GEODEFS1"`)
+- **Wire Protocol & Shim Contract:** `user/gfs/docs/storage-protocol-v1.md` (**Storage Protocol v1 (OSP)**, `"GSTOR001"`)
 
-### 2.1 Kernel vs `storage.gex` Responsibility Split
+### 2.1 Kernel vs `storage.exe` Responsibility Split
 
 | Layer | Owner | Exact Scope & Primitives |
 | :--- | :--- | :--- |
 | **Block Hardware & LBA Scoping** | **Kernel** | Mediated VirtIO-Blk / NVMe drivers, zero-copy `DmaBuf` scatter-gather, `IO_OP_READ` / `IO_OP_WRITE` / `IO_OP_FLUSH` / `IO_OP_DISCARD`, `BLOCK_F_FUA` / `BLOCK_F_ATOMIC`, and monotonic `DEV_OP_BLK_SCOPE` partition confinement (§1). |
-| **Boot Assets (`initrd.lz4`)** | **Kernel (boot-only)** | Read-only boot archive mapped into PID 1 (`overseer`) as an immutable `VMO_KIND_FILE_RO` (`Slot 5`, `H_INITRD`) so `overseer` can launch `storage.gex` and `network.gex` before any disk is mounted. |
-| **Native Filesystem (`GFS v1`)** | **`storage.gex` (Userspace)** | Standalone `groudon-os/gfs` service launched by `overseer` in its own bounded `Job` with an exclusive `BlockVolume` handle: 4-slot primary superblock ring + end-of-volume backup superblock, CoW B+Trees (`TreePageHeader` + `TreeKey`), end-to-end Merkle BLAKE3-256 / XXH3-128 integrity, dual-flush atomic commits, Sync Intent Log replay, full 64-bit sizes/IDs, arbitrary-length UTF-8 filenames/attributes, and iterative arbitrary-depth directories. |
+| **Boot Assets (`initrd.lz4`)** | **Kernel (boot-only)** | Read-only boot archive mapped into PID 1 (`overseer`) as an immutable `VMO_KIND_FILE_RO` (`Slot 5`, `H_INITRD`) so `overseer` can launch `storage.exe` and `network.exe` before any disk is mounted. |
+| **Native Filesystem (`GFS v1`)** | **`storage.exe` (Userspace)** | Standalone `sharkkhq/gfs` service launched by `overseer` in its own bounded `Job` with an exclusive `BlockVolume` handle: 4-slot primary superblock ring + end-of-volume backup superblock, CoW B+Trees (`TreePageHeader` + `TreeKey`), end-to-end Merkle BLAKE3-256 / XXH3-128 integrity, dual-flush atomic commits, Sync Intent Log replay, full 64-bit sizes/IDs, arbitrary-length UTF-8 filenames/attributes, and iterative arbitrary-depth directories. |
 | **Foreign / Virtual Shims** | **Sandboxed Userspace Shims** | Optional per-volume shims (FAT32, exFAT, ext4, `.tar`, `.zip`, `virtio-fs`, SFTP, etc.) granted only a `DEV_OP_BLK_SCOPE`-confined `BlockVolume` (or `netd` stream) and speaking the identical `"GSTOR001"` protocol with `0 LOC` of kernel VFS code. |
-| **Application Storage API** | **Apps via `ChannelEnd` + `VmObj`** | Applications hold capability-rooted `ChannelEnd` handles speaking **Groudon Storage Protocol v1 (`"GSTOR001"`)** via `user/lib/storage.asm` (native) or Milotic/Kahlua (`fs.*`), with zero raw block privilege. |
+| **Application Storage API** | **Apps via `ChannelEnd` + `VmObj`** | Applications hold capability-rooted `ChannelEnd` handles speaking **Storage Protocol v1 (OSP) (`"GSTOR001"`)** via `user/lib/storage.asm` (native) or Milotic/Kahlua (`fs.*`), with zero raw block privilege. |
 
 ### 2.2 Capability-Rooted Confinement & Four-Tier Zero-Copy Transport (`"GSTOR001"`)
 
-Every client `ChannelEnd` served by `storage.gex` (or any filesystem shim) is permanently anchored to `(root_object_id, rights_ceiling)` — there is no ambient `/` namespace:
-- **Subtree Confinement (`OPERATION_DERIVE_ROOT`):** `overseer`, `rayquaza`, or any holder can derive a fresh attenuated `ChannelEnd` anchored to `(object_id, rights_ceiling & rights_mask)`. Path traversal rejects leading `/`, `..` escape above the anchor, and missing rights with `ERR_ACCESS`.
+Every client `ChannelEnd` served by `storage.exe` (or any filesystem shim) is permanently anchored to `(root_object_id, rights_ceiling)` — there is no ambient `/` namespace:
+- **Subtree Confinement (`OPERATION_DERIVE_ROOT`):** `overseer`, `emerald`, or any holder can derive a fresh attenuated `ChannelEnd` anchored to `(object_id, rights_ceiling & rights_mask)`. Path traversal rejects leading `/`, `..` escape above the anchor, and missing rights with `ERR_ACCESS`.
 - **Four-Tier Zero-Copy Transport (`user/gfs/docs/storage-protocol-v1.md` §2):**
   1. **Inline Frame Payload (`<= 3840` B):** Fast zero-mapping path for metadata, directory entries, attributes, and small files.
   2. **Registered `VmObj` Transfer Slabs (`OPERATION_REGISTER_SLAB` / `UNREGISTER_SLAB`):** Bulk reads, writes, directory listings, and arbitrarily long names transfer directly through reusable `VmObj` slabs with zero per-op handle churn.
-  3. **Immutable Read-Only `VmObj` View (`OPERATION_MAP_AS_MEMORY`):** Returns a `VMO_F_SEALED_RO` `VmObj` (`RIGHT_READ | RIGHT_MAP`, or `SYS_VMOBJ_SEAL_EXEC` for disk-hosted `.gex` binaries) backed by `storage.gex`'s `Job`-budgeted cache, enabling shared zero-copy mappings across processes (`milotic.gex`, `fonts.gfnt`, `icons.gvp`, `/apps/*.app`).
+  3. **Immutable Read-Only `VmObj` View (`OPERATION_MAP_AS_MEMORY`):** Returns a `VMO_F_SEALED_RO` `VmObj` (`RIGHT_READ | RIGHT_MAP`, or `SYS_VMOBJ_SEAL_EXEC` for disk-hosted `.exe` binaries) backed by `storage.exe`'s `Job`-budgeted cache, enabling shared zero-copy mappings across processes (`milotic.exe`, `fonts.glyf`, `icons.vpk`, `/Applications/*.app`).
   4. **Optional SPSC Shared Rings (`OPERATION_ATTACH_RINGS`) & Extent Leases (`OPERATION_ACQUIRE_EXTENT_LEASE`):** High-IOPS rings and revocable LBA-confined sub-`BlockVolume` delegation.
-- **Profile Tiers (0–3):** Tier 0 (Read-Only Tree), Tier 1 (Mutable Tree), Tier 2 (Atomic Transactions & Extended Attributes), and Tier 3 (CoW Clones, Snapshots & Integrity Verification — native **GFS v1**). Unsupported verbs deterministically return `ERR_UNSUPPORTED`.
+- **Profile Tiers (0–3):** Tier 0 (Read-Only Tree), Tier 1 (Mutable Tree), Tier 2 (Atomic Transactions & Extended Attributes), and Tier 3 (CoW Clones, Snapshots & Integrity Verification — native **GeodeFS (GFS v1)**). Unsupported verbs deterministically return `ERR_UNSUPPORTED`.
 
 ### 2.3 Atomic Multi-File Transactions & Crash-Consistency Guarantees
 
@@ -112,15 +112,15 @@ GFS v1 natively eliminates fragile `fsync` + `renameat2` + `flock` persistence d
 2. **4-Step Dual-Flush CoW Checkpoint (`OPERATION_TRANSACTION_COMMIT`):**
    1. Write all new data extents and CoW B+Tree pages to unallocated blocks and **await completion of every write**.
    2. Issue `IO_OP_FLUSH` (`BLOCK_CQ_MEDIA`) on the `BlockVolume` and **await media barrier completion** before touching any superblock.
-   3. Write the next alternating `Superblock` (`"GROUDFS1"`, `generation + 1`, BLAKE3-256 digest) to primary ring slot `(generation + 1) & 3` (four dedicated `>= 4 KiB` failure units, Blocks `0..3`, plus backup at Block `N-1`) and **await write completion**.
+   3. Write the next alternating `Superblock` (`"GEODEFS1"`, `generation + 1`, BLAKE3-256 digest) to primary ring slot `(generation + 1) & 3` (four dedicated `>= 4 KiB` failure units, Blocks `0..3`, plus backup at Block `N-1`) and **await write completion**.
    4. Issue a second `IO_OP_FLUSH` (`BLOCK_CQ_MEDIA`), **await completion**, and only then advance the live generation and reply `OK`.
-3. **Crash & Client-Death Safety:** Blocks reachable from the prior committed generation are never overwritten before step 4 completes; torn or corrupt superblock slots are rejected by BLAKE3-256 verification and mount deterministically recovers the highest valid `generation`. Closing a client `ChannelEnd` or crashing a client process automatically aborts all of its uncommitted transactions with zero media mutation. If `storage.gex` itself crashes or restarts, clients observe `ERR_PEER_CLOSED` / `ERR_DEVICE_LOST` honestly and reopen against clean on-disk committed state.
+3. **Crash & Client-Death Safety:** Blocks reachable from the prior committed generation are never overwritten before step 4 completes; torn or corrupt superblock slots are rejected by BLAKE3-256 verification and mount deterministically recovers the highest valid `generation`. Closing a client `ChannelEnd` or crashing a client process automatically aborts all of its uncommitted transactions with zero media mutation. If `storage.exe` itself crashes or restarts, clients observe `ERR_PEER_CLOSED` / `ERR_DEVICE_LOST` honestly and reopen against clean on-disk committed state.
 
 ---
 
 ## 3. Userspace Networking — `NetQueue` Rings + Restartable `netd`
 
-> **Decisive Architecture Call:** Ethernet, ARP/ND, IPv4/IPv6, ICMP, routing, UDP, TCP, firewall, and NAT execute in **one trusted, restartable userspace network service (`netd`) per network namespace**. Groudon maintains **zero duplicate in-kernel TCP/IP stack** (`10-simplicity-and-complexity-budget.md`).
+> **Decisive Architecture Call:** Ethernet, ARP/ND, IPv4/IPv6, ICMP, routing, UDP, TCP, firewall, and NAT execute in **one trusted, restartable userspace network service (`netd`) per network namespace**. Ruby maintains **zero duplicate in-kernel TCP/IP stack** (`10-simplicity-and-complexity-budget.md`).
 
 ### 3.1 Kernel vs `netd` Responsibility Split
 
@@ -166,7 +166,7 @@ Applications never touch `NetQueue` handles; they speak framed RPC requests over
    - **NIC ↔ `netd`:** Zero-copy via registered `DmaBuf` packet pools (`NetPktDesc` rings + `Port` notifications).
    - **`netd` ↔ Applications:** `netd` ↔ app transfers over `stream_write` + `stream_read` use **kernel-buffered `ByteStream` rings** (copy into the `ByteStream` ring on write + copy out on read)—ensuring zero shared DMA pages between flows to protect tenant isolation and because **TX DMA completion != TCP retransmission retirement** (`netd` must retain segments until peer ACK). Single-copy mapped stream rings remain a measured post-v1 optimization.
 3. **Raw L2 / Bypass Fast Path:** Direct userspace L2 ring access requires either a dedicated NIC / SR-IOV VF assignment (with IOMMU + FLR isolation) or a `netd`-enforced hardware steering and MAC/IP anti-spoofing filter.
-4. **Honest Restart & Many-Core Scaling:** `netd` boots directly from `initrd.lz4`. If `netd` crashes or restarts, `netd` teardown invokes `STREAM_ABORT` (`05-syscall-abi-ports-and-ipc.md`) on all app `ByteStream` endpoints (and closes all `ChannelEnd` peers) so applications deterministically observe `ERR_PEER_CLOSED` / `ERR_DEVICE_LOST`—explicitly distinct from a clean TCP `FIN` (`STREAM_SHUT_WR`) EOF—and Groudon never fakes seamless TCP survival across service death. On many-core hosts, `netd` scales horizontally by sharding worker threads across per-queue `NetQueue` handles by RSS flow hash before ever considering moving TCP into the kernel.
+4. **Honest Restart & Many-Core Scaling:** `netd` boots directly from `initrd.lz4`. If `netd` crashes or restarts, `netd` teardown invokes `STREAM_ABORT` (`05-syscall-abi-ports-and-ipc.md`) on all app `ByteStream` endpoints (and closes all `ChannelEnd` peers) so applications deterministically observe `ERR_PEER_CLOSED` / `ERR_DEVICE_LOST`—explicitly distinct from a clean TCP `FIN` (`STREAM_SHUT_WR`) EOF—and Ruby never fakes seamless TCP survival across service death. On many-core hosts, `netd` scales horizontally by sharding worker threads across per-queue `NetQueue` handles by RSS flow hash before ever considering moving TCP into the kernel.
 
 ### 3.3 Staged Transport Bring-Up Roadmap (`09-bringup-milestones-and-verification.md`)
 

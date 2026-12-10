@@ -283,7 +283,7 @@ region text
                 mem64[stack + frame.gex_p] = in_gex
                 mem64[stack + frame.kphys] = in_kphys
                 mem64[stack + frame.tramp] = in_tramp
-                movi @hhdm, typ.GROUDON_HHDM_BASE
+                movi @hhdm, typ.RUBY_HHDM_BASE
 
                 a0 := pool
                 invoke pt_alloc_page
@@ -306,13 +306,13 @@ region text
 
                 // 1. RAM-only HHDM (USABLE, ACPI_RECLAIM, BOOT_RECLAIM; kernel mapped below)
                 while rem ~= 0 do
-                    t0:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                    t0:32 = mem32[cur + bi.RubyMemRegion.kind]
                     match t0
                     when bi.MEM_REGION_USABLE, bi.MEM_REGION_ACPI_RECLAIM, bi.MEM_REGION_BOOT_RECLAIM then
                         a0 := pool
                         a1 := root_hi
-                        a3 = mem64[cur + bi.GroudonMemRegion.base]
-                        a4 = mem64[cur + bi.GroudonMemRegion.len]
+                        a3 = mem64[cur + bi.RubyMemRegion.base]
+                        a4 = mem64[cur + bi.RubyMemRegion.len]
                         a2 = a3
                         movi @t0, typ.PAGE_MASK
                         a3 &= t0
@@ -328,7 +328,7 @@ region text
                             goto .oom
                         end
                     end
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     rem -= 1
                 end
 
@@ -338,7 +338,7 @@ region text
                 cur += gex.GexHeader.SIZE
                 while rem ~= 0 do
                     a3 = mem64[cur + gex.GexSegment.vaddr_rva]
-                    movi @a2, typ.GROUDON_KERNEL_VBASE
+                    movi @a2, typ.RUBY_KERNEL_VBASE
                     a2 += a3
                     t0 = mem64[stack + frame.kphys]
                     a3 += t0
@@ -415,22 +415,22 @@ region text
         do
             let info @ abi.arg0, kphys @ abi.arg1, ksize @ abi.arg2, mphys @ abi.arg3, mcnt @ abi.arg4
             let t0 @ abi.t0
-            movi @t0, bi.GROUDON_BOOT_MAGIC
-            mem64[info + bi.GroudonBootInfo.magic] = t0
-            t0 = bi.GROUDON_BOOT_VERSION
-            mem32[info + bi.GroudonBootInfo.version] = t0:32
-            t0 = bi.GroudonBootInfo.SIZE
-            mem32[info + bi.GroudonBootInfo.size] = t0:32
-            movi @t0, typ.GROUDON_HHDM_BASE
-            mem64[info + bi.GroudonBootInfo.hhdm_base] = t0
-            mem64[info + bi.GroudonBootInfo.kernel_phys_base] = kphys
-            movi @t0, typ.GROUDON_KERNEL_VBASE
-            mem64[info + bi.GroudonBootInfo.kernel_virt_base] = t0
-            mem64[info + bi.GroudonBootInfo.kernel_size] = ksize
-            mem64[info + bi.GroudonBootInfo.mmap_phys] = mphys
-            mem32[info + bi.GroudonBootInfo.mmap_count] = mcnt:32
-            t0 = bi.GroudonMemRegion.SIZE
-            mem32[info + bi.GroudonBootInfo.mmap_entry_size] = t0:32
+            movi @t0, bi.RUBY_BOOT_MAGIC
+            mem64[info + bi.RubyBootInfo.magic] = t0
+            t0 = bi.RUBY_BOOT_VERSION
+            mem32[info + bi.RubyBootInfo.version] = t0:32
+            t0 = bi.RubyBootInfo.SIZE
+            mem32[info + bi.RubyBootInfo.size] = t0:32
+            movi @t0, typ.RUBY_HHDM_BASE
+            mem64[info + bi.RubyBootInfo.hhdm_base] = t0
+            mem64[info + bi.RubyBootInfo.kernel_phys_base] = kphys
+            movi @t0, typ.RUBY_KERNEL_VBASE
+            mem64[info + bi.RubyBootInfo.kernel_virt_base] = t0
+            mem64[info + bi.RubyBootInfo.kernel_size] = ksize
+            mem64[info + bi.RubyBootInfo.mmap_phys] = mphys
+            mem32[info + bi.RubyBootInfo.mmap_count] = mcnt:32
+            t0 = bi.RubyMemRegion.SIZE
+            mem32[info + bi.RubyBootInfo.mmap_entry_size] = t0:32
             ret
         end
 
@@ -450,24 +450,24 @@ region text
             match fid
             when 1 then
                 movi @t0, 0xdeadbeef
-                mem64[info + bi.GroudonBootInfo.magic] = t0
+                mem64[info + bi.RubyBootInfo.magic] = t0
             when 2 then
                 t0 = 99
-                mem32[info + bi.GroudonBootInfo.version] = t0:32
+                mem32[info + bi.RubyBootInfo.version] = t0:32
             when 3 then
-                t0 = mem64[mmap + bi.GroudonMemRegion.base]
-                mem64[mmap + bi.GroudonMemRegion.SIZE + bi.GroudonMemRegion.base] = t0
+                t0 = mem64[mmap + bi.RubyMemRegion.base]
+                mem64[mmap + bi.RubyMemRegion.SIZE + bi.RubyMemRegion.base] = t0
             when 4 then
-                movi @t0, typ.GROUDON_HHDM_LIMIT
-                mem64[mmap + bi.GroudonMemRegion.base] = t0
+                movi @t0, typ.RUBY_HHDM_LIMIT
+                mem64[mmap + bi.RubyMemRegion.base] = t0
                 t0 = typ.PAGE_SIZE
-                mem64[mmap + bi.GroudonMemRegion.len] = t0
+                mem64[mmap + bi.RubyMemRegion.len] = t0
                 t0 = bi.MEM_REGION_USABLE
-                mem32[mmap + bi.GroudonMemRegion.kind] = t0:32
+                mem32[mmap + bi.RubyMemRegion.kind] = t0:32
             when 5 then
                 t0 = 0
-                mem64[info + bi.GroudonBootInfo.rsdp_phys] = t0
-                mem64[info + bi.GroudonBootInfo.dtb_phys] = t0
+                mem64[info + bi.RubyBootInfo.rsdp_phys] = t0
+                mem64[info + bi.RubyBootInfo.dtb_phys] = t0
             when 6 then
                 r0 = 0x1000
                 ret

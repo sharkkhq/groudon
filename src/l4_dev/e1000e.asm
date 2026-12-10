@@ -372,7 +372,7 @@ region text
                     goto .done
                 end
                 pa := r0
-                movi @a0, typ.GROUDON_HHDM_BASE
+                movi @a0, typ.RUBY_HHDM_BASE
                 a0 += pa
                 a1 = typ.PAGE_SIZE
                 a2 = devt.DMA_SYNC_FOR_CPU
@@ -398,7 +398,7 @@ region text
                     goto .done
                 end
                 pa := r0
-                movi @a0, typ.GROUDON_HHDM_BASE
+                movi @a0, typ.RUBY_HHDM_BASE
                 a0 += pa
                 a1 = typ.PAGE_SIZE
                 a2 = devt.DMA_SYNC_FOR_CPU
@@ -427,7 +427,7 @@ region text
                     end
                     pa := r0
                     // Sync zeroed buffer page FOR_DEV
-                    movi @a0, typ.GROUDON_HHDM_BASE
+                    movi @a0, typ.RUBY_HHDM_BASE
                     a0 += pa
                     a1 = typ.PAGE_SIZE
                     a2 = devt.DMA_SYNC_FOR_DEV
@@ -712,13 +712,13 @@ region text
                 // Copy frame into DMA-safe contiguous TX staging buffer & sync FOR_DEV
                 addr @t0, e1000_tx_buf_pa
                 buf_pa = mem64[t0 + idx * 8]
-                movi @a0, typ.GROUDON_HHDM_BASE
+                movi @a0, typ.RUBY_HHDM_BASE
                 a0 += buf_pa
                 a1 := in_va
                 a2 := flen
                 invoke smem.copy
 
-                movi @a0, typ.GROUDON_HHDM_BASE
+                movi @a0, typ.RUBY_HHDM_BASE
                 a0 += buf_pa
                 a1 := flen
                 a2 = devt.DMA_SYNC_FOR_DEV
@@ -884,7 +884,7 @@ region text
                 if rx_len ~= 0 then
                     addr @t0, e1000_rx_buf_pa
                     a0 = mem64[t0 + idx * 8]
-                    movi @t1, typ.GROUDON_HHDM_BASE
+                    movi @t1, typ.RUBY_HHDM_BASE
                     a0 += t1
                     a1 := rx_len
                     a2 = devt.DMA_SYNC_FOR_CPU
@@ -892,7 +892,7 @@ region text
 
                     addr @t0, e1000_rx_buf_pa
                     a1 = mem64[t0 + idx * 8]
-                    movi @t1, typ.GROUDON_HHDM_BASE
+                    movi @t1, typ.RUBY_HHDM_BASE
                     a1 += t1
                     a0 := out_va
                     a2 := rx_len

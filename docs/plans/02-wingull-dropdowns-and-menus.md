@@ -1,6 +1,6 @@
 # Plan 02 — Wingull Full Indicator Dropdowns, Dynamic Launcher & Notifications
 
-**Target:** `user/rayquaza/wingull/`, `user/rayquaza/session/`  
+**Target:** `user/emerald/wingull/`, `user/emerald/session/`  
 **Visual Reference:** elementary OS 8 `wingpanel`, `applications-menu`, `wingpanel-indicator-datetime`, `wingpanel-indicator-network`, `wingpanel-indicator-notifications`, `wingpanel-indicator-quick-settings`  
 **Dependencies:** Plan 06 (Porygon `ROLE_POPOVER` screen clamping & smooth opacity crossfade).
 
@@ -8,11 +8,11 @@
 
 ## 1. Current Gaps in Wingull
 
-Right now `wingull.gex` implements a transparent/opaque top bar with a hardcoded 6-app Launcher grid and a basic Quick Settings card. To match elementary OS 8's Wingpanel 1:1, we need:
+Right now `wingull.exe` implements a transparent/opaque top bar with a hardcoded 6-app Launcher grid and a basic Quick Settings card. To match elementary OS 8's Wingpanel 1:1, we need:
 1. **Dynamic `.app` discovery** in Applications Menu (no hardcoded app list!) + **Grid / Category views** + **pagination** + **keyboard navigation**.
 2. **Center Date & Time Calendar dropdown** (real month calendar grid + clock settings).
 3. **Separate, authentic right-side indicator dropdowns** with crisp upward popover carets and **hover-scrubbing** between open Wingull menus:
-   - **Network** indicator dropdown (live `network.gex` status)
+   - **Network** indicator dropdown (live `network.exe` status)
    - **Notifications** indicator dropdown + **Do Not Disturb** toggle + lightweight notification bus
    - **Quick Settings & Session** dropdown (Dark Style, 8 Aqua Accents, 4 Scale pills, Night Light / Brightness slider, Lock / Restart Session / Shut Down confirmation).
 
@@ -20,10 +20,10 @@ Right now `wingull.gex` implements a transparent/opaque top bar with a hardcoded
 
 ## 2. Left — Applications Menu (`Applications`, `Super` key)
 
-- **Dynamic Discovery:** `rayquaza.gex` scans `/apps/*.app` on startup (and on demand when `/apps` changes), extracts `(name, summary, category, path, icon_name)` from each bundle's `app.toml` (and bundle `icon.gvec`), and pushes a compact `SHELL_APP_CATALOG` snapshot to Wingull & Pelipper. Dropping a new `.app` into `/apps/` automatically adds it to Applications!
+- **Dynamic Discovery:** `emerald.exe` scans `/apps/*.app` on startup (and on demand when `/apps` changes), extracts `(name, summary, category, path, icon_name)` from each bundle's `app.toml` (and bundle `icon.vex`), and pushes a compact `SHELL_APP_CATALOG` snapshot to Wingull & Pelipper. Dropping a new `.app` into `/apps/` automatically adds it to Applications!
 - **Popover Geometry (`460 × 440 pt`, anchored top-left with 8pt caret):**
   - Top row: View switcher `ModeButtons` (`view-grid-symbolic` Grid | `view-list-symbolic` Categories) + live `<search-field>` (`"Search Apps"`, auto-focused on open).
-  - **Grid View:** 3×4 or 4×3 full-color 48pt GVEC icon grid with crisp Inter labels, hover highlight pill, and bottom pagination dots when >12 apps exist.
+  - **Grid View:** 3×4 or 4×3 full-color 48pt VEX icon grid with crisp Inter labels, hover highlight pill, and bottom pagination dots when >12 apps exist.
   - **Category View:** Left category sidebar (`All`, `Accessories`, `Development`, `Graphics`, `Internet`, `System`) + right scrollable app list with icon, bold name, and dimmed summary.
   - **Search View:** Instant live filtering across name + summary + category; **Up/Down/Left/Right** moves selection highlight; **Enter** launches selected app; **Esc** closes menu.
   - **Drag-to-Dock:** Dragging any app icon out of Applications onto Pelipper pins it!
@@ -49,10 +49,10 @@ Every right-side symbolic icon (`24 pt` clickable hit zone with subtle rounded p
 1. **Network Indicator (`network-wired-symbolic` / `network-offline-symbolic`):**
    - Popover (`280 × 210 pt`):
      - Header row: `Wired Connection` + live status dot (Green = Connected, Grey = Disconnected) + Airplane/Offline `<switch>`.
-     - Live details card queried via lightweight status ping to `network.gex` (or `rayquaza` status cache): IPv4 address, Gateway, DNS, Interface `virtio-net0`.
+     - Live details card queried via lightweight status ping to `network.exe` (or `emerald` status cache): IPv4 address, Gateway, DNS, Interface `virtio-net0`.
      - Divider + `Network Settings…` button (opens `Settings.app` → Network).
 2. **Notifications Indicator (`notification-symbolic` / `notification-disabled-symbolic` / `notification-new-symbolic`):**
-   - Lightweight **Notification Bus** in `rayquaza.gex` (`SHELL_NOTIFY`: `app_name`, `icon_name`, `title`, `body`, `urgency`, bounded ring of 16 recent notifications):
+   - Lightweight **Notification Bus** in `emerald.exe` (`SHELL_NOTIFY`: `app_name`, `icon_name`, `title`, `body`, `urgency`, bounded ring of 16 recent notifications):
      - Shows a crisp transient elementary notification bubble (top-right below Wingull, auto-dismisses after 5s, suppressed when Do Not Disturb is active!).
    - Popover (`320 × 300 pt`):
      - Top row: `Do Not Disturb` `<switch>` (swaps top-bar icon to `notification-disabled-symbolic`).
@@ -70,7 +70,7 @@ Every right-side symbolic icon (`24 pt` clickable hit zone with subtle rounded p
 
 ## 5. Verification Gates
 
-1. Dual-arch W^X `GEX1` build passes (`build/{x64,arm64}/wingull.gex`).
+1. Dual-arch W^X `GEX1` build passes (`build/{x64,arm64}/wingull.exe`).
 2. Live QEMU E2E checks:
    - Applications Launcher dynamically lists all `.app` bundles from `/apps/`, switches Grid ↔ Category view, filters via live keyboard typing (`"code"` → Enter launches `Code.app`).
    - Clicking center clock opens Calendar popover showing accurate month grid + prev/next month navigation.

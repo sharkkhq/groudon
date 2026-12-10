@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Live QEMU SLIRP End-to-End Test for Wave 3A:
-  overseer -> netd.gex (role 0, 10.0.2.15) -> agent.gex (Slot 4) + shell.gex (Slot 6)
+  overseer -> network.exe (role 0, 10.0.2.15) -> agent.exe (Slot 4) + shell.exe (Slot 6)
 Spins up two deterministic local fixtures on 127.0.0.1 (reachable from QEMU SLIRP as 10.0.2.2):
   1. OpenAI-compatible HTTP/1.1 + chunked SSE server (verifies exact Host, Authorization, JSON body;
      tests normal streaming, >20 KiB backpressure stream, and premature EOF before [DONE]).
@@ -233,7 +233,7 @@ def main() -> int:
         "-cpu", "qemu64,+smep,+smap,+nx",
         "-smp", "4",
         "-m", "256M",
-        "-kernel", "build/groudon-pvh.elf",
+        "-kernel", "build/ruby-pvh.elf",
         "-initrd", "build/initrd-x64.img",
         "-netdev", "user,id=net0",
         "-device", "virtio-net-pci,netdev=net0,disable-legacy=on",
@@ -249,10 +249,10 @@ def main() -> int:
         fd = p.stdout.fileno()
         ok, out = read_until(fd, "[overseer] network ready", out, timeout=8.0)
         if not ok:
-            raise RuntimeError("overseer did not start client netd.gex")
-        ok, out = read_until(fd, "groudon> ", out, timeout=5.0)
+            raise RuntimeError("overseer did not start client network.exe")
+        ok, out = read_until(fd, "ruby> ", out, timeout=5.0)
         if not ok:
-            raise RuntimeError("did not reach groudon> prompt")
+            raise RuntimeError("did not reach ruby> prompt")
 
         # 1. net status
         pos = len(out)
@@ -271,7 +271,7 @@ def main() -> int:
             raise RuntimeError(f"net time did not return epoch={TEST_UNIX_EPOCH}")
 
         # 3. ai setup (verifies secret is NOT echoed in ACK or command history!)
-        secret_key = "sk-groudon-secret-99"
+        secret_key = "sk-ruby-secret-99"
         pos = len(out)
         p.stdin.write(
             f"ai setup http://10.0.2.2:{sse_srv.port}/v1/chat/completions gpt-test {secret_key}\n".encode("ascii")
@@ -288,7 +288,7 @@ def main() -> int:
         pos = len(out)
         p.stdin.write(b"history\n")
         p.stdin.flush()
-        ok, out = read_since(fd, pos, "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, pos, "ruby> ", out, timeout=5.0)
         if secret_key in out[pos:]:
             raise RuntimeError("secret API key leaked into shell command history!")
 
@@ -299,7 +299,7 @@ def main() -> int:
         ok, out = read_since(fd, pos, "Hello from live SLIRP!", out, timeout=8.0)
         if not ok:
             raise RuntimeError("live SSE stream did not deliver 'Hello from live SLIRP!'")
-        ok, out = read_since(fd, out.rfind("Hello from live SLIRP!"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("Hello from live SLIRP!"), "ruby> ", out, timeout=5.0)
         if not ok:
             raise RuntimeError("did not receive TURN_DONE prompt after live SSE stream")
 
@@ -335,7 +335,7 @@ def main() -> int:
         ok, out = read_since(fd, pos, "BIG_STREAM_END", out, timeout=8.0)
         if not ok:
             raise RuntimeError("big multi-chunk SSE stream did not deliver BIG_STREAM_END")
-        ok, out = read_since(fd, out.rfind("BIG_STREAM_END"), "groudon> ", out, timeout=5.0)
+        ok, out = read_since(fd, out.rfind("BIG_STREAM_END"), "ruby> ", out, timeout=5.0)
         if not ok:
             raise RuntimeError("did not receive TURN_DONE prompt after big stream")
 

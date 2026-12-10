@@ -1,7 +1,7 @@
 // boot/direct/aarch64_fdt.asm — Fast QEMU virt Linux ARM64 Image direct-boot shim
-// Embeds build/groudon-arm64.gex via incbin, parses FDT, drops EL2->EL1 if needed,
+// Embeds build/ruby-arm64.exe via incbin, parses FDT, drops EL2->EL1 if needed,
 // validates & loads GEX1 via std/gex.asm, builds RAM-only HHDM + W^X kernel + Device-nGnRnE UART fixmap
-// + 1-page TTBR0 trampoline via boot_pt.asm, populates GroudonBootInfo v1, and enters kmain(x0).
+// + 1-page TTBR0 trampoline via boot_pt.asm, populates RubyBootInfo v1, and enters kmain(x0).
 
 import "std/hash/crc32c.asm" as crc
 import "std/gex.asm" as sgex
@@ -95,7 +95,7 @@ a64_entry:
     // Invoke PSCI SYSTEM_OFF using the probed conduit (hvc #0 vs smc #0)
     adrp x1, boot_info
     add x1, x1, (boot_info & 0xfff)
-    ldr x1, [x1, bi.GroudonBootInfo.flags]
+    ldr x1, [x1, bi.RubyBootInfo.flags]
     tst x1, bi.BOOT_FLAG_PSCI_HVC
     movz w0, 0x0008
     movk w0, 0x8400, lsl 16
@@ -410,7 +410,7 @@ fdt_walk:
             a0 = mem64[stack + frame.pass]
             if a0 == 0 then
                 addr @a1, boot_info
-                mem64[a1 + bi.GroudonBootInfo.dtb_size] = t1
+                mem64[a1 + bi.RubyBootInfo.dtb_size] = t1
             end
             mem64[stack + frame.tmp_sz] = t1    // preserve totalsize across calls
 
@@ -836,18 +836,18 @@ fdt_walk:
                                     a2 += t1
                                     a3 -= t0
                                     a0 = mem64[stack + frame.mcnt]
-                                    t1 = bi.GroudonMemRegion.SIZE
+                                    t1 = bi.RubyMemRegion.SIZE
                                     a0 *= t1
                                     t1 = mem64[stack + frame.mmap]
                                     a0 += t1
                                     t1 = mem64[stack + frame.u_base]
-                                    mem64[a0 + bi.GroudonMemRegion.base] = t1
+                                    mem64[a0 + bi.RubyMemRegion.base] = t1
                                     t1 = mem64[stack + frame.tmp_sz]
-                                    mem64[a0 + bi.GroudonMemRegion.len] = t1
+                                    mem64[a0 + bi.RubyMemRegion.len] = t1
                                     t1 = bi.MEM_REGION_USABLE
-                                    mem32[a0 + bi.GroudonMemRegion.kind] = t1:32
+                                    mem32[a0 + bi.RubyMemRegion.kind] = t1:32
                                     t1 = 0
-                                    mem32[a0 + bi.GroudonMemRegion.flags] = t1:32
+                                    mem32[a0 + bi.RubyMemRegion.flags] = t1:32
                                     t1 = mem64[stack + frame.mcnt]
                                     t1 += 1
                                     mem64[stack + frame.mcnt] = t1
@@ -884,8 +884,8 @@ fdt_walk:
                                 mem8[a2 + a3] = t0
                                 if a3 ~= 0 then
                                     addr @a4, boot_info
-                                    mem64[a4 + bi.GroudonBootInfo.cmdline_phys] = a2
-                                    mem64[a4 + bi.GroudonBootInfo.cmdline_len] = a3
+                                    mem64[a4 + bi.RubyBootInfo.cmdline_phys] = a2
+                                    mem64[a4 + bi.RubyBootInfo.cmdline_len] = a3
                                 end
                                 continue
                             end
@@ -899,12 +899,12 @@ fdt_walk:
                                     a0 = mem64[stack + frame.pval]
                                     invoke fdt_be32
                                     addr @a2, boot_info
-                                    mem64[a2 + bi.GroudonBootInfo.initrd_phys] = r0
+                                    mem64[a2 + bi.RubyBootInfo.initrd_phys] = r0
                                 elseif a1 == 8 then
                                     a0 = mem64[stack + frame.pval]
                                     invoke fdt_be64
                                     addr @a2, boot_info
-                                    mem64[a2 + bi.GroudonBootInfo.initrd_phys] = r0
+                                    mem64[a2 + bi.RubyBootInfo.initrd_phys] = r0
                                 end
                                 continue
                             end
@@ -918,12 +918,12 @@ fdt_walk:
                                     a0 = mem64[stack + frame.pval]
                                     invoke fdt_be32
                                     addr @a2, boot_info
-                                    mem64[a2 + bi.GroudonBootInfo.initrd_size] = r0
+                                    mem64[a2 + bi.RubyBootInfo.initrd_size] = r0
                                 elseif a1 == 8 then
                                     a0 = mem64[stack + frame.pval]
                                     invoke fdt_be64
                                     addr @a2, boot_info
-                                    mem64[a2 + bi.GroudonBootInfo.initrd_size] = r0
+                                    mem64[a2 + bi.RubyBootInfo.initrd_size] = r0
                                 end
                                 continue
                             end
@@ -1026,9 +1026,9 @@ fdt_walk:
                                 invoke fdt_cstr_eq
                                 if r0 ~= 0 then
                                     addr @a3, boot_info
-                                    t0 = mem64[a3 + bi.GroudonBootInfo.flags]
+                                    t0 = mem64[a3 + bi.RubyBootInfo.flags]
                                     t0 |= bi.BOOT_FLAG_PSCI_HVC
-                                    mem64[a3 + bi.GroudonBootInfo.flags] = t0
+                                    mem64[a3 + bi.RubyBootInfo.flags] = t0
                                     continue
                                 end
                                 a0 = mem64[stack + frame.pval]
@@ -1039,10 +1039,10 @@ fdt_walk:
                                 invoke fdt_cstr_eq
                                 if r0 ~= 0 then
                                     addr @a3, boot_info
-                                    t0 = mem64[a3 + bi.GroudonBootInfo.flags]
+                                    t0 = mem64[a3 + bi.RubyBootInfo.flags]
                                     t1 = ~bi.BOOT_FLAG_PSCI_HVC
                                     t0 &= t1
-                                    mem64[a3 + bi.GroudonBootInfo.flags] = t0
+                                    mem64[a3 + bi.RubyBootInfo.flags] = t0
                                 end
                                 continue
                             end
@@ -1167,28 +1167,28 @@ fdt_scan:
             if a1 ~= 0 then
                 if a2 ~= 0 then
                     addr @a0, boot_info
-                    mem64[a0 + bi.GroudonBootInfo.uart_addr] = a1
-                    mem32[a0 + bi.GroudonBootInfo.uart_kind] = a2:32
-                    t0 = mem64[a0 + bi.GroudonBootInfo.flags]
+                    mem64[a0 + bi.RubyBootInfo.uart_addr] = a1
+                    mem32[a0 + bi.RubyBootInfo.uart_kind] = a2:32
+                    t0 = mem64[a0 + bi.RubyBootInfo.flags]
                     t0 |= bi.BOOT_FLAG_UART_MMIO
-                    mem64[a0 + bi.GroudonBootInfo.flags] = t0
+                    mem64[a0 + bi.RubyBootInfo.flags] = t0
                 end
             end
 
             // Finalize initrd_size = initrd_end - initrd_start
             addr @a0, boot_info
-            a1 = mem64[a0 + bi.GroudonBootInfo.initrd_phys]
-            a2 = mem64[a0 + bi.GroudonBootInfo.initrd_size]
+            a1 = mem64[a0 + bi.RubyBootInfo.initrd_phys]
+            a2 = mem64[a0 + bi.RubyBootInfo.initrd_size]
             if a1 ~= 0 then
                 if a2 >u a1 then
                     a2 -= a1
-                    mem64[a0 + bi.GroudonBootInfo.initrd_size] = a2
+                    mem64[a0 + bi.RubyBootInfo.initrd_size] = a2
                     goto .ird_done
                 end
             end
             t0 = 0
-            mem64[a0 + bi.GroudonBootInfo.initrd_phys] = t0
-            mem64[a0 + bi.GroudonBootInfo.initrd_size] = t0
+            mem64[a0 + bi.RubyBootInfo.initrd_phys] = t0
+            mem64[a0 + bi.RubyBootInfo.initrd_size] = t0
         .ird_done:
             r0 := mcnt
         .done:
@@ -1291,12 +1291,12 @@ a64_main:
 
             addr.near @a0, boot_info
             t0 = bi.BOOT_FLAG_DTB
-            mem64[a0 + bi.GroudonBootInfo.flags] = t0
+            mem64[a0 + bi.RubyBootInfo.flags] = t0
             t0 = 0
-            mem64[a0 + bi.GroudonBootInfo.uart_addr] = t0
+            mem64[a0 + bi.RubyBootInfo.uart_addr] = t0
             t0 = bi.UART_KIND_NONE
-            mem32[a0 + bi.GroudonBootInfo.uart_kind] = t0:32
-            mem64[a0 + bi.GroudonBootInfo.dtb_phys] = dtb
+            mem32[a0 + bi.RubyBootInfo.uart_kind] = t0:32
+            mem64[a0 + bi.RubyBootInfo.dtb_phys] = dtb
 
             a0 := dtb
             addr.near @a1, boot_mmap
@@ -1332,14 +1332,14 @@ a64_main:
             a2 = BOOT_MMAP_CAP
             a3 := dtb
             addr.near @a4, boot_info
-            a4 = mem64[a4 + bi.GroudonBootInfo.dtb_size]
+            a4 = mem64[a4 + bi.RubyBootInfo.dtb_size]
             a5 = bi.MEM_REGION_BOOT_RECLAIM
             invoke gl.mmap_carve
             cnt := r0
 
             addr.near @a5, boot_info
-            a3 = mem64[a5 + bi.GroudonBootInfo.initrd_phys]
-            a4 = mem64[a5 + bi.GroudonBootInfo.initrd_size]
+            a3 = mem64[a5 + bi.RubyBootInfo.initrd_phys]
+            a4 = mem64[a5 + bi.RubyBootInfo.initrd_size]
             if a4 ~= 0 then
                 addr.near @a0, boot_mmap
                 a1 := cnt
@@ -1389,14 +1389,14 @@ a64_main:
 
             // Map early UART fixmap only if a real MMIO UART was discovered from FDT
             addr.near @a3, boot_info
-            t0 = mem64[a3 + bi.GroudonBootInfo.flags]
+            t0 = mem64[a3 + bi.RubyBootInfo.flags]
             t0 &= bi.BOOT_FLAG_UART_MMIO
             if t0 ~= 0 then
-                a3 = mem64[a3 + bi.GroudonBootInfo.uart_addr]
+                a3 = mem64[a3 + bi.RubyBootInfo.uart_addr]
                 if a3 ~= 0 then
                     addr.near @a0, pt_pool_desc
                     a1 := ttbr1
-                    movi @a2, typ.GROUDON_EARLY_UART_VA
+                    movi @a2, typ.RUBY_EARLY_UART_VA
                     movi @t0, typ.PAGE_MASK
                     a3 &= t0
                     a4 = typ.PAGE_SIZE
@@ -1416,7 +1416,7 @@ a64_main:
             invoke bpt.boot_finalize_info
 
             addr.near @a0, boot_info
-            movi @t0, typ.GROUDON_HHDM_BASE
+            movi @t0, typ.RUBY_HHDM_BASE
             a1 = a0
             a1 += t0
             addr.near @a2, boot_mmap
@@ -1428,10 +1428,10 @@ a64_main:
                 mrs x10, cntfrq_el0
                 adrp x11, boot_info
                 add x11, x11, (boot_info & 0xfff)
-                str x10, [x11, bi.GroudonBootInfo.timer_freq_hz]
+                str x10, [x11, bi.RubyBootInfo.timer_freq_hz]
                 mrs x10, mpidr_el1
                 and w10, w10, 0x00ffffff
-                str w10, [x11, bi.GroudonBootInfo.bsp_hw_id]
+                str w10, [x11, bi.RubyBootInfo.bsp_hw_id]
             elseif_arch x86
             end
 
@@ -1456,7 +1456,7 @@ a64_main:
             invoke a64_dcache_clean_poc
 
             a0 := cnt
-            movi @t0, typ.GROUDON_HHDM_BASE
+            movi @t0, typ.RUBY_HHDM_BASE
             addr @a1, high_kstack_top
             a1 += t0
             a2 = mem64[stack + frame.entry_va]
@@ -1531,15 +1531,15 @@ str_psci_compat:    byte "arm,psci-1.0", 0
 
 align 4096
 embedded_kernel_gex:
-    incbin "groudon-arm64.gex"
+    incbin "ruby-arm64.exe"
 embedded_kernel_gex_end:
 align 8
 img_file_end:
 
 region a64_bss, nobits, align=4096
-    boot_info:            reserve u8[bi.GroudonBootInfo.SIZE]
+    boot_info:            reserve u8[bi.RubyBootInfo.SIZE]
     gex_info:             reserve u8[sgex.GexInfo.SIZE]
-    boot_mmap:            reserve u8[BOOT_MMAP_CAP * bi.GroudonMemRegion.SIZE]
+    boot_mmap:            reserve u8[BOOT_MMAP_CAP * bi.RubyMemRegion.SIZE]
     boot_cmdline:         reserve u8[2048]
     pt_pool_desc:         reserve u8[bpt.PtPool.SIZE]
     fdt_acells:           reserve u8[FDT_MAX_DEPTH]

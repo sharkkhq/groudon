@@ -1,8 +1,8 @@
-Rayquaza System Typography Licenses
-===================================
+Emerald System Typography Licenses
+==================================
 
 This directory contains the static TrueType font sources compiled into
-`assets/rayquaza/fonts/fonts.gfnt` (GFNT1 format) for Rayquaza.
+`assets/emerald/fonts/fonts.glyf` (GLYF v2 format) for Emerald.
 
 1. Inter (Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf, Inter-Bold.ttf)
    Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)

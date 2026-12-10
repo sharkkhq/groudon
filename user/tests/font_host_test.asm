@@ -1,4 +1,4 @@
-// user/tests/font_host_test.asm — Native Linux x86_64 Host Verification Suite for GFNT v2 (user/lib/gfx/font.asm)
+// user/tests/font_host_test.asm — Native Linux x86_64 Host Verification Suite for GLYF v2 (user/lib/gfx/font.asm)
 // Build: .kyogre-pinned/kyogre build --target sysv_x64 -I . -o build/font_host_test user/tests/font_host_test.asm
 // Run:   ./build/font_host_test
 
@@ -188,7 +188,7 @@ count_canvas_pixels:
     ret
 
 // ============================================================================
-// Test 1: font.init GFNT v2 validation + CRC32C cross-check + negative tests
+// Test 1: font.init GLYF v2 validation + CRC32C cross-check + negative tests
 // ============================================================================
 
 test_init_validation:
@@ -197,22 +197,22 @@ test_init_validation:
 
     // 1a. Cross-check embedded fixture CRC32C against std/hash/crc32c.asm
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     lea rbx, [rip + mut_pack_buf]
     mov r12d, dword [rbx + 16]          // stored CRC32C
     mov dword [rbx + 16], 0
     mov rdi, rbx
-    mov rsi, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rsi, glyf2_primary_pack_end - glyf2_primary_pack
     call crc32c.hash
     cmp eax, r12d
     jne .fail
 
     // 1b. Reject null service
     xor edi, edi
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -221,8 +221,8 @@ test_init_validation:
 
     // 1c. Reject too-small cache
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, 4096
     call font.init
@@ -231,7 +231,7 @@ test_init_validation:
 
     // 1d. Reject truncated pack (16 bytes & len-64)
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
+    lea rsi, [rip + glyf2_primary_pack]
     mov edx, 16
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
@@ -240,8 +240,8 @@ test_init_validation:
     jne .fail
 
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, (gfnt2_primary_pack_end - gfnt2_primary_pack) - 64
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, (glyf2_primary_pack_end - glyf2_primary_pack) - 64
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -250,13 +250,13 @@ test_init_validation:
 
     // 1e. Reject corrupted magic byte ('G' -> 'X')
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov byte [rip + mut_pack_buf], 0x58
     lea rdi, [rip + font_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -265,13 +265,13 @@ test_init_validation:
 
     // 1f. Reject legacy version 1 (clean break!)
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov word [rip + mut_pack_buf + 4], 1
     lea rdi, [rip + font_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -280,13 +280,13 @@ test_init_validation:
 
     // 1g. Reject bad CRC32C (1-bit flip in string table with PACK_FLAG_HAS_CRC set!)
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     xor byte [rip + mut_pack_buf + 80], 0x01
     lea rdi, [rip + font_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -295,24 +295,24 @@ test_init_validation:
 
     // 1h. Reject OOB section offset (face 0 cmap_off > face_len, with CRC cleared so structural check catches it!)
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov dword [rip + mut_pack_buf + 8], 0       // clear PACK_FLAG_HAS_CRC
     mov dword [rip + mut_pack_buf + 0x70 + 52], 0xFFFF0000
     lea rdi, [rip + font_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
     cmp rax, font.ERR_BAD_PACK
     jne .fail
 
-    // 1i. Valid GFNT v2 primary fixture must succeed (OK = 0)
+    // 1i. Valid GLYF v2 primary fixture must succeed (OK = 0)
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -833,8 +833,8 @@ test_draw_outline_all_sizes:
 
     // 4e. Verify 96pt display glyph works even with MIN_CACHE_BYTES (exercises band striping!)
     lea rdi, [rip + small_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + small_cache]
     mov r8d, font.MIN_CACHE_BYTES
     call font.init
@@ -969,21 +969,21 @@ test_set_fallback:
 
     // 6b. Reject corrupted fallback pack atomically (must not break primary pack!)
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_fallback_pack]
-    mov rdx, gfnt2_fallback_pack_end - gfnt2_fallback_pack
+    lea rsi, [rip + glyf2_fallback_pack]
+    mov rdx, glyf2_fallback_pack_end - glyf2_fallback_pack
     call copy_mem
     xor byte [rip + mut_pack_buf + 64], 0x80
     lea rdi, [rip + font_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_fallback_pack_end - gfnt2_fallback_pack
+    mov rdx, glyf2_fallback_pack_end - glyf2_fallback_pack
     call font.set_fallback
     cmp rax, font.ERR_BAD_PACK
     jne .fail
 
     // 6c. Attach valid 2048-upem fallback pack containing U+2713 '✓' & U+2318 '⌘'
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_fallback_pack]
-    mov rdx, gfnt2_fallback_pack_end - gfnt2_fallback_pack
+    lea rsi, [rip + glyf2_fallback_pack]
+    mov rdx, glyf2_fallback_pack_end - glyf2_fallback_pack
     call font.set_fallback
     test rax, rax
     jnz .fail
@@ -1188,10 +1188,10 @@ test_clipping_safety:
     ret
 
 // ============================================================================
-// Test 8: Optional integration test against /tmp/opencode/test_fonts.gfnt (5-face Inter+RobotoMono)
+// Test 8: Integration test against assets/emerald/fonts/fonts.glyf (5-face Inter+RobotoMono)
 // ============================================================================
 
-test_real_gfnt2_pack:
+test_real_glyf2_pack:
     push rbx
     push r12
     push r13
@@ -1204,7 +1204,7 @@ test_real_gfnt2_pack:
     jle .skip
     mov r12, rax
 
-    // Init real 5-face GFNT v2 pack (with full Castagnoli CRC32C verification!)
+    // Init real 5-face GLYF v2 pack (with full Castagnoli CRC32C verification!)
     lea rdi, [rip + font_svc]
     lea rsi, [rip + disk_pack_buf]
     mov rdx, r12
@@ -1276,8 +1276,8 @@ test_real_gfnt2_pack:
     lea rdi, [rip + font_svc]
     lea rsi, [rip + canvas_surf]
     mov rdx, rbx
-    lea rcx, [rip + str_rayquaza]
-    mov r8d, str_rayquaza_e - str_rayquaza
+    lea rcx, [rip + str_emerald]
+    mov r8d, str_emerald_e - str_emerald
     call font.draw_text
     mov edi, 0xFFFFFFFF
     mov esi, 0xFF101010
@@ -1323,8 +1323,8 @@ test_atomic_init_monotonic_outlines:
     // 9a. Atomic font.init: set up live Service (primary + fallback), measure & draw "A✓",
     // then invoke failing font.init calls and confirm live Service + fallback stay 100% intact!
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -1332,8 +1332,8 @@ test_atomic_init_monotonic_outlines:
     jnz .fail
 
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_fallback_pack]
-    mov rdx, gfnt2_fallback_pack_end - gfnt2_fallback_pack
+    lea rsi, [rip + glyf2_fallback_pack]
+    mov rdx, glyf2_fallback_pack_end - glyf2_fallback_pack
     call font.set_fallback
     test rax, rax
     jnz .fail
@@ -1356,8 +1356,8 @@ test_atomic_init_monotonic_outlines:
 
     // Attempt failing font.init calls on live font_svc (small cache, null pack, bad CRC, bad magic)
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, 1024
     call font.init
@@ -1374,13 +1374,13 @@ test_atomic_init_monotonic_outlines:
     jne .fail
 
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     xor byte [rip + mut_pack_buf + 80], 0x01
     lea rdi, [rip + font_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -1421,18 +1421,18 @@ test_atomic_init_monotonic_outlines:
 
     // 9b. Monotonic file-level check: Face 1 overlapping Face 0 (with valid CRC32C!) -> ERR_BAD_PACK
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov eax, dword [rip + mut_pack_buf + 48]        // face0_off (0x70)
     add eax, 16
     mov dword [rip + mut_pack_buf + 64], eax        // face1_off overlaps face0!
     lea rdi, [rip + mut_pack_buf]
-    mov rsi, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rsi, glyf2_primary_pack_end - glyf2_primary_pack
     call rehash_mut_pack
     lea rdi, [rip + scratch_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + small_cache]
     mov r8d, font.MIN_CACHE_BYTES
     call font.init
@@ -1441,8 +1441,8 @@ test_atomic_init_monotonic_outlines:
 
     // 9c. Monotonic file-level check: Swapped FaceDirEntry[0] <-> FaceDirEntry[1] -> ERR_BAD_PACK
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov rax, qword [rip + mut_pack_buf + 48]
     mov rcx, qword [rip + mut_pack_buf + 56]
@@ -1453,11 +1453,11 @@ test_atomic_init_monotonic_outlines:
     mov qword [rip + mut_pack_buf + 64], rax
     mov qword [rip + mut_pack_buf + 72], rcx
     lea rdi, [rip + mut_pack_buf]
-    mov rsi, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rsi, glyf2_primary_pack_end - glyf2_primary_pack
     call rehash_mut_pack
     lea rdi, [rip + scratch_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + small_cache]
     mov r8d, font.MIN_CACHE_BYTES
     call font.init
@@ -1466,16 +1466,16 @@ test_atomic_init_monotonic_outlines:
 
     // 9d. Monotonic file-level check: Face 0 overlapping string table (face0_off = strings_off + 4 = 0x54) -> ERR_BAD_PACK
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov dword [rip + mut_pack_buf + 48], 0x54
     lea rdi, [rip + mut_pack_buf]
-    mov rsi, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rsi, glyf2_primary_pack_end - glyf2_primary_pack
     call rehash_mut_pack
     lea rdi, [rip + scratch_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + small_cache]
     mov r8d, font.MIN_CACHE_BYTES
     call font.init
@@ -1484,16 +1484,16 @@ test_atomic_init_monotonic_outlines:
 
     // 9e. Monotonic face-level check: Face 0 glyphs_off overlapping cmap (glyphs_off = cmap_off + 4) -> ERR_BAD_PACK
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov dword [rip + mut_pack_buf + 0x70 + 60], 100     // < cmap_off(96) + cmap_len(284)
     lea rdi, [rip + mut_pack_buf]
-    mov rsi, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rsi, glyf2_primary_pack_end - glyf2_primary_pack
     call rehash_mut_pack
     lea rdi, [rip + scratch_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + small_cache]
     mov r8d, font.MIN_CACHE_BYTES
     call font.init
@@ -1502,17 +1502,17 @@ test_atomic_init_monotonic_outlines:
 
     // 9f. Monotonic face-level check: Face 0 non-monotonic kern_off < outlines_off -> ERR_BAD_PACK
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov eax, dword [rip + mut_pack_buf + 0x70 + 60]     // glyphs_off
     mov dword [rip + mut_pack_buf + 0x70 + 76], eax     // kern_off < outlines_off + outlines_len
     lea rdi, [rip + mut_pack_buf]
-    mov rsi, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rsi, glyf2_primary_pack_end - glyf2_primary_pack
     call rehash_mut_pack
     lea rdi, [rip + scratch_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + small_cache]
     mov r8d, font.MIN_CACHE_BYTES
     call font.init
@@ -1522,16 +1522,16 @@ test_atomic_init_monotonic_outlines:
     // 9g. Upfront outline validation: contour_count = 65 (> 64) in Face 0 glyph 2 ('A') with valid CRC32C -> ERR_BAD_PACK
     // Face 0 at 0x70, outlines_off at +68 (= 0x284), glyph 2 outline_off = 0 -> file offset = 0x70 + 0x284 = 0x2F4
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov word [rip + mut_pack_buf + 0x70 + 0x284], 65
     lea rdi, [rip + mut_pack_buf]
-    mov rsi, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rsi, glyf2_primary_pack_end - glyf2_primary_pack
     call rehash_mut_pack
     lea rdi, [rip + scratch_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + small_cache]
     mov r8d, font.MIN_CACHE_BYTES
     call font.init
@@ -1541,16 +1541,16 @@ test_atomic_init_monotonic_outlines:
     // 9h. Upfront outline validation: truncated GlyphEntry.outline_len (= 8) in Face 0 glyph 2 ('A') -> ERR_BAD_PACK
     // Face 0 at 0x70, glyphs_off = 0x17C, glyph 2 at +48, outline_len at +20 -> file offset = 0x70 + 0x17C + 48 + 20 = 0x230
     lea rdi, [rip + mut_pack_buf]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     call copy_mem
     mov dword [rip + mut_pack_buf + 0x70 + 0x17C + 48 + 20], 8
     lea rdi, [rip + mut_pack_buf]
-    mov rsi, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rsi, glyf2_primary_pack_end - glyf2_primary_pack
     call rehash_mut_pack
     lea rdi, [rip + scratch_svc]
     lea rsi, [rip + mut_pack_buf]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + small_cache]
     mov r8d, font.MIN_CACHE_BYTES
     call font.init
@@ -1582,10 +1582,10 @@ test_resolve_fallback_and_6pt:
     push r12
     push r13
 
-    // 10a. Init 1-face Sans primary (gfnt2_fallback_pack) + 1-face Mono fallback (gfnt2_mono_fb_pack)
+    // 10a. Init 1-face Sans primary (glyf2_fallback_pack) + 1-face Mono fallback (glyf2_mono_fb_pack)
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_fallback_pack]
-    mov rdx, gfnt2_fallback_pack_end - gfnt2_fallback_pack
+    lea rsi, [rip + glyf2_fallback_pack]
+    mov rdx, glyf2_fallback_pack_end - glyf2_fallback_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -1593,8 +1593,8 @@ test_resolve_fallback_and_6pt:
     jnz .fail
 
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_mono_fb_pack]
-    mov rdx, gfnt2_mono_fb_pack_end - gfnt2_mono_fb_pack
+    lea rsi, [rip + glyf2_mono_fb_pack]
+    mov rdx, glyf2_mono_fb_pack_end - glyf2_mono_fb_pack
     call font.set_fallback
     test rax, rax
     jnz .fail
@@ -1720,8 +1720,8 @@ test_resolve_fallback_and_6pt:
 
     // 10b. 6pt (ppem_q6 = 384) exact draw_text end X == x0 + measure_text (Spec 16 §1)
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -1790,8 +1790,8 @@ test_multiband_200pt_exact:
 
     // Init small_svc with MIN_CACHE_BYTES (64 KiB arena -> forces multi-band striping at 200pt!)
     lea rdi, [rip + small_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + small_cache]
     mov r8d, font.MIN_CACHE_BYTES
     call font.init
@@ -1800,8 +1800,8 @@ test_multiband_200pt_exact:
 
     // Init font_svc with 2 MiB cache (single-band fast path at 200pt!)
     lea rdi, [rip + font_svc]
-    lea rsi, [rip + gfnt2_primary_pack]
-    mov rdx, gfnt2_primary_pack_end - gfnt2_primary_pack
+    lea rsi, [rip + glyf2_primary_pack]
+    mov rdx, glyf2_primary_pack_end - glyf2_primary_pack
     lea rcx, [rip + cache_buf]
     mov r8d, CACHE_CAP
     call font.init
@@ -1890,7 +1890,7 @@ _start:
     call test_draw_lcd_rgb
     call test_set_fallback
     call test_clipping_safety
-    call test_real_gfnt2_pack
+    call test_real_glyf2_pack
     call test_atomic_init_monotonic_outlines
     call test_resolve_fallback_and_6pt
     call test_multiband_200pt_exact
@@ -1931,11 +1931,11 @@ emit math.rodata
 emit color.rodata
 
 // ============================================================================
-// Test Read-Only Data, Strings & Embedded GFNT v2 Fixtures
+// Test Read-Only Data, Strings & Embedded GLYF v2 Fixtures
 // ============================================================================
 
 align 8
-s_opt_pack_path: byte "/tmp/opencode/test_fonts.gfnt", 0
+s_opt_pack_path: byte "assets/emerald/fonts/fonts.glyf", 0
 exp_fam0:        byte "TestSans"
 exp_sty0:        byte "Regular"
 exp_lic:         byte "MIT"
@@ -1957,17 +1957,17 @@ str_check:       byte 0xE2, 0x9C, 0x93                                  // "✓"
 str_check_e:
 str_A_check_cmd: byte "A", 0xE2, 0x9C, 0x93, 0xE2, 0x8C, 0x98           // "A✓⌘"
 str_A_check_cmd_e:
-str_rayquaza:    byte "Rayquaza"
-str_rayquaza_e:
+str_emerald:     byte "Emerald"
+str_emerald_e:
 
-s_banner:        byte "=== Rayquaza FontService GFNT v2 (user/lib/gfx/font.asm) Host Verification ===\n"
+s_banner:        byte "=== Emerald FontService GLYF v2 (user/lib/gfx/font.asm) Host Verification ===\n"
 s_banner_e:
-s_all_ok:        byte "=== ALL 11 GFNT v2 FONT HOST TESTS PASSED ===\n"
+s_all_ok:        byte "=== ALL 11 GLYF v2 FONT HOST TESTS PASSED ===\n"
 s_all_ok_e:
-s_some_fail:     byte "=== SOME GFNT v2 FONT HOST TESTS FAILED ===\n"
+s_some_fail:     byte "=== SOME GLYF v2 FONT HOST TESTS FAILED ===\n"
 s_some_fail_e:
 
-tn_init:         byte "1. font.init (GFNT v2): CRC32C match + rejects v1/bad magic/bad CRC/OOB/truncated/small cache"
+tn_init:         byte "1. font.init (GLYF v2): CRC32C match + rejects v1/bad magic/bad CRC/OOB/truncated/small cache"
 tn_init_e:
 tn_metrics:      byte "2. font.line_metrics + face_info + resolve_face: metrics, UTF-8 spans, nearest-weight match"
 tn_metrics_e:
@@ -1981,9 +1981,9 @@ tn_fallback:     byte "6. font.set_fallback: atomic reject bad pack + transparen
 tn_fallback_e:
 tn_clip:         byte "7. font.draw_text clipping safety: negative/overflow coords + guard bands + strict clip rect"
 tn_clip_e:
-tn_real:         byte "8. real GFNT v2 pack (/tmp/opencode/test_fonts.gfnt): 5 faces, CRC32C, GPOS kern, 72pt outlines"
+tn_real:         byte "8. real GLYF v2 pack (assets/emerald/fonts/fonts.glyf): 5 faces, CRC32C, GPOS kern, 72pt outlines"
 tn_real_e:
-tn_real_skip:    byte "8. real GFNT v2 pack (/tmp/opencode/test_fonts.gfnt): not present (skipped; embedded suite passed)"
+tn_real_skip:    byte "8. real GLYF v2 pack (assets/emerald/fonts/fonts.glyf): not present (skipped; embedded suite passed)"
 tn_real_skip_e:
 tn_atomic_mono:  byte "9. atomic font.init + monotonic non-overlapping sections + upfront malformed outline rejection"
 tn_atomic_mono_e:
@@ -1992,11 +1992,11 @@ tn_fb_6pt_e:
 tn_multiband:    byte "11. multi-band 200pt curved 'O' (MIN_CACHE_BYTES vs 2 MiB single-band == 0 diff pixels)"
 tn_multiband_e:
 
-// Embedded GFNT v2 Primary Fixture (2 faces: TestSans Regular + TestMono Bold, verified by gfnt-tool)
+// Embedded GLYF v2 Primary Fixture (2 faces: TestSans Regular + TestMono Bold, verified by glyf-tool)
 align 8
-gfnt2_primary_pack:
-    byte 0x47, 0x46, 0x4E, 0x54, 0x02, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x44, 0x0A, 0x00, 0x00
-    byte 0xE1, 0x33, 0xD2, 0x1D, 0x30, 0x00, 0x00, 0x00, 0x50, 0x00, 0x00, 0x00, 0x1E, 0x00, 0x00, 0x00
+glyf2_primary_pack:
+    byte 0x47, 0x4C, 0x59, 0x46, 0x02, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x44, 0x0A, 0x00, 0x00
+    byte 0xB1, 0x8A, 0xD6, 0x9C, 0x30, 0x00, 0x00, 0x00, 0x50, 0x00, 0x00, 0x00, 0x1E, 0x00, 0x00, 0x00
     byte 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
     byte 0x70, 0x00, 0x00, 0x00, 0x50, 0x05, 0x00, 0x00, 0x00, 0x00, 0x90, 0x01, 0x02, 0x00, 0x00, 0x00
     byte 0xC0, 0x05, 0x00, 0x00, 0x84, 0x04, 0x00, 0x00, 0x02, 0x00, 0xBC, 0x02, 0x03, 0x00, 0x00, 0x00
@@ -2160,13 +2160,13 @@ gfnt2_primary_pack:
     byte 0x8C, 0x00, 0x01, 0x00, 0x66, 0x03, 0x8C, 0x00, 0x01, 0x00, 0x66, 0x03, 0x00, 0x00, 0x01, 0x00
     byte 0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x03, 0x00, 0xB0, 0xFF, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00
     byte 0xC4, 0xFF, 0x00, 0x00
-gfnt2_primary_pack_end:
+glyf2_primary_pack_end:
 
-// Embedded GFNT v2 Fallback Fixture (1 face: FallbackSans Regular, upem=2048, U+2713 '✓' + U+2318 '⌘')
+// Embedded GLYF v2 Fallback Fixture (1 face: FallbackSans Regular, upem=2048, U+2713 '✓' + U+2318 '⌘')
 align 8
-gfnt2_fallback_pack:
-    byte 0x47, 0x46, 0x4E, 0x54, 0x02, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0xA0, 0x02, 0x00, 0x00
-    byte 0x0D, 0xB2, 0x31, 0xCD, 0x30, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x13, 0x00, 0x00, 0x00
+glyf2_fallback_pack:
+    byte 0x47, 0x4C, 0x59, 0x46, 0x02, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0xA0, 0x02, 0x00, 0x00
+    byte 0x37, 0x63, 0xC3, 0xE2, 0x30, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x13, 0x00, 0x00, 0x00
     byte 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
     byte 0x54, 0x00, 0x00, 0x00, 0x4C, 0x02, 0x00, 0x00, 0x00, 0x00, 0x90, 0x01, 0x00, 0x00, 0x00, 0x00
     byte 0x46, 0x61, 0x6C, 0x6C, 0x62, 0x61, 0x63, 0x6B, 0x53, 0x61, 0x6E, 0x73, 0x52, 0x65, 0x67, 0x75
@@ -2207,13 +2207,13 @@ gfnt2_fallback_pack:
     byte 0xCC, 0x01, 0x74, 0x04, 0x00, 0x00, 0xCC, 0x01, 0x20, 0x03, 0x00, 0x00, 0xCC, 0x01, 0xCC, 0x01
     byte 0x00, 0x00, 0x20, 0x03, 0xCC, 0x01, 0x00, 0x00, 0x74, 0x04, 0xCC, 0x01, 0x00, 0x00, 0x74, 0x04
     byte 0x20, 0x03, 0x00, 0x00, 0x74, 0x04, 0x74, 0x04, 0x00, 0x00, 0x20, 0x03, 0x74, 0x04, 0x00, 0x00
-gfnt2_fallback_pack_end:
+glyf2_fallback_pack_end:
 
-// Embedded GFNT v2 Mono Fallback Fixture (1 face: FbMono Regular, ROLE_MONO, verified by gfnt-tool)
+// Embedded GLYF v2 Mono Fallback Fixture (1 face: FbMono Regular, ROLE_MONO, verified by glyf-tool)
 align 8
-gfnt2_mono_fb_pack:
-    byte 0x47, 0x46, 0x4E, 0x54, 0x02, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x02, 0x00, 0x00
-    byte 0x38, 0x08, 0x37, 0x10, 0x30, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x0D, 0x00, 0x00, 0x00
+glyf2_mono_fb_pack:
+    byte 0x47, 0x4C, 0x59, 0x46, 0x02, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x02, 0x00, 0x00
+    byte 0x49, 0xC0, 0x61, 0x84, 0x30, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x0D, 0x00, 0x00, 0x00
     byte 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
     byte 0x50, 0x00, 0x00, 0x00, 0xEC, 0x01, 0x00, 0x00, 0x02, 0x00, 0x90, 0x01, 0x01, 0x00, 0x00, 0x00
     byte 0x46, 0x62, 0x4D, 0x6F, 0x6E, 0x6F, 0x52, 0x65, 0x67, 0x75, 0x6C, 0x61, 0x72, 0x00, 0x00, 0x00
@@ -2248,7 +2248,7 @@ gfnt2_mono_fb_pack:
     byte 0x1C, 0x02, 0xBC, 0x02, 0x01, 0x00, 0x1C, 0x02, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x04, 0x00
     byte 0x04, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x00, 0x00, 0x01, 0x00, 0x3C, 0x00, 0xBC, 0x02, 0x01, 0x00
     byte 0x1C, 0x02, 0xBC, 0x02, 0x01, 0x00, 0x1C, 0x02, 0x00, 0x00, 0x01, 0x00
-gfnt2_mono_fb_pack_end:
+glyf2_mono_fb_pack_end:
 
 align 4096
 text_end:

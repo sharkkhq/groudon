@@ -1,5 +1,5 @@
 // user/lib/error_text.asm — Plain-English Error Descriptions (Zero-Byte-On-Import, Dual-Arch)
-// Translates Groudon L0 error codes (0..-18) into clear, human-readable text.
+// Translates Ruby L0 error codes (0..-18) into clear, human-readable text.
 
 import "l0/errors.asm" as err
 

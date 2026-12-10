@@ -330,7 +330,7 @@ end
                 when sc.SYS_STREAM_HALF_CLOSE then
                     invoke core.core_sys_stream_half_close
 
-                // 0x50..0x58 reserved/retired (filesystem served in userspace by storage.gex -> ERR_UNSUPPORTED)
+                // 0x50..0x58 reserved/retired (filesystem served in userspace by storage.exe -> ERR_UNSUPPORTED)
 
                 // Devices (0x60..0x64)
                 when sc.SYS_DEV_OPEN then

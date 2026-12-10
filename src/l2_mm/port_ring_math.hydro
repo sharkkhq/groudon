@@ -1,4 +1,4 @@
-// src/l2_mm/port_ring_math.hydro — Groudon M7 Hydro Pilot (L2 Pure SPSC Ring Validation & Math)
+// src/l2_mm/port_ring_math.hydro — Ruby M7 Hydro Pilot (L2 Pure SPSC Ring Validation & Math)
 // Compiled by `hydro compile -t portable` -> `src/l2_mm/port_ring_math.asm`
 // Verified by `kyogre check --emit gex --no-simd --contracts` on both sysv_x64 and aapcs64 (G0/G1/G3/G5).
 

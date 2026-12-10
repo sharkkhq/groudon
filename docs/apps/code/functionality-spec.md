@@ -1,6 +1,6 @@
 # elementary OS 8 Code — Clean-Room Functionality Specification
 
-This specification documents the complete user-facing behavior, interaction rules, state machines, views, menus, preferences, keyboard shortcuts, and edge cases of the elementary OS 8 **Code** editor (`io.elementary.code`), written in an implementation-independent form suitable for clean-room reimplementation as Groudon's native `Code.app` (`user/apps/code/`), including Groudon's native **GVEC v1 Live Preview** extension.
+This specification documents the complete user-facing behavior, interaction rules, state machines, views, menus, preferences, keyboard shortcuts, and edge cases of the elementary OS 8 **Code** editor (`io.elementary.code`), written in an implementation-independent form suitable for clean-room reimplementation as Ruby's native `Code.app` (`user/apps/code/`), including Ruby's native **VEX v1 Live Preview** extension.
 
 ---
 
@@ -8,7 +8,7 @@ This specification documents the complete user-facing behavior, interaction rule
 
 ### 1.1 Single-Instance Model & Command-Line Invocation
 - Code operates as a single-instance desktop application. Launching it again forwards command-line arguments to the existing primary instance.
-- **Administrative restriction (upstream Linux):** Running directly as root without an explicit elevated session (`PKEXEC_UID`) is rejected. *(On Groudon, ambient root does not exist; `Code.app` runs strictly under its `app.toml` capability grants — `storage_folder` plus the four standard graphical slots.)*
+- **Administrative restriction (upstream Linux):** Running directly as root without an explicit elevated session (`PKEXEC_UID`) is rejected. *(On Ruby, ambient root does not exist; `Code.app` runs strictly under its `app.toml` capability grants — `storage_folder` plus the four standard graphical slots.)*
 - **Command-line / invocation options:**
   - `-v` / `--version`: prints application version and exits.
   - `-t` / `--new-tab`: opens a new empty scratch document tab in the active window.
@@ -30,12 +30,12 @@ This specification documents the complete user-facing behavior, interaction rule
      - **Main HeaderBar (CSD):**
        - Start (left in LTR): `Open` (`document-open`), `Save` (`document-save` — **hidden automatically when Autosave is enabled**), `Save As` (`document-save-as`), `Restore / Revert` (`document-revert`).
        - Center (custom title): **FormatBar** (3-segment linked pill showing Indentation, Document Language, and `Line.Column` — hidden when no documents are open).
-       - End (right in LTR): optional `Share` menu button (hidden when empty), optional Groudon `Preview` toggle button (visible when editing a `.gvec` document, §5.4), and the **Application Menu** button (`open-menu`) opening the quick-settings popover (§6.3).
+       - End (right in LTR): optional `Share` menu button (hidden when empty), optional Ruby `Preview` toggle button (visible when editing a `.vex` document, §5.4), and the **Application Menu** button (`open-menu`) opening the quick-settings popover (§6.3).
      - **Vertical Split Pane (`vp`):**
        - Top child (`content_stack`, minimum width `200 px`): switches between **WelcomeView** (0 open tabs) and the **Editor Grid**:
          - Slide-down **Search & Replace Bar** (revealed above the tab strip).
          - **DocumentView:** always-visible **Tab Bar** (`+` New Tab button at start, non-expanding inverted tabs, `Closed Tabs` history button at end) stacked above the **Tab View** hosting each open `Document`.
-         - Inside each `Document`: horizontal split hosting `[Editor ScrolledWindow + optional Minimap]` on the left, and an optional right split pane for **Symbol Outline** (upstream C/Vala) or **Live GVEC v1 Preview** (Groudon `.gvec` documents).
+         - Inside each `Document`: horizontal split hosting `[Editor ScrolledWindow + optional Minimap]` on the left, and an optional right split pane for **Symbol Outline** (upstream C/Vala) or **Live VEX v1 Preview** (Ruby `.vex` documents).
        - Bottom child: collapsible **Integrated Terminal Pane** (default hidden, persisted split height `vp-size`).
 - **Persistence (first window only):**
   - On quit, saves `window-state` (`Normal`, `Maximized`, `Fullscreen`), `window-size` (when `Normal`), sidebar split position (`hp1-size`), terminal split position (`vp-size`), panel visibility flags (`sidebar-visible`, `outline-visible`, `terminal-visible`), right outline width (`outline-width`, default `160 px`), opened folders (`opened-folders`), opened files with per-file cursor offsets (`opened-files`), and last focused document URI (`focused-document`).
@@ -67,11 +67,11 @@ This specification documents the complete user-facing behavior, interaction rule
   - **Rename safety guard:** renaming a file in the sidebar is **disabled** if any open window currently holds that file in a `locked` or unsaved (`!saved`) state, preventing buffer/path desynchronization.
 
 ### 2.2 Multi-Tab Operations & Naming
-Each tab wraps an independent `Document` owning its own text buffer, undo stack, cursor/selection, language override, scroll state, read-only lock, and optional right-hand split (Outline / GVEC Preview).
+Each tab wraps an independent `Document` owning its own text buffer, undo stack, cursor/selection, language override, scroll state, read-only lock, and optional right-hand split (Outline / VEX Preview).
 
 | Operation | Trigger | Behavior |
 | :--- | :--- | :--- |
-| **New Scratch Document** | `Ctrl+N` (upstream), `Ctrl+T` (Groudon alias), or Tab Bar `+` button | Creates an untitled temporary scratch document (backed in the app's private `unsaved/` data folder with a timestamped name, displayed as **New Document**), opens it in a new tab at the end, and focuses the editor. |
+| **New Scratch Document** | `Ctrl+N` (upstream), `Ctrl+T` (Ruby alias), or Tab Bar `+` button | Creates an untitled temporary scratch document (backed in the app's private `unsaved/` data folder with a timestamped name, displayed as **New Document**), opens it in a new tab at the end, and focuses the editor. |
 | **New from Clipboard** | Internal/error recovery action | Creates a new scratch document pre-populated with current clipboard text. |
 | **Open File** | `Ctrl+O`, HeaderBar `Open` button, Welcome View, or file drop onto Tab Bar / Welcome View | Opens a native File Chooser (filters: *All files*, *Text files*). If a selected file is already open in the window, focuses its existing tab instead of creating a duplicate. |
 | **Duplicate Tab** | `Ctrl+Shift+K` or Tab context menu → *Duplicate Tab* | Creates a new scratch document immediately to the right of the target tab, copying its buffer text, syntax language, and original file extension. |
@@ -88,7 +88,7 @@ Each tab wraps an independent `Document` owning its own text buffer, undo stack,
 - **Scratch documents:** tab title is `New Document` (tooltip: `New Document`).
 - **Saved documents:** default tab title is the file's basename; tooltip shows the full path with `$HOME` replaced by `~` (or `Cannot save this document to <path>` when locked).
 - **Same-basename disambiguation:** whenever a non-temporary document is added or removed, all non-temporary open tabs are compared pairwise. If two tabs share the same basename from different directories, parent path segments are prepended until every colliding tab title is unique (e.g. `foo/main.hydro` vs `bar/main.hydro`).
-- **Modified indicator:** when a document has unsaved edits (`!saved`) and either `autosave` is `false` or the document is `locked`, the tab title displays an unsaved marker (upstream: `* ` prefix; Groudon may render `* ` or a subtle dot `•` per Pantheon tab convention). Reverting edits back to `last_save_content` clears the marker automatically.
+- **Modified indicator:** when a document has unsaved edits (`!saved`) and either `autosave` is `false` or the document is `locked`, the tab title displays an unsaved marker (upstream: `* ` prefix; Ruby may render `* ` or a subtle dot `•` per Pantheon tab convention). Reverting edits back to `last_save_content` clears the marker automatically.
 - **Loading & Read-Only indicators:** while loading asynchronously, the tab displays a loading spinner and blocks editing. When a document is `locked` (read-only / unwritable / external conflict unresolved), the tab displays `emblem-readonly-symbolic`.
 
 ### 2.3 Saving, Auto-Save, Save As & Revert
@@ -110,7 +110,7 @@ Each tab wraps an independent `Document` owning its own text buffer, undo stack,
 - **Revert / Restore (`Ctrl+Shift+R` or HeaderBar `Restore` button):**
   - Enabled whenever the current buffer text differs from `original_content` (snapshot taken at initial open).
   - Prompts a confirmation dialog (*"Are You Sure You Want to Restore This File?"* — *"Restoring a file will undo all changes made since opening it"* with **Don't Restore** and destructive **Restore Anyway**).
-  - Accepting replaces buffer text with `original_content` as an undoable action and refreshes Symbol Outline / GVEC Preview.
+  - Accepting replaces buffer text with `original_content` as an undoable action and refreshes Symbol Outline / VEX Preview.
 
 ### 2.4 Close Tab & Application Quit Unsaved-Changes Guard
 When closing a tab (or quitting a window, which iterates every open tab in order and cancels the quit if any tab aborts):
@@ -133,8 +133,8 @@ Whenever a non-temporary document regains focus or is about to save, Code inspec
 | **File deleted / moved / unmounted** | Unmodified | Automatically closes the tab without prompting. |
 | **File deleted / moved / unmounted** | Modified (unsaved changes) | Sets `locked = true` and prompts: `“<name>” can't be saved here. Save a duplicate somewhere else?` (distinguishing unmounted location vs deleted/renamed/moved) with **Ignore** and **Save Duplicate…** (suggested). |
 | **File became read-only (no write permission)** | Modified | Sets `locked = true` and prompts **Save Duplicate…** or **Ignore**. |
-| **File content changed externally** | Matches `last_save_content` (no local edits) | Silently reloads the external content into the buffer, updates `last_save_content`, clears modified state, and refreshes Outline / GVEC Preview. |
-| **File content changed externally** | Diverges from `last_save_content` (local edits exist) | Sets `locked = true` and presents the **External Modification Conflict** prompt (upstream: modal dialog; Groudon: inline non-blocking top **Reload Banner** or conflict dialog) with four resolutions: **Continue / Ignore** (keeps document locked until resolved), **Reload** (destructive — loads external content, clears modified state, unlocks), **Overwrite** (destructive — unlocks and forces saving local buffer over disk file), and **Save Document Elsewhere** (suggested — opens `Save As` and unlocks on success). |
+| **File content changed externally** | Matches `last_save_content` (no local edits) | Silently reloads the external content into the buffer, updates `last_save_content`, clears modified state, and refreshes Outline / VEX Preview. |
+| **File content changed externally** | Diverges from `last_save_content` (local edits exist) | Sets `locked = true` and presents the **External Modification Conflict** prompt (upstream: modal dialog; Ruby: inline non-blocking top **Reload Banner** or conflict dialog) with four resolutions: **Continue / Ignore** (keeps document locked until resolved), **Reload** (destructive — loads external content, clears modified state, unlocks), **Overwrite** (destructive — unlocks and forces saving local buffer over disk file), and **Save Document Elsewhere** (suggested — opens `Save As` and unlocks on success). |
 
 ---
 
@@ -228,7 +228,7 @@ Whenever a non-temporary document regains focus or is about to save, Code inspec
 - **Reveal:** slides down smoothly above the Tab Bar via a Revealer.
 - **Shortcuts:**
   - `Ctrl+F` (or HeaderBar Menu → *Find on Page…*): reveals the SearchBar, pre-fills the search entry with the active editor selection (first line only if multi-line; never overwrites if the search entry already has focus), focuses and selects all text in the search entry, and runs an immediate incremental search.
-  - `Ctrl+R` (upstream) / `Ctrl+H` (Groudon standard alias): reveals the SearchBar, pre-fills from selection, and focuses the **Replace With** entry.
+  - `Ctrl+R` (upstream) / `Ctrl+H` (Ruby standard alias): reveals the SearchBar, pre-fills from selection, and focuses the **Replace With** entry.
   - `Esc` (anywhere in window while SearchBar is open): hides the SearchBar, clears the search entry (clearing match highlights), and restores focus to the active editor.
 - **Two linked groups (responsive `FlowBox`, max 2 items per row so Replace wraps cleanly onto a second line in narrow windows):**
   1. **Find Group:** `Find` search entry (clickable magnifying glass icon triggers Next) + `Down` button (Search Next) + `Up` button (Search Previous) + **Search Options** dropdown button displaying the live match counter (`N of M` or `no results`) and a down-chevron `▾`.
@@ -265,7 +265,7 @@ Opened via the `N of M ▾` button; all options persist in settings and immediat
 
 ---
 
-## 5. Syntax Highlighting, FormatBar & Groudon Live GVEC v1 Preview
+## 5. Syntax Highlighting, FormatBar & Ruby Live VEX v1 Preview
 
 ### 5.1 Language Detection & Syntax Highlighting
 - **Automatic detection:** on open and after `Save As`, detects the document language from the file extension, special basenames (e.g., `CMakeLists.txt`, `Makefile`, `app.toml`), and MIME/content type.
@@ -274,14 +274,14 @@ Opened via the `N of M ▾` button; all options persist in settings and immediat
   - `elementary-light` (warm paper light background, calibrated elementary palette)
   - `elementary-dark` (slate dark background)
   - `elementary-highcontrast-light` (pure white high-contrast background)
-- **Groudon Priority Language Set:** `Code.app` provides first-class clean-room tokenizers for all Groudon ecosystem languages alongside general text formats:
+- **Ruby Priority Language Set:** `Code.app` provides first-class clean-room tokenizers for all Ruby ecosystem languages alongside general text formats:
   - **Lua / Kahlua** (`.lua`)
   - **Hydro** (`.hydro`)
   - **Kyogre Assembly** (`.asm`)
   - **TOML** (`.toml`)
   - **UIML** (`.uiml`)
   - **Scoped CSS** (`.css`)
-  - **GVEC v1** (`.gvec`) — keywords (`gvec`, `canvas`, `linear`, `radial`, `stop`, `end`, `fill`, `stroke`, `width`, `cap`, `join`, `miter`, `dash`, `rule`, `opacity`, `blend`, `push`, `pop`, `translate`, `scale`, `rotate`, `matrix`, `clip`, `rect`, `roundrect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `move`, `quad`, `cubic`, `arc`, `close`, `blur`, `shadow`, `space`, `current`, `none`), `#RRGGBB`/`#RRGGBBAA` color literals, `@identifier` references, Q32.16 numeric literals, and `//` comments.
+  - **VEX v1** (`.vex`) — keywords (`vex`, `canvas`, `linear`, `radial`, `stop`, `end`, `fill`, `stroke`, `width`, `cap`, `join`, `miter`, `dash`, `rule`, `opacity`, `blend`, `push`, `pop`, `translate`, `scale`, `rotate`, `matrix`, `clip`, `rect`, `roundrect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `move`, `quad`, `cubic`, `arc`, `close`, `blur`, `shadow`, `space`, `current`, `none`), `#RRGGBB`/`#RRGGBBAA` color literals, `@identifier` references, Q32.16 numeric literals, and `//` comments.
   - **Markdown** (`.md`), **JSON** (`.json`), **Shell/Plain Text** (`.txt`).
 
 ### 5.2 HeaderBar FormatBar (Status & Quick-Format Controls)
@@ -292,8 +292,8 @@ Displayed centered in the HeaderBar whenever at least one document is open (hidd
      - **Automatic Indentation** switch (`auto-indent`).
      - **Insert Spaces Instead Of Tabs** switch (`spaces-instead-of-tabs`, disabled if locked by EditorConfig).
      - **Tab width** spinbutton (`2–16`, disabled if locked by EditorConfig).
-2. **Document Language Segment** (`application-x-class-file-symbolic`, e.g., `GVEC v1`, `Hydro`, `Lua`, `Plain Text`):
-   - Opens a popover with a live **Filter languages** search entry and a scrollable alphabetically sorted radio list of all supported languages plus **Plain Text**. Selecting a language immediately updates the current document's tokenizer (and activates/deactivates GVEC Preview availability).
+2. **Document Language Segment** (`application-x-class-file-symbolic`, e.g., `VEX v1`, `Hydro`, `Lua`, `Plain Text`):
+   - Opens a popover with a live **Filter languages** search entry and a scrollable alphabetically sorted radio list of all supported languages plus **Plain Text**. Selecting a language immediately updates the current document's tokenizer (and activates/deactivates VEX Preview availability).
 3. **Line & Column Segment** (`view-continuous-symbolic`, formatted `LINE.COL`, 1-based, e.g., `14.8`):
    - Updates live on cursor movement.
    - Clicking (or pressing `Ctrl+I`) opens a popover with a **Go To Line:** entry pre-filled with the current `LINE.COL`.
@@ -303,14 +303,14 @@ Displayed centered in the HeaderBar whenever at least one document is open (hidd
 - Toggled via `Alt+\` or App Menu → right panel toggle (`outline-visible`, persisted width `outline-width` default `160 px`).
 - Displays a structured symbol tree for supported languages, re-parsed on load, save, revert, and external reload. Clicking a symbol jumps to its definition line.
 
-### 5.4 Groudon Extension — Live GVEC v1 Preview Split Pane
-When editing any `.gvec` file (or any document whose selected language is **GVEC v1**), `Code.app` unlocks Groudon's native **Live GVEC v1 Preview** (specified against `docs/spec/13-gvec-vector-format.md`):
+### 5.4 Ruby Extension — Live VEX v1 Preview Split Pane
+When editing any `.vex` file (or any document whose selected language is **VEX v1**), `Code.app` unlocks Ruby's native **Live VEX v1 Preview** (specified against `docs/spec/13-vex-vector-format.md`):
 - **Activation & Layout:**
-  - A **Preview** toggle button appears in the HeaderBar (and via `Ctrl+Shift+P`) whenever the active document is a `.gvec` source file. By default, opening a `.gvec` file may open the preview split automatically (or remember the last preview toggle state).
-  - Opens a resizable right-hand split pane inside the active `Document` (sharing the right-split slot cleanly so each `.gvec` tab owns its own independent preview state).
+  - A **Preview** toggle button appears in the HeaderBar (and via `Ctrl+Shift+P`) whenever the active document is a `.vex` source file. By default, opening a `.vex` file may open the preview split automatically (or remember the last preview toggle state).
+  - Opens a resizable right-hand split pane inside the active `Document` (sharing the right-split slot cleanly so each `.vex` tab owns its own independent preview state).
 - **Live Transactional Rendering:**
   - On every buffer change (keystroke, paste, undo/redo, revert, external reload), `Code.app` passes the active UTF-8 buffer directly to `user/lib/gfx/vector.asm` (`vector.render_text`) into an isolated off-screen staging buffer.
-  - **Zero partial publication / zero crash guarantee:** per GVEC v1 Spec §10, malformed UTF-8, missing `gvec 1` / `canvas`, unknown opcodes, unbalanced `end`/`push`/`pop`, duplicate or undefined `@name` references, singular matrices, or out-of-range Q32.16 values fail transactionally without touching the displayed staging surface.
+  - **Zero partial publication / zero crash guarantee:** per VEX v1 Spec §10, malformed UTF-8, missing `vex 1` / `canvas`, unknown opcodes, unbalanced `end`/`push`/`pop`, duplicate or undefined `@name` references, singular matrices, or out-of-range Q32.16 values fail transactionally without touching the displayed staging surface.
   - When valid, the newly rendered staging surface is atomically published onto a crisp transparency checkerboard canvas centered in the preview pane (respecting Q16.16 Retina display scaling and linear-light premultiplied compositing).
 - **Preview Controls & Diagnostics Strip:**
   - **Top/Bottom Preview Toolbar:**
@@ -331,7 +331,7 @@ Displayed whenever `0` document tabs are open in a window (HeaderBar FormatBar i
   1. **New File** (`document-new`) — *"Create a new empty file."* (activates New Tab).
   2. **Open File** (`document-open`) — *"Open a saved file."* (activates Open File chooser).
   3. **Open Folder** (`open-project`) — *"Add a project folder to the sidebar."* (activates Open Project folder chooser).
-- **Drag-and-Drop:** dropping one or more text files (or folders on Groudon) onto the Welcome View opens them immediately and transitions into the editor view.
+- **Drag-and-Drop:** dropping one or more text files (or folders on Ruby) onto the Welcome View opens them immediately and transitions into the editor view.
 
 ### 6.2 Context Menus
 
@@ -387,7 +387,7 @@ Quick-access popover anchored to the trailing end of the main HeaderBar:
 5. **Panel Visibility Toggles (linked 3-button row):**
    - Left Projects Sidebar (`panel-left-symbolic`, `F9` / `Ctrl+\`) | Bottom Terminal Pane (`panel-bottom-symbolic`, `Ctrl+Alt+T`) | Right Symbol Outline (`panel-right-symbolic`, `Alt+\`).
 6. **Separator**
-7. **Preferences** button — opens the Preferences dialog (or expands inline Preferences controls on Groudon).
+7. **Preferences** button — opens the Preferences dialog (or expands inline Preferences controls on Ruby).
 
 ### 6.4 Preferences Dialog (Full Settings Reference)
 Organized into tabs (**Behavior**, **Interface**, and upstream **Extensions**):
@@ -408,9 +408,9 @@ Organized into tabs (**Behavior**, **Interface**, and upstream **Extensions**):
 | | | Wrap lines | `line-wrap` | `true` |
 | | | Line width guide (Right Margin) | `show-right-margin` | `false` |
 | | | Line width guide column | `right-margin-position` | `80` (`1–250`, active only when guide is ON) |
-| | | Line numbers *(always ON in upstream; optional toggle on Groudon)* | `show-line-numbers` | `true` |
+| | | Line numbers *(always ON in upstream; optional toggle on Ruby)* | `show-line-numbers` | `true` |
 | | **Font** | Use system font (`<system monospace>`) | `use-system-font` | `true` |
-| | | Preferred monospace font & size | `font` | System monospace (`Roboto Mono 10` on Groudon) |
+| | | Preferred monospace font & size | `font` | System monospace (`Roboto Mono 10` on Ruby) |
 
 ---
 
@@ -419,7 +419,7 @@ Organized into tabs (**Behavior**, **Interface**, and upstream **Extensions**):
 ### 7.1 Files, Windows & Tabs
 | Shortcut | Action | Notes |
 | :--- | :--- | :--- |
-| `Ctrl+N` / `Ctrl+T` | New Scratch Document / New Tab | `Ctrl+N` is upstream canonical; `Ctrl+T` supported as Groudon ergonomic alias. |
+| `Ctrl+N` / `Ctrl+T` | New Scratch Document / New Tab | `Ctrl+N` is upstream canonical; `Ctrl+T` supported as Ruby ergonomic alias. |
 | `Ctrl+O` | Open File… | Opens native file chooser. |
 | `Ctrl+Shift+O` | Open Project Folder… | Adds folder to left Projects Sidebar. |
 | `Ctrl+S` | Save | Manual save (disabled when locked or no doc open). |
@@ -462,7 +462,7 @@ Organized into tabs (**Behavior**, **Interface**, and upstream **Extensions**):
 | Shortcut | Action | Notes |
 | :--- | :--- | :--- |
 | `Ctrl+F` | Find on Page | Reveals SearchBar, seeds from selection, focuses Find entry. |
-| `Ctrl+R` / `Ctrl+H` | Find & Replace | Reveals SearchBar and focuses Replace entry (`Ctrl+R` upstream; `Ctrl+H` Groudon alias). |
+| `Ctrl+R` / `Ctrl+H` | Find & Replace | Reveals SearchBar and focuses Replace entry (`Ctrl+R` upstream; `Ctrl+H` Ruby alias). |
 | `Ctrl+G` / `Enter` / `Down` | Find Next | `Enter`/`Down` when SearchBar focused; `Ctrl+G` window-wide. |
 | `Ctrl+Shift+G` / `Shift+Enter` / `Up` | Find Previous | `Shift+Enter`/`Up` when SearchBar focused; `Ctrl+Shift+G` window-wide. |
 | `Enter` *(in Replace entry)* | Replace Current Match | Replaces active match and advances. |
@@ -478,7 +478,7 @@ Organized into tabs (**Behavior**, **Interface**, and upstream **Extensions**):
 | `Ctrl+Alt+T` | Toggle Terminal Pane | Shows/hides bottom integrated terminal. |
 | `Ctrl+Alt+Shift+T` | Open Current Project in Terminal Pane | Opens terminal pane at active project's build directory. |
 | `Alt+\` | Toggle Symbol Outline | Shows/hides right symbol outline pane. |
-| `Ctrl+Shift+P` | Toggle Live GVEC v1 Preview *(Groudon)* | Shows/hides right live preview split when editing `.gvec`. |
+| `Ctrl+Shift+P` | Toggle Live VEX v1 Preview *(Ruby)* | Shows/hides right live preview split when editing `.vex`. |
 | `Ctrl+B` | Git Branch Actions… *(upstream)* | Opens branch checkout/create dialog for active repo. |
 | `Ctrl++` / `Ctrl+=` / `Ctrl+KP_Add` / `Ctrl+WheelUp` | Zoom In (`+1 pt`, max `72 pt`) | Scales editor font (or terminal font when terminal focused). |
 | `Ctrl+-` / `Ctrl+KP_Subtract` / `Ctrl+WheelDown` | Zoom Out (`-1 pt`, min `7 pt`) | Scales editor font (or terminal font when terminal focused). |

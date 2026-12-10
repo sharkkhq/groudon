@@ -1,15 +1,15 @@
 # Code — Visual & UX Design Specification
 
 **Document Type:** Clean-Room Visual & Interaction Design Specification  
-**Target Application:** `/apps/Code.app` (Rayquaza Desktop / Native Hydro + `user/lib/gfx` & GVEC v1)  
-**Visual Benchmark:** elementary OS 8 (Pantheon) Code — 1:1 visual craft, proportions, syntax clarity, and keyboard-first ergonomics, extended with Groudon's Live GVEC v1 Preview  
+**Target Application:** `/apps/Code.app` (Emerald Desktop / Native Hydro + `user/lib/gfx` & VEX v1)  
+**Visual Benchmark:** elementary OS 8 (Pantheon) Code — 1:1 visual craft, proportions, syntax clarity, and keyboard-first ergonomics, extended with Ruby's Live VEX v1 Preview  
 **Status:** Authoritative Design Reference
 
 ---
 
 ## 1. Window Architecture & Layout Proportions
 
-Code uses a calm, distraction-free, multi-pane workspace framed by a Client-Side Decorated (CSD) HeaderBar, a collapsible project tree sidebar on the leading edge, a high-contrast tabbed editor well in the center, an optional trailing split pane for Groudon's Live GVEC v1 Preview (or symbol outline), and a crisp bottom StatusBar.
+Code uses a calm, distraction-free, multi-pane workspace framed by a Client-Side Decorated (CSD) HeaderBar, a collapsible project tree sidebar on the leading edge, a high-contrast tabbed editor well in the center, an optional trailing split pane for Ruby's Live VEX v1 Preview (or symbol outline), and a crisp bottom StatusBar.
 
 ### 1.1 Window Dimensions & Chrome Constraints
 
@@ -18,7 +18,7 @@ Code uses a calm, distraction-free, multi-pane workspace framed by a Client-Side
 | **Default window size** | `850 × 550 pt` | Persisted on clean exit (non-maximized, non-tiled); comfortable room for sidebar + 80-col code |
 | **Minimum window size** | `450 × 400 pt` | Hard floor; prevents HeaderBar, TabBar, and editor viewport collapse |
 | **Window corner radius** | `6 pt` (outer) | Standard Porygon CSD window mask (`0 pt` when maximized or tiled) |
-| **App icon** | `icon.gvec` (`io.elementary.code`) | Used in Pelipper dock, Wingull launcher, and Multitasking View |
+| **App icon** | `icon.vex` (`io.elementary.code`) | Used in Pelipper dock, Wingull launcher, and Multitasking View |
 | **CSD HeaderBar height** | `46 pt` | Unified top chrome (`38–46 pt` compact/standard Pantheon rhythm); split visually over sidebar seam when sidebar is open |
 | **HeaderBar bottom border** | `1 px` solid hairline | Separates top chrome from TabBar / Welcome view and sidebar tree |
 | **Window accessible title** | `<filename> — Code` | Tracks active document; falls back to `Code` when 0 tabs are open |
@@ -32,19 +32,19 @@ Below the HeaderBar, the workspace divides horizontally into up to three panes s
 | :--- | :--- | :--- | :--- | :--- |
 | **Left Pane — Project Sidebar** | `192 pt` | `120 pt` | `320 pt` (or 38% of window width) | Collapsible (`F9`, `Ctrl+\`, or HeaderBar toggle); fixed width on window resize (`resize = false, shrink = false`); width & visibility persisted |
 | **Center Pane — TabBar, Find Bar & Editor Viewport** | Remainder (`~657 pt`) | `280 pt` | Flexible | Absorbs all window resize delta (`resize = true, shrink = true`) |
-| **Right Pane — Live GVEC v1 Preview (Conditional)** | `260 pt` | `180 pt` | `420 pt` (or 45% of center+right width) | Auto-opens for `.gvec` documents; manually toggleable (`Ctrl+Shift+P` / HeaderBar Preview button); fixed width on window resize |
+| **Right Pane — Live VEX v1 Preview (Conditional)** | `260 pt` | `180 pt` | `420 pt` (or 45% of center+right width) | Auto-opens for `.vex` documents; manually toggleable (`Ctrl+Shift+P` / HeaderBar Preview button); fixed width on window resize |
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
-│ [×] [◧] [📂] [+] [💾]          icon.gvec •                       [◫ Preview] [🔍] [⚙] [⤢] │ 46 pt CSD HeaderBar
+│ [×] [◧] [📂] [+] [💾]           icon.vex •                       [◫ Preview] [🔍] [⚙] [⤢] │ 46 pt CSD HeaderBar
 │                                /apps/Code.app                                            │
 ├──────────────────┬──────────────────────────────────────────────────┬────────────────────┤ 1 px hairline
-│ Projects       ▾ │ [+] [×  code_core.hydro  ] [× • icon.gvec ] [↺] │ GVEC v1 PREVIEW  ◐ │ 32 pt TabBar
+│ Projects       ▾ │ [+] [×  code_core.hydro  ] [× • icon.vex  ] [↺]  │ VEX v1 PREVIEW   ◐ │ 32 pt TabBar
 ├──────────────────┼──────────────────────────────────────────────────┤                    │
 │ ▾ Code.app       │ ┌─ Find / Replace Bar (slide-down, optional) ──┐ │  ┌──────────────┐  │
 │   📄 app.toml    │ │ [🔍 Find        ][↓][↑][3 of 8 ▾] [Replace…] │ │  │░░░░░░░░░░░░░░│  │
 │   📄 code.asm    │ └──────────────────────────────────────────────┘ │  │░░  ┌────┐  ░░│  │
-│   📄 icon.gvec ● │  1 │ gvec 1                                     ││  │░░  │ <> │  ░░│  │
+│   📄 icon.vex  ● │  1 │ vex 1                                      ││  │░░  │ <> │  ░░│  │
 │ ▾ Settings.app   │  2 │ canvas 64 64                               ││  │░░  └────┘  ░░│  │
 │   📄 app.toml    │  3 │ // Code application icon                   ││  │░░░░░░░░░░░░░░│  │
 │   📄 view.uiml   │ ▓▓▓│ fill #3689E6                               ││  └──────────────┘  │
@@ -54,7 +54,7 @@ Below the HeaderBar, the workspace divides horizontally into up to three panes s
 ├──────────────────┤                                                  ├────────────────────┤
 │ Manage folders…  │                                                  │ ● Valid (240×240)  │ 28 pt preview footer
 ├──────────────────┴──────────────────────────────────────────────────┴────────────────────┤ 1 px hairline
-│  Ln 4, Col 15   │   Spaces: 4   │   GVEC v1   │   UTF-8 · LF            Saved · 64×64    │ 26 pt StatusBar
+│  Ln 4, Col 15   │   Spaces: 4   │   VEX v1    │   UTF-8 · LF            Saved · 64×64    │ 26 pt StatusBar
 └──────────────────────────────────────────────────────────────────────────────────────────┘
        192 pt                          remainder                              260 pt
    (120–320 pt)                      (min 280 pt)                         (180–420 pt)
@@ -76,7 +76,7 @@ All HeaderBar controls are vertically centered (`valign: center`) inside the `46
 | **Start** | 4 | New File | `document-new-symbolic` | `20–24 pt` toolbar icon | Flat button; opens new untitled scratch tab (`Ctrl+N`) |
 | **Start** | 5 | Save File | `document-save-symbolic` | `20–24 pt` toolbar icon | Flat button (`Ctrl+S`); insensitive (`0.35` opacity) when buffer is unmodified; hidden when *Autosave* is enabled unless document is read-only/unsaved; `Save As…` (`Ctrl+Shift+S`) and `Revert` (`Ctrl+Shift+R`) live in the menu / shortcuts |
 | **Center** | 6 | Document Title & Folder Subtitle | 2-line centered stack: Title (`13 pt` Bold) + Subtitle (`11 pt` Regular muted) | `hexpand`, middle-ellipsized | Title displays active filename (with trailing `•` when modified); subtitle displays parent directory / project path (e.g., `/apps/Code.app` or `Scratch`). When 0 tabs are open, shows single-line `"Code"` |
-| **End** | 7 | Live GVEC Preview Toggle *(Conditional)* | `view-dual-symbolic` + `"Preview"` compact pill (or icon-only below `640 pt`) | `28 pt` height toggle | Shown automatically whenever active tab is `.gvec`; depressed accent-tinted state while split preview is open (`Ctrl+Shift+P`) |
+| **End** | 7 | Live VEX Preview Toggle *(Conditional)* | `view-dual-symbolic` + `"Preview"` compact pill (or icon-only below `640 pt`) | `28 pt` height toggle | Shown automatically whenever active tab is `.vex`; depressed accent-tinted state while split preview is open (`Ctrl+Shift+P`) |
 | **End** | 8 | Find on Page Toggle | `edit-find-symbolic` | `20–24 pt` toggle button | Depressed active state while Find & Replace bar is revealed (`Ctrl+F` to open, `Escape` to dismiss) |
 | **End** | 9 | Format & Settings Menu | `open-menu-symbolic` (gear/menu) | `20–24 pt` toolbar icon | Opens the Format/Settings Popover (§6) anchored below |
 | **End** | 10 | Window Maximize / Restore | `window-maximize-symbolic` / `window-restore-symbolic` | `16 pt` glyph (`28×28 pt` target) | Far-right Pantheon CSD convention |
@@ -149,7 +149,7 @@ Each tab uses elementary's inverted left-close layout (matching Files and Code's
 - **Optional Gutter Sub-Lanes** (left to right):
   1. **NavMark Lane (`16 pt`, optional):** Renders bookmark/navigation pin icons (`NavMarkGutterRenderer`) toggled via `Alt+=` and jumped via `Alt+Left`/`Alt+Right`.
   2. **Line Number Column (primary):** Right-aligned tabular monospace numerals (`92%` of editor font size, e.g., `9.2 pt` at `10 pt` body), muted gutter foreground (`@gutter_fg`), active cursor line number promoted to primary ink (`@gutter_active`, Medium weight).
-  3. **Diff / Diagnostic Stripe (`4–5 pt` flush against right gutter seam):** Solid vertical status bar per line (`added` green, `changed` amber, `removed` red, or GVEC/syntax diagnostic error dot).
+  3. **Diff / Diagnostic Stripe (`4–5 pt` flush against right gutter seam):** Solid vertical status bar per line (`added` green, `changed` amber, `removed` red, or VEX/syntax diagnostic error dot).
 - **Separator:** Crisp `1 px` vertical hairline (`@gutter_border`) dividing the gutter surface (`@gutter_bg`) from the code canvas (`@editor_bg`).
 - **Click Interaction:** Clicking a line number selects the entire line; dragging vertically across the gutter selects a contiguous range of lines.
 
@@ -181,7 +181,7 @@ Each tab uses elementary's inverted left-close layout (matching Files and Code's
 - **Horizontal scrollbar:** Pinned `2 pt` from the bottom edge of the editor viewport; appears **only** when *Wrap Long Lines* is OFF and at least one line exceeds viewport width. Same `4 pt → 8 pt` floating pill geometry.
 
 #### Monospace Typography & Line Height
-- **Primary Typeface:** `Roboto Mono` (Groudon bundled system monospace face, `font.FACE_MONO`), with optional user font override in Preferences.
+- **Primary Typeface:** `Roboto Mono` (Ruby bundled system monospace face, `font.FACE_MONO`), with optional user font override in Preferences.
 - **Default Size:** `10 pt` (`13.33 px` at `1.0×` scale, scaled cleanly via Q16.16 live Retina scaling on HiDPI displays).
 - **Zoom Range:** `7 pt` minimum to `72 pt` maximum (`Ctrl++` / `Ctrl+-` / `Ctrl+0` reset to `100%`, plus `Ctrl+MouseWheel`).
 - **Line Height:** `1.45×` font em-size (`~19–20 pt` line box at default `10 pt` font) to guarantee generous vertical breathing room for descenders, wavy underlines, and rapid vertical scanning.
@@ -228,9 +228,9 @@ Code ships four curated first-class color schemes — **elementary Light** (defa
 
 > **Accessibility Bonus — elementary High Contrast Light:** Background `#fafafa`, Foreground `#000000`, Current Line `#d4d4d4`, Gutter `#eaeaea` / `#1a1a1a`, Comments `#0d52bf` (italic), Keywords `#804b00` (bold), Statements `#cc3b02`, Strings `#bc245d`, Constants `#007367`, Types `#206b00` (bold), Identifiers `#0d52bf` (bold), Preprocessor/Attributes `#452981`, Errors `#a10705` (bold).
 
-### 4.2 Groudon 7-Language Semantic Token Mapping
+### 4.2 Ruby 7-Language Semantic Token Mapping
 
-All seven native Groudon languages share one deterministic tokenizer mapping onto the palette roles above:
+All seven native Ruby languages share one deterministic tokenizer mapping onto the palette roles above:
 
 | Language | File Extension(s) | Keywords / Statements | Types / Tags | Properties / Preprocessor | Constants / Numbers / Strings | Comments |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -240,7 +240,7 @@ All seven native Groudon languages share one deterministic tokenizer mapping ont
 | **TOML** | `.toml` | `true`, `false` | `[section]` headers | Keys (`name =`, `permissions =`) | `"..."`, `'...'`, integers, arrays | `#` |
 | **UIML** | `.uiml` | Event bindings (`on_click`) | Tags (`<Window>`, `<HeaderBar>`, `<Box>`, `<Button>`) | Attributes (`id=`, `class=`, `spacing=`) | Quoted attribute strings | `<!-- ... -->` |
 | **CSS** | `.css` | `@define-color`, `!important` | Element & class selectors (`.suggested`, `:hover`) | CSS properties (`padding`, `background-color`, `border-radius`) | `#hex`, `rgba()`, `pt`/`px` numbers, strings | `/* ... */` |
-| **GVEC v1** | `.gvec` | `gvec`, `canvas`, `path`, `end`, `linear`, `radial`, `stop`, `group`, `clip` | Shape primitives (`rect`, `roundrect`, `circle`, `ellipse`, `line`, `move`, `cubic`, `close`) | Paint & stroke ops (`fill`, `stroke`, `stroke_width`, `opacity`, `transform`), `@ref` | `#RRGGBB`, `#RRGGBBAA`, `current`, `none`, Q32.16 coordinates | `//` |
+| **VEX v1** | `.vex` | `vex`, `canvas`, `path`, `end`, `linear`, `radial`, `stop`, `group`, `clip` | Shape primitives (`rect`, `roundrect`, `circle`, `ellipse`, `line`, `move`, `cubic`, `close`) | Paint & stroke ops (`fill`, `stroke`, `stroke_width`, `opacity`, `transform`), `@ref` | `#RRGGBB`, `#RRGGBBAA`, `current`, `none`, Q32.16 coordinates | `//` |
 
 ---
 
@@ -318,9 +318,9 @@ When no documents are open, the TabBar and Find bar hide completely and the cent
   - Subtitle: `"Open a file to begin editing."` (`14 pt` Inter Regular, `@text_secondary`, `6 pt` below title).
 - **Action Button Stack (`24 pt` below subtitle, `6 pt` vertical gap between rows, max width `360 pt`):**
   - Each action row is a flat full-width clickable tile (`padding: 10 pt 14 pt`, `border-radius: 6 pt`, hover background `@row_hover_bg`, active press tint):
-    1. **`document-new` (`48 pt` full-color GVEC icon)** — **New File** (`14 pt` Semibold) / `"Create a new empty file."` (`12 pt` secondary).
-    2. **`document-open` (`48 pt` full-color GVEC icon)** — **Open File** (`14 pt` Semibold) / `"Open a saved file."` (`12 pt` secondary).
-    3. **`open-project` (`48 pt` full-color GVEC icon)** — **Open Folder** (`14 pt` Semibold) / `"Add a project folder to the sidebar."` (`12 pt` secondary).
+    1. **`document-new` (`48 pt` full-color VEX icon)** — **New File** (`14 pt` Semibold) / `"Create a new empty file."` (`12 pt` secondary).
+    2. **`document-open` (`48 pt` full-color VEX icon)** — **Open File** (`14 pt` Semibold) / `"Open a saved file."` (`12 pt` secondary).
+    3. **`open-project` (`48 pt` full-color VEX icon)** — **Open Folder** (`14 pt` Semibold) / `"Add a project folder to the sidebar."` (`12 pt` secondary).
 - **Drag-and-Drop Affordance:** Dropping one or more text files onto the Welcome screen highlights the pane with a `2 px` dashed `@accent_500` inset frame (`12 pt` margin, `8 pt` radius) and immediately opens each dropped file as a tab.
 
 ---
@@ -341,9 +341,9 @@ Pinned to the bottom edge of the window (`26 pt` height, `1 px` top hairline bor
 | :--- | :--- | :--- | :--- |
 | **Cursor & Selection (`Ln 42, Col 18`)** | Left | `11.5 pt` tabular sans (`view-continuous-symbolic` `12 pt` optional). When selection active, appends `· 3 lines, 84 chars` | Click or `Ctrl+I` opens **Go To Line Popover** (`12 pt` padding, `"Go To Line:"` label + `100 pt` entry accepting `line` or `line:col` / `line.col`; `Enter` jumps & focuses editor) |
 | **Indentation (`Spaces: 4` / `Tabs: 4`)** | Left | `11.5 pt` Regular (`format-indent-more-symbolic` `12 pt`) | Click opens **Indentation Popover**: optional EditorConfig override info banner, *Automatic Indentation* switch, *Insert Spaces Instead of Tabs* switch, and *Tab Width* stepper (`2–16`) |
-| **Language (`Hydro`, `GVEC v1`, …)** | Left | `11.5 pt` Regular (`application-x-class-file-symbolic` `12 pt`) | Click opens **Language Popover** (`max-height: 350 pt`): `"Filter languages"` live `SearchEntry` (`12 pt` margins) + scrollable radio list (*Plain Text* + all 7 Groudon languages sorted alphabetically) |
+| **Language (`Hydro`, `VEX v1`, …)** | Left | `11.5 pt` Regular (`application-x-class-file-symbolic` `12 pt`) | Click opens **Language Popover** (`max-height: 350 pt`): `"Filter languages"` live `SearchEntry` (`12 pt` margins) + scrollable radio list (*Plain Text* + all 7 Ruby languages sorted alphabetically) |
 | **Encoding & Line Ending (`UTF-8 · LF`)** | Left | `11.5 pt` muted `@text_secondary` | Displays active encoding (`UTF-8`) and detected line endings (`LF` / `CRLF`); click offers quick `LF ↔ CRLF` conversion for active buffer |
-| **Transient Status / Diagnostics** | Right | `11.5 pt` `@text_secondary` (`12 pt` trailing inset) | Displays concise plain-English feedback (`"Ready"`, `"Saved"`, `"Undo"`, `"Read-only (file > 32 KiB)"`, or live GVEC validation summary with status dot) |
+| **Transient Status / Diagnostics** | Right | `11.5 pt` `@text_secondary` (`12 pt` trailing inset) | Displays concise plain-English feedback (`"Ready"`, `"Saved"`, `"Undo"`, `"Read-only (file > 32 KiB)"`, or live VEX validation summary with status dot) |
 
 - **Interactive Segment Styling:** Flat hoverable pills (`height: 20 pt`, `padding: 0 8 pt`, `border-radius: 3 pt`, `1 px` vertical hairline dividers at `50%` height between segments); hover fills with `@row_hover_bg`, open popover holds depressed active tint.
 - **Empty State (0 tabs open):** Left document segments hide cleanly, leaving only subtle right-aligned `"Ready"` status or hiding the bar cleanly when no tabs exist.
@@ -377,7 +377,7 @@ Anchored directly beneath the HeaderBar `open-menu-symbolic` button (`width: 248
 2. **Find Action Row:** Homogeneous 2-segment linked capsule (`height: 28 pt`, `margin: 0 12 pt 12 pt 12 pt`):
    - `find-on-page-symbolic` (toggle Find on Page `Ctrl+F`) | `edit-find-symbolic` (Find in Project `Ctrl+Shift+F`).
 3. **Color Scheme Section:**
-   - **Follow System Style** toggle (`SwitchModelButton`). When ON, automatically tracks Rayquaza Light (`elementary Light`) / Dark (`elementary Dark`).
+   - **Follow System Style** toggle (`SwitchModelButton`). When ON, automatically tracks Emerald Light (`elementary Light`) / Dark (`elementary Dark`).
    - When OFF, a smooth `Revealer` exposes circular **Color Scheme Swatch Radio Buttons** (`24 × 24 pt` circles, `10 pt` internal dot/check in scheme foreground, `1 px` subtle border, `2 px` `@accent_500` ring when selected, tooltip showing scheme name):
      - **elementary Light** (`#f7efe1` fill / `#555761` check)
      - **Solarized Light** (`#fdf6e3` fill / `#657b83` check)
@@ -431,19 +431,19 @@ All context menus follow Milotic / Pantheon menu geometry: `min-width: 180 pt`, 
 
 ---
 
-## 10. Groudon's Live GVEC v1 Preview Split Card
+## 10. Ruby's Live VEX v1 Preview Split Card
 
-A signature Groudon capability built directly on `user/lib/gfx/vector.asm` (`docs/spec/13-gvec-vector-format.md`): whenever a developer edits any `.gvec` vector asset (application icons, symbolic UI icons, illustrations), Code renders a live, zero-latency, transactional preview right beside the source buffer on every keystroke.
+A signature Ruby capability built directly on `user/lib/gfx/vector.asm` (`docs/spec/13-vex-vector-format.md`): whenever a developer edits any `.vex` vector asset (application icons, symbolic UI icons, illustrations), Code renders a live, zero-latency, transactional preview right beside the source buffer on every keystroke.
 
 ### 10.1 Activation & Split Layout
 
-- **Auto-Reveal:** Opening or switching to a `.gvec` tab automatically opens the trailing Live GVEC v1 Preview pane (and highlights the HeaderBar `Preview` toggle button). Switching to a non-`.gvec` tab cleanly collapses the pane while preserving the user's preferred preview state per `.gvec` tab.
+- **Auto-Reveal:** Opening or switching to a `.vex` tab automatically opens the trailing Live VEX v1 Preview pane (and highlights the HeaderBar `Preview` toggle button). Switching to a non-`.vex` tab cleanly collapses the pane while preserving the user's preferred preview state per `.vex` tab.
 - **Pane Geometry:** Default `260 pt` width (`min: 180 pt`, `max: 420 pt` or 45% of available editor width), docked to the right of the editor viewport and separated by a `1 px` vertical hairline (`@gutter_border`, `6 pt` drag hit-target).
 - **Surface:** Cool recessed `@surface_sidebar` backdrop (`#f3f3f3` Light / `#1d2125` Dark) so the centered preview card reads as a crisp physical inspection stage.
 
 ```text
 ┌──────────────────────────────┐
-│ GVEC v1 LIVE PREVIEW  [▤|☀|☾]│  28 pt mini-header (11 pt Semibold tracked uppercase + backdrop mode)
+│ VEX v1 LIVE PREVIEW   [▤|☀|☾]│  28 pt mini-header (11 pt Semibold tracked uppercase + backdrop mode)
 │                              │
 │     ┌──────────────────┐     │
 │     │░░░░░░░░░░░░░░░░░░│     │  Square Preview Card:
@@ -455,24 +455,24 @@ A signature Groudon capability built directly on `user/lib/gfx/vector.asm` (`doc
 │         canvas 64×64         │  11 pt muted metadata caption (8 pt below card)
 │                              │
 ├──────────────────────────────┤  1 px hairline
-│ ● Valid GVEC v1 (240×240)    │  28 pt diagnostic footer (Lime LED = valid / Strawberry LED = error)
+│ ● Valid VEX v1 (240×240)     │  28 pt diagnostic footer (Lime LED = valid / Strawberry LED = error)
 └──────────────────────────────┘
 ```
 
 ### 10.2 Visual & Transactional Details
 
 1. **Mini-Header (`28 pt` height, `12 pt` horizontal padding):**
-   - Left: `"GVEC v1 LIVE PREVIEW"` in `11 pt` Inter Semibold (`letter-spacing: 0.04 em`, `@text_secondary`).
-   - Right: Compact 3-segment backdrop toggle (`Checkerboard` default | `Light Card #ffffff` | `Dark Card #1e1e1e`) so icon authors can immediately verify legibility and symbolic `current` foreground tinting on both Light and Dark Rayquaza surfaces.
+   - Left: `"VEX v1 LIVE PREVIEW"` in `11 pt` Inter Semibold (`letter-spacing: 0.04 em`, `@text_secondary`).
+   - Right: Compact 3-segment backdrop toggle (`Checkerboard` default | `Light Card #ffffff` | `Dark Card #1e1e1e`) so icon authors can immediately verify legibility and symbolic `current` foreground tinting on both Light and Dark Emerald surfaces.
 2. **Centered Preview Stage Card:**
-   - **Sizing:** `card_size = clamp(min(pane_w - 28 pt, avail_h - 36 pt), 64 pt, 240 pt)`, capped at `480 px` physical pixels on HiDPI displays to stay strictly inside the bounded `2 MiB` GVEC scratch arena.
+   - **Sizing:** `card_size = clamp(min(pane_w - 28 pt, avail_h - 36 pt), 64 pt, 240 pt)`, capped at `480 px` physical pixels on HiDPI displays to stay strictly inside the bounded `2 MiB` VEX scratch arena.
    - **Checkerboard Backdrop:** Alternating `8 pt` squares (`#f0f0f0` / `#dcdcdc` in Light mode; `#2a2a2d` / `#1e1e21` in Dark mode), clipped strictly to the `4 pt` card corner radius.
    - **Vector Execution:** Invokes `user/lib/gfx/vector.asm` (`_gfx_vec_render`) directly against the active tab's in-memory UTF-8 text buffer with `tint_argb = @editor_fg` (or `#222222` / `#f2f2f2` matching the chosen Light/Dark backdrop toggle) so `current` symbolic icons render authentically.
    - **Transactional Atomicity (Zero-Crash Guarantee):** Per Spec 13 §2, malformed source never paints a half-rendered image or crashes the editor. On error, the card holds a clean empty checkerboard (or optionally the last valid frame at `30%` ghost opacity) framed by a `1 px` Strawberry red `#ed5353` border.
    - **Canvas Caption (`8 pt` below card):** Compact `11 pt` tabular monospace readout of the declared `canvas W×H` viewBox (e.g., `canvas 64×64 · 14 ops`).
 3. **Diagnostic Status Footer (`28 pt` height, `1 px` top hairline):**
    - Leading `8 pt` circular status indicator (`border-radius: 999 pt`):
-     - **Valid:** Lime `#68b723` dot + `"Valid GVEC v1 (240×240)"` in `@text_primary`.
+     - **Valid:** Lime `#68b723` dot + `"Valid VEX v1 (240×240)"` in `@text_primary`.
      - **Error:** Strawberry `#ed5353` dot + exact Spec 13 diagnostic category (`"Syntax error"`, `"Range error"`, `"Limit exceeded"`, `"Unbalanced block"`, `"Invalid ref"`) + `"Line N, Col M"` in `11.5 pt` Semibold.
    - **Click-to-Jump & Editor Sync:** Clicking an error diagnostic in the footer immediately moves the editor caret to `(Line N, Col M)` and centers that line in the viewport; meanwhile, the editor highlights the offending line with a subtle error gutter dot and wavy red underline until fixed.
 
@@ -490,24 +490,24 @@ A signature Groudon capability built directly on `user/lib/gfx/vector.asm` (`doc
 | **Sidebar / Menu / Dialog Body** | Inter | `12.5 pt` | Regular (400) | `1.35` | Sidebar tree items, context menus, popovers |
 | **Tab Label** | Inter | `12 pt` | Medium (500) / Regular | `1.2` | Active / inactive document tab titles |
 | **StatusBar & Badges** | Inter | `11.5 pt` | Regular / Semibold | `1.2` | `Ln/Col`, `Spaces: 4`, Language, Encoding, search counts |
-| **Subtitle / Section Micro-Header** | Inter | `11 pt` | Regular / Semibold | `1.15` | HeaderBar folder path, `"GVEC v1 LIVE PREVIEW"`, shortcut hints |
+| **Subtitle / Section Micro-Header** | Inter | `11 pt` | Regular / Semibold | `1.15` | HeaderBar folder path, `"VEX v1 LIVE PREVIEW"`, shortcut hints |
 | **Code Editor Body** | Roboto Mono | `10 pt` *(7–72 pt)* | Regular (400) | `1.45` | Source text canvas & tabular line numbers (`9.2 pt`) |
 
 ### 11.2 Spacing Rhythm
 
 - **Micro (`3–4 pt`):** Find bar vertical margins (`3 pt`), button/entry radius (`4 pt`), inline badge padding (`4 pt`), gutter diff stripe (`4–5 pt`).
 - **Base (`6 pt`):** HeaderBar outer & inter-control spacing (`6 pt`), Welcome action row gap (`6 pt`), icon-to-label gap (`6 pt`), menu vertical container padding (`6 pt`).
-- **Section (`12 pt`):** Popover outer margins (`12 pt`), Preferences section spacing (`12 pt`), editor leading text padding (`10–12 pt`), GVEC preview header padding (`12 pt`).
+- **Section (`12 pt`):** Popover outer margins (`12 pt`), Preferences section spacing (`12 pt`), editor leading text padding (`10–12 pt`), VEX preview header padding (`12 pt`).
 - **Major (`24 pt`):** Welcome title-to-actions gap (`24 pt`), Preferences category group gap (`24 pt`).
 
 ### 11.3 Chrome Light vs. Dark Token Mapping
 
-UI chrome follows Rayquaza's Light/Dark theme (or the chosen color scheme's dark/light polarity when *Follow System Style* is OFF), honoring the user's selected Aqua accent (`Blue` default `#3689e6` / `#64baff`, plus `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite`):
+UI chrome follows Emerald's Light/Dark theme (or the chosen color scheme's dark/light polarity when *Follow System Style* is OFF), honoring the user's selected Aqua accent (`Blue` default `#3689e6` / `#64baff`, plus `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite`):
 
 | Semantic Chrome Token | Light Mode Value | Dark Mode Value | Usage |
 | :--- | :--- | :--- | :--- |
 | `@surface_headerbar` | `#ececec` → `#e2e2e2` gradient (`#f2f2f2` backdrop) | `#323232` → `#2b2b2b` gradient (`#2e2e2e` backdrop) | Unified CSD HeaderBar |
-| `@surface_sidebar` | `#f3f3f3` | `#24282e` | Project Sidebar & GVEC Preview Pane backdrop |
+| `@surface_sidebar` | `#f3f3f3` | `#24282e` | Project Sidebar & VEX Preview Pane backdrop |
 | `@surface_content` | `#ffffff` | `#1e1e1e` | Welcome View canvas |
 | `@tabbar_bg` | `#e4e4e4` | `#191d23` | Recessed Document TabBar well |
 | `@surface_findbar` | `#ececec` | `#282c33` | Slide-down Find & Replace bar |
@@ -519,7 +519,7 @@ UI chrome follows Rayquaza's Light/Dark theme (or the chosen color scheme's dark
 | `@text_secondary` | `#555753` (`rgba(0,0,0,0.68)`) | `#b4b4b4` (`rgba(255,255,255,0.68)`) | Folder subtitle, inactive tabs, StatusBar metadata, preview header |
 | `@row_hover_bg` | `rgba(0, 0, 0, 0.045)` | `rgba(255, 255, 255, 0.06)` | Hover on sidebar rows, tabs, Welcome tiles, StatusBar pills |
 | `@sidebar_selected_bg` | `rgba(0, 0, 0, 0.08)` | `rgba(255, 255, 255, 0.10)` | Active file row in Project Sidebar |
-| `@checkerboard_a / _b` | `#f0f0f0` / `#dcdcdc` (`8 pt` squares) | `#2a2a2d` / `#1e1e21` (`8 pt` squares) | Live GVEC v1 Preview transparency stage |
+| `@checkerboard_a / _b` | `#f0f0f0` / `#dcdcdc` (`8 pt` squares) | `#2a2a2d` / `#1e1e21` (`8 pt` squares) | Live VEX v1 Preview transparency stage |
 
 ---
 
@@ -533,5 +533,5 @@ UI chrome follows Rayquaza's Light/Dark theme (or the chosen color scheme's dark
 | **Project Sidebar** | `folder-symbolic`, `folder-open-symbolic`, `text-x-generic-symbolic`, `git-symbolic`, `pan-end-symbolic`, `pan-down-symbolic`, `emblem-git-modified-symbolic`, `emblem-git-new-symbolic` | `12–16 pt` | Symbolic |
 | **Find & Replace Bar** | `edit-find-symbolic`, `go-down-symbolic`, `go-up-symbolic`, `pan-down-symbolic`, `document-edit-symbolic`, `edit-clear-symbolic`, `window-close-symbolic` | `14–16 pt` | Symbolic |
 | **Settings & Format Popovers** | `zoom-out-symbolic`, `zoom-in-symbolic`, `find-on-page-symbolic`, `edit-find-symbolic`, `panel-left-symbolic`, `panel-bottom-symbolic`, `panel-right-symbolic`, `format-indent-more-symbolic`, `application-x-class-file-symbolic`, `view-continuous-symbolic` | `12–16 pt` | Symbolic |
-| **Welcome View** | `document-new`, `document-open`, `open-project` | `48 pt` | Full-color GVEC |
-| **Live GVEC Preview** | `image-x-generic-symbolic`, `weather-clear-symbolic` (Light backdrop), `weather-clear-night-symbolic` (Dark backdrop) | `14 pt` | Symbolic |
+| **Welcome View** | `document-new`, `document-open`, `open-project` | `48 pt` | Full-color VEX |
+| **Live VEX Preview** | `image-x-generic-symbolic`, `weather-clear-symbolic` (Light backdrop), `weather-clear-night-symbolic` (Dark backdrop) | `14 pt` | Symbolic |

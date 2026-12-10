@@ -31,27 +31,27 @@ Building on our existing contract-proven `user/apps/code/` (`248/248` contracts)
 2. **Editing Ergonomics:**
    - Text selection (mouse drag + `Shift+Arrows` + `Ctrl+A`), **Undo / Redo** ring (`Ctrl+Z` / `Ctrl+Shift+Z`), **Clipboard** (`Ctrl+C` / `Ctrl+X` / `Ctrl+V`), **Find & Replace bar** (`Ctrl+F` / `Ctrl+H`).
 3. **Multi-Language Syntax Highlighting:**
-   - Clean tokenizer highlighting **Lua / Kahlua**, **Hydro**, **Kyogre `.asm`**, **TOML**, **UIML**, **CSS**, and **GVEC v1**!
-4. **Live GVEC v1 Preview Split Pane (Groudon Superpower!):**
-   - When editing any `.gvec` file (such as an icon from our `elementary/icons` hard fork or a custom `.app` icon!), a HeaderBar toggle (`Preview`) splits the right pane and renders the buffer **live on every keystroke** using `user/lib/gfx/vector.asm` (showing exact Spec 13 line/column diagnostics in the status bar if malformed — transactional zero-crash preview!).
+   - Clean tokenizer highlighting **Lua / Kahlua**, **Hydro**, **Kyogre `.asm`**, **TOML**, **UIML**, **CSS**, and **VEX v1**!
+4. **Live VEX v1 Preview Split Pane (Ruby Superpower!):**
+   - When editing any `.vex` file (such as an icon from our `elementary/icons` hard fork or a custom `.app` icon!), a HeaderBar toggle (`Preview`) splits the right pane and renders the buffer **live on every keystroke** using `user/lib/gfx/vector.asm` (showing exact Spec 13 line/column diagnostics in the status bar if malformed — transactional zero-crash preview!).
 
 ---
 
 ## 3. Core Elementary Micro-Apps (Kahlua + UIML + CSS — 20–45 KiB each!)
 
-Each built as an isolated, zero-ambient-capability `.app` bundle on `milotic.gex`:
+Each built as an isolated, zero-ambient-capability `.app` bundle on `milotic.exe`:
 
 1. **`Calculator.app`** (`user/apps/calculator/`, `permissions = []`):
    - Authentic compact elementary Calculator (`300 × 420 pt`): crisp Inter display readout, scrollable expression history tape, 4-column tactile button grid (`C`, `÷`, `×`, `⌫`, digits, `.`, `±`, `.suggested` `=`), full keyboard input, and expandable **Extended / Programmer** mode (`hex`/`bin`/bitwise/trig powered directly by Kahlua 5.5!).
 2. **`Monitor.app`** (`user/apps/monitor/`, `permissions = ["system_settings"]`):
-   - Clean elementary System Monitor: HeaderBar `ModeButtons` (`Resources` | `System`), live CPU/RAM usage gauges & memory breakdown from `GroudonSysPage` (`ui_sys_info()`), GFS storage usage bar, and live session process summary!
+   - Clean elementary System Monitor: HeaderBar `ModeButtons` (`Resources` | `System`), live CPU/RAM usage gauges & memory breakdown from `RubySysPage` (`ui_sys_info()`), GFS storage usage bar, and live session process summary!
 3. **`ImageViewer.app`** (`user/apps/viewer/`, `permissions = ["storage_folder", "system_settings"]`):
-   - Opens `.png` images and `.gvec` vector graphics (via `Open…` or launched from `Files.app`), dark-by-default elementary viewer chrome, zoom (`-` / `Fit` / `100%` / `+`), pan drag, dimensions & format badge in HeaderBar, and **"Set as Wallpaper"** button!
+   - Opens `.png` images and `.vex` vector graphics (via `Open…` or launched from `Files.app`), dark-by-default elementary viewer chrome, zoom (`-` / `Fit` / `100%` / `+`), pan drag, dimensions & format badge in HeaderBar, and **"Set as Wallpaper"** button!
 
 ---
 
 ## 4. Verification Gates
 
-1. Dual-arch W^X `GEX1` builds & contracts pass for updated `terminal.gex` and `code.gex`.
+1. Dual-arch W^X `GEX1` builds & contracts pass for updated `terminal.exe` and `code.exe`.
 2. `tools/mkapp.py --verify` passes on all 5 bundles (`Terminal.app`, `Code.app`, `Calculator.app`, `Monitor.app`, `ImageViewer.app`).
-3. Live QEMU E2E tests verify: Terminal scrollback + copy/paste + tabs; Code multi-tab + find/replace + live `.gvec` preview; Calculator arithmetic (`12 * 3 + 6 = 42`); Monitor live hardware stats; ImageViewer rendering a `.gvec` icon & PNG wallpaper.
+3. Live QEMU E2E tests verify: Terminal scrollback + copy/paste + tabs; Code multi-tab + find/replace + live `.vex` preview; Calculator arithmetic (`12 * 3 + 6 = 42`); Monitor live hardware stats; ImageViewer rendering a `.vex` icon & PNG wallpaper.

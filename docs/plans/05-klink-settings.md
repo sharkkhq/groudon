@@ -11,7 +11,7 @@
 - **HeaderBar:**
   - Home view: centered `"System Settings"` + right `<search-field>` (`"Search Settings"`) that filters plugs AND individual settings keywords (typing `"dark"`, `"accent"`, `"scale"`, `"hot corner"`, `"repeat"`, or `"ram"` highlights/lists matching plugs immediately!).
   - Plug view: left pointed `<back-button label="All Settings"/>`, centered plug title (`Desktop`, `Displays`, `Applications`, etc.).
-- **Categorized Home Grid** (48 pt full-color GVEC v1 icons from our hard-forked `icons.gvp`, 3 columns at 780 pt width):
+- **Categorized Home Grid** (48 pt full-color VEX v1 icons from our hard-forked `icons.vpk`, 3 columns at 780 pt width):
   - **Personal:** *Desktop* (`preferences-desktop`), *Notifications* (`preferences-system-notifications` / `notification-symbolic`), *Applications* (`preferences-desktop-default-applications` / `applications-other`)
   - **Hardware:** *Displays* (`preferences-desktop-display`), *Keyboard* (`preferences-desktop-keyboard` / `input-keyboard`), *Mouse & Touchpad* (`input-mouse`), *Power* (`preferences-system-power` / `battery-full`)
   - **Network & System:** *Network* (`preferences-system-network`), *Date & Time* (`preferences-system-time`), *System* (`computer`)
@@ -36,15 +36,15 @@
 5. **Notifications Plug:**
    - Global **Do Not Disturb** switch (synced live with Wingull Notifications indicator!) + notification preview bubble test button + per-app notification toggles.
 6. **Network Plug:**
-   - Live wired VirtIO-Net interface card: status badge (`Connected` / `Offline`), IPv4 address, gateway, DNS, and live TX/RX telemetry from `network.gex`.
+   - Live wired VirtIO-Net interface card: status badge (`Connected` / `Offline`), IPv4 address, gateway, DNS, and live TX/RX telemetry from `network.exe`.
 7. **Applications Plug (Capability Transparency!):**
    - **Default Apps:** Terminal (`Terminal.app`), Text Editor (`Code.app`), File Manager (`Files.app`).
-   - **Installed `.app` Permissions Inspector:** Scans `/apps/*.app`, shows each app's real icon, version/identifier, runtime (`Native GEX` vs `Isolated Kahlua`), and exact `app.toml` permissions (`console_stream`, `storage_folder`, `system_settings`, or `"Sandboxed — Zero Extra Capabilities"`) — showcasing Groudon's capability security model directly to the user!
+   - **Installed `.app` Permissions Inspector:** Scans `/apps/*.app`, shows each app's real icon, version/identifier, runtime (`Native EXE` vs `Isolated Kahlua`), and exact `app.toml` permissions (`console_stream`, `storage_folder`, `system_settings`, or `"Sandboxed — Zero Extra Capabilities"`) — showcasing Ruby's capability security model directly to the user!
 8. **Date & Time Plug:**
    - Time format `ModeButtons` (`12-Hour` | `24-Hour`), Show Date in Panel switch, Show Weekday switch, live uptime clock.
-9. **System Plug (About Groudon OS):**
-   - Crisp OS crest + `"Groudon OS 0.1.0 — Rayquaza Desktop"`.
-   - Live hardware spec rows from read-only `GroudonSysPage` + GFS volume stats: Processor (`N-Core x86_64` / `ARM64`), Memory (`512 MiB`), Graphics (`Porygon Pure-CSD / Linear-Light 12-bit`), Storage (`Groudon HD — GFS CoW` with live used/free bar).
+9. **System Plug (About Ruby OS):**
+   - Crisp OS crest + `"Ruby OS 0.1.0 — Emerald Desktop"`.
+   - Live hardware spec rows from read-only `RubySysPage` + GFS volume stats: Processor (`N-Core x86_64` / `ARM64`), Memory (`512 MiB`), Graphics (`Porygon Pure-CSD / Linear-Light 12-bit`), Storage (`Ruby HD — GFS CoW` with live used/free bar).
    - Actions: `"Run Onboarding Again…"`, `"Open System Monitor…"`, and `"Restart / Shut Down…"`.
 
 ---
@@ -52,5 +52,5 @@
 ## 3. Verification Gates
 
 1. `python3 tools/mkapp.py user/apps/klink -o build/apps/Settings.app` passes strict validation.
-2. Live QEMU E2E checks: search filters plugs live; Desktop appearance/accent/dock settings persist cleanly to `/settings/desktop.toml` and survive reboot; Applications plug accurately displays every installed `/apps/*.app` and its permissions; System plug displays exact live `GroudonSysPage` CPU/RAM values.
+2. Live QEMU E2E checks: search filters plugs live; Desktop appearance/accent/dock settings persist cleanly to `/settings/desktop.toml` and survive reboot; Applications plug accurately displays every installed `/apps/*.app` and its permissions; System plug displays exact live `RubySysPage` CPU/RAM values.
 3. Visual `screendump` inspection of Home grid, Desktop plug, Displays plug, Applications plug, and System plug.

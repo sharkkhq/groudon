@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/ci/test_tls_host.py — End-to-End Verification Suite for Groudon Wave 3C
+"""tools/ci/test_tls_host.py — End-to-End Verification Suite for Ruby Wave 3C
 Freestanding TLS 1.3 Stream Library (user/lib/tls_stream.asm & user/lib/tls_roots.asm).
 
 Verifies:
@@ -45,8 +45,8 @@ SSE_HTTP_RESPONSE = (
     b"4b\r\n"
     b'data: {"choices":[{"delta":{"content":"Hello, "},"finish_reason":null}]}\n\n'
     b"\r\n"
-    b"4e\r\n"
-    b'data: {"choices":[{"delta":{"content":"Groudon!\\n"},"finish_reason":null}]}\n\n'
+    b"4b\r\n"
+    b'data: {"choices":[{"delta":{"content":"Ruby!\\n"},"finish_reason":null}]}\n\n'
     b"\r\n"
     b"e\r\n"
     b"data: [DONE]\n\n"
@@ -183,9 +183,9 @@ def check_static_and_dual_arch_gex(tmp: Path) -> None:
         encoding="utf-8",
     )
     for tgt, arch in (("sysv_x64", "x86_64"), ("aapcs64", "aarch64")):
-        out_gex = tmp / f"tls_smoke_{arch}.gex"
-        run_cmd([str(KYOGRE), "build", "--emit", "gex", "--target", tgt, "--prune", "-o", str(out_gex), str(gex_smoke)])
-        run_cmd([str(ROOT / "build" / "gcheck"), "gex", "--arch", arch, "--kind", "user", str(out_gex)])
+        out_exe = tmp / f"tls_smoke_{arch}.exe"
+        run_cmd([str(KYOGRE), "build", "--emit", "gex", "--target", tgt, "--prune", "-o", str(out_exe), str(gex_smoke)])
+        run_cmd([str(ROOT / "build" / "gcheck"), "gex", "--arch", arch, "--kind", "user", str(out_exe)])
     print("PASS: Dual-arch GEX1 W^X user binaries built & verified on x86_64 and aarch64")
 
 
@@ -200,7 +200,7 @@ def generate_test_pki(pki_dir: Path) -> dict[str, Path]:
         "basicConstraints = critical, CA:FALSE\n"
         "keyUsage = critical, digitalSignature\n"
         "extendedKeyUsage = serverAuth\n"
-        "subjectAltName = DNS:groudon.test\n",
+        "subjectAltName = DNS:ruby.test\n",
         encoding="utf-8",
     )
 
@@ -211,7 +211,7 @@ def generate_test_pki(pki_dir: Path) -> dict[str, Path]:
     run_cmd(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(root_key)])
     run_cmd([
         "openssl", "req", "-new", "-x509", "-sha256", "-key", str(root_key), "-days", "365",
-        "-subj", "/CN=Groudon Test Root CA",
+        "-subj", "/CN=Ruby Test Root CA",
         "-addext", "basicConstraints=critical,CA:TRUE",
         "-addext", "keyUsage=critical,keyCertSign,cRLSign",
         "-out", str(root_pem),
@@ -225,19 +225,19 @@ def generate_test_pki(pki_dir: Path) -> dict[str, Path]:
     run_cmd(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(bad_key)])
     run_cmd([
         "openssl", "req", "-new", "-x509", "-sha256", "-key", str(bad_key), "-days", "365",
-        "-subj", "/CN=Groudon Untrusted Root CA",
+        "-subj", "/CN=Ruby Untrusted Root CA",
         "-addext", "basicConstraints=critical,CA:TRUE",
         "-addext", "keyUsage=critical,keyCertSign,cRLSign",
         "-out", str(bad_pem),
     ])
     run_cmd(["openssl", "x509", "-in", str(bad_pem), "-outform", "DER", "-out", str(bad_der)])
 
-    # Leaf P-256 cert signed by Trusted Root CA (SAN: DNS:groudon.test, valid now .. now + 180 days)
+    # Leaf P-256 cert signed by Trusted Root CA (SAN: DNS:ruby.test, valid now .. now + 180 days)
     leaf_key = pki_dir / "leaf.key"
     leaf_csr = pki_dir / "leaf.csr"
     leaf_pem = pki_dir / "leaf.pem"
     run_cmd(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(leaf_key)])
-    run_cmd(["openssl", "req", "-new", "-sha256", "-key", str(leaf_key), "-subj", "/CN=groudon.test", "-out", str(leaf_csr)])
+    run_cmd(["openssl", "req", "-new", "-sha256", "-key", str(leaf_key), "-subj", "/CN=ruby.test", "-out", str(leaf_csr)])
     run_cmd([
         "openssl", "x509", "-req", "-in", str(leaf_csr),
         "-CA", str(root_pem), "-CAkey", str(root_key), "-CAcreateserial",
@@ -272,14 +272,14 @@ def generate_test_pki(pki_dir: Path) -> dict[str, Path]:
     run_cmd(["openssl", "ecparam", "-name", "secp384r1", "-genkey", "-noout", "-out", str(p384_root_key)])
     run_cmd([
         "openssl", "req", "-x509", "-new", "-sha384", "-days", "365",
-        "-key", str(p384_root_key), "-subj", "/CN=Groudon P384 Root CA",
+        "-key", str(p384_root_key), "-subj", "/CN=Ruby P384 Root CA",
         "-addext", "basicConstraints=critical,CA:TRUE",
         "-addext", "keyUsage=critical,keyCertSign,cRLSign",
         "-out", str(p384_root_pem),
     ])
     run_cmd(["openssl", "x509", "-in", str(p384_root_pem), "-outform", "DER", "-out", str(p384_root_der)])
     run_cmd(["openssl", "ecparam", "-name", "secp384r1", "-genkey", "-noout", "-out", str(p384_leaf_key)])
-    run_cmd(["openssl", "req", "-new", "-sha384", "-key", str(p384_leaf_key), "-subj", "/CN=groudon.test", "-out", str(p384_leaf_csr)])
+    run_cmd(["openssl", "req", "-new", "-sha384", "-key", str(p384_leaf_key), "-subj", "/CN=ruby.test", "-out", str(p384_leaf_csr)])
     run_cmd([
         "openssl", "x509", "-req", "-in", str(p384_leaf_csr),
         "-CA", str(p384_root_pem), "-CAkey", str(p384_root_key), "-CAcreateserial",
@@ -475,7 +475,7 @@ def run_client(
 
 
 def main() -> int:
-    with temp_dir(prefix="groudon_tls_host_") as td:
+    with temp_dir(prefix="ruby_tls_host_") as td:
         tmp = Path(td)
         check_static_and_dual_arch_gex(tmp)
         pki = generate_test_pki(tmp / "pki")
@@ -488,7 +488,7 @@ def main() -> int:
         print("=== [1/5] Valid TLS 1.3 + HTTP/1.1 Chunked SSE (7-byte fragmented server writes) ===")
         srv = OneShotTls13Server(pki["leaf_pem"], pki["leaf_key"], SSE_HTTP_RESPONSE, frag_size=7)
         srv.start()
-        res = run_client(bin_path, srv.port, "groudon.test", pki["root_der"], valid_now, "/sse")
+        res = run_client(bin_path, srv.port, "ruby.test", pki["root_der"], valid_now, "/sse")
         srv.join()
         if srv.server_exc:
             raise srv.server_exc
@@ -499,7 +499,7 @@ def main() -> int:
                 f"Test 1 plaintext mismatch!\nExpected ({len(SSE_HTTP_RESPONSE)}B): {SSE_HTTP_RESPONSE!r}\n"
                 f"Got ({len(res.stdout)}B): {res.stdout!r}"
             )
-        if b"GET /sse HTTP/1.1\r\nHost: groudon.test\r\n" not in srv.received_request:
+        if b"GET /sse HTTP/1.1\r\nHost: ruby.test\r\n" not in srv.received_request:
             raise AssertionError(f"Test 1 server did not receive expected HTTP request: {srv.received_request!r}")
         print(f"PASS [1/5]: Exact {len(res.stdout)}-byte HTTP/1.1 chunked SSE plaintext verified across 7-byte TCP fragments!")
 
@@ -517,7 +517,7 @@ def main() -> int:
         print("=== [3/5] Untrusted Root CA -> MUST FAIL CLOSED ===")
         srv = OneShotTls13Server(pki["leaf_pem"], pki["leaf_key"], SSE_HTTP_RESPONSE)
         srv.start()
-        res = run_client(bin_path, srv.port, "groudon.test", pki["bad_der"], valid_now)
+        res = run_client(bin_path, srv.port, "ruby.test", pki["bad_der"], valid_now)
         srv.join()
         if res.returncode == 0 or len(res.stdout) != 0:
             raise AssertionError(f"Test 3 DID NOT FAIL CLOSED! rc={res.returncode}, stdout={res.stdout!r}")
@@ -527,7 +527,7 @@ def main() -> int:
         print("=== [4/5] Expired Certificate (unix_now past notAfter) -> MUST FAIL CLOSED ===")
         srv = OneShotTls13Server(pki["leaf_pem"], pki["leaf_key"], SSE_HTTP_RESPONSE)
         srv.start()
-        res = run_client(bin_path, srv.port, "groudon.test", pki["root_der"], expired_now)
+        res = run_client(bin_path, srv.port, "ruby.test", pki["root_der"], expired_now)
         srv.join()
         if res.returncode == 0 or len(res.stdout) != 0:
             raise AssertionError(f"Test 4 DID NOT FAIL CLOSED! rc={res.returncode}, stdout={res.stdout!r}")
@@ -537,7 +537,7 @@ def main() -> int:
         print("=== [5/5] Tampered Ciphertext Record (1-bit flip) -> MUST FAIL CLOSED ===")
         srv = OneShotTls13Server(pki["leaf_pem"], pki["leaf_key"], SSE_HTTP_RESPONSE, tamper_appdata=True)
         srv.start()
-        res = run_client(bin_path, srv.port, "groudon.test", pki["root_der"], valid_now)
+        res = run_client(bin_path, srv.port, "ruby.test", pki["root_der"], valid_now)
         srv.join()
         if srv.server_exc:
             raise srv.server_exc
@@ -549,7 +549,7 @@ def main() -> int:
         print("=== [6/6] Valid TLS 1.3 P-384 / SHA-384 Handshake + Chunked SSE ===")
         srv = OneShotTls13Server(pki["p384_leaf_pem"], pki["p384_leaf_key"], SSE_HTTP_RESPONSE, frag_size=11)
         srv.start()
-        res = run_client(bin_path, srv.port, "groudon.test", pki["p384_root_der"], valid_now, "/sse")
+        res = run_client(bin_path, srv.port, "ruby.test", pki["p384_root_der"], valid_now, "/sse")
         srv.join()
         if srv.server_exc:
             raise srv.server_exc

@@ -691,7 +691,7 @@ region text
                 a0 <<= 3
                 invoke bytes_to_buddy_order
                 a1 := r0
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 a0 = arr_va
                 a0 -= t0
                 invoke pmm.pmm_free_order
@@ -1453,7 +1453,7 @@ region text
                     if r1 ~= err.OK then
                         goto .rollback
                     end
-                    movi @t0, typ.GROUDON_HHDM_BASE
+                    movi @t0, typ.RUBY_HHDM_BASE
                     t0 += arr_pa
                     mem64[t0 + alloc_i * 8] = r0
                     alloc_i += 1
@@ -1476,7 +1476,7 @@ region text
                 a0 <<= typ.PAGE_SHIFT
                 mem64[t0 + st.VmObjRec.size_bytes] = a0
                 mem64[t0 + st.VmObjRec.page_count] = npages
-                movi @a0, typ.GROUDON_HHDM_BASE
+                movi @a0, typ.RUBY_HHDM_BASE
                 a0 += arr_pa
                 mem64[t0 + st.VmObjRec.pages_pa_va] = a0
                 a0 = 0
@@ -1501,7 +1501,7 @@ region text
                 // Atomic rollback: free every already-allocated backing page + PA table + uncharge Job!
                 while alloc_i ~= 0 do
                     alloc_i -= 1
-                    movi @t0, typ.GROUDON_HHDM_BASE
+                    movi @t0, typ.RUBY_HHDM_BASE
                     t0 += arr_pa
                     a0 = mem64[t0 + alloc_i * 8]
                     a1 = 0
@@ -1549,7 +1549,7 @@ region text
                 t0 = off
                 t0 >>= typ.PAGE_SHIFT
                 dst = mem64[arr + t0 * 8]
-                movi @t1, typ.GROUDON_HHDM_BASE
+                movi @t1, typ.RUBY_HHDM_BASE
                 dst += t1
                 t1 = off
                 t1 &= typ.PAGE_OFFSET_MASK
@@ -1623,7 +1623,7 @@ region text
                         goto .seal_rollback
                     end
                     if sbit == mm.VMO_F_SEALED_EXEC then
-                        movi @a0, typ.GROUDON_HHDM_BASE
+                        movi @a0, typ.RUBY_HHDM_BASE
                         t0 = mem64[arr + i * 8]
                         a0 += t0
                         a1 = typ.PAGE_SIZE
@@ -1654,7 +1654,7 @@ region text
         end
 
     // ---- core_vmspace_create_locked(arg0=job_idx, cpu) -> (ret0=space_idx, ret1=err) ----
-    // Allocates user page-table root, clones upper half (x64), and maps GroudonSysPage RO+NX at SYSPAGE_VA!
+    // Allocates user page-table root, clones upper half (x64), and maps RubySysPage RO+NX at SYSPAGE_VA!
     align 4
     contract core_vmspace_create_locked
         inputs    abi.arg0, cpu
@@ -1707,7 +1707,7 @@ region text
                 a0 := root_pa
                 invoke vmm.vmm_create_user_root
 
-                // Map read-only GroudonSysPage at SYSPAGE_VA (0x0000_7FFF_FFFF_0000)
+                // Map read-only RubySysPage at SYSPAGE_VA (0x0000_7FFF_FFFF_0000)
                 invoke sysp.syspage_get_pa
                 if r0 ~= 0 then
                     a2 := r0
@@ -3533,7 +3533,7 @@ end
                 goto .unlock_ret
 
             .got_proc:
-                // 3. Create VmSpace (with GroudonSysPage mapped RO+NX at SYSPAGE_VA)
+                // 3. Create VmSpace (with RubySysPage mapped RO+NX at SYSPAGE_VA)
                 a0 := jidx
                 invoke core_vmspace_create_locked
                 if r1 ~= err.OK then
@@ -5198,7 +5198,7 @@ end
                         goto .done
                     end
                     mem64[stack + frame.grants_pa] = r0
-                    movi @t0, typ.GROUDON_HHDM_BASE
+                    movi @t0, typ.RUBY_HHDM_BASE
                     a0 := r0
                     a0 += t0
                     addr_stack @t0, frame.desc
@@ -5274,7 +5274,7 @@ end
                 // Read logical GEX file_bytes from header page 0 (+0x30) and copy into contiguous temp buddy block
                 a0 = mem64[t0 + st.VmObjRec.pages_pa_va]
                 a1 = mem64[a0 + 0]
-                movi @t1, typ.GROUDON_HHDM_BASE
+                movi @t1, typ.RUBY_HHDM_BASE
                 a1 += t1
                 a2 = mem64[a1 + gex_abi.GexHeader.file_bytes]
                 a3 = mem64[t0 + st.VmObjRec.size_bytes]
@@ -5307,7 +5307,7 @@ end
                     mem64[stack + frame.err_s] = r1
                     goto .unlock_fail
                 end
-                movi @a1, typ.GROUDON_HHDM_BASE
+                movi @a1, typ.RUBY_HHDM_BASE
                 r0 += a1
                 mem64[stack + frame.gbuf_va] = r0
 
@@ -5321,7 +5321,7 @@ end
                     t0 = a4
                     t0 >>= typ.PAGE_SHIFT
                     a0 = mem64[a2 + t0 * 8]
-                    movi @t1, typ.GROUDON_HHDM_BASE
+                    movi @t1, typ.RUBY_HHDM_BASE
                     a0 += t1
                     a1 = mem64[stack + frame.gbuf_va]
                     a1 += a4
@@ -5352,7 +5352,7 @@ end
 
                 // Free temp contiguous GEX buffer
                 a0 = mem64[stack + frame.gbuf_va]
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 a0 -= t0
                 a1 = mem64[stack + frame.gbuf_ord]
                 invoke pmm.pmm_free_order
@@ -5374,7 +5374,7 @@ end
                     movi @t1, st.HandleGrant.SIZE
                     t0 *= t1
                     a0 = mem64[stack + frame.grants_pa]
-                    movi @t1, typ.GROUDON_HHDM_BASE
+                    movi @t1, typ.RUBY_HHDM_BASE
                     a0 += t1
                     t0 += a0
                     mem64[stack + frame.gbuf_va] = t0   // &grants[a5]
@@ -5417,7 +5417,7 @@ end
                         movi @t1, st.HandleGrant.SIZE
                         t0 *= t1
                         a0 = mem64[stack + frame.grants_pa]
-                        movi @t1, typ.GROUDON_HHDM_BASE
+                        movi @t1, typ.RUBY_HHDM_BASE
                         a0 += t1
                         t0 += a0                        // &grants[a4]
                         a2 = mem64[stack + frame.gbuf_va] // &grants[a5]
@@ -5495,7 +5495,7 @@ end
                     movi @t1, st.HandleGrant.SIZE
                     t0 *= t1
                     a0 = mem64[stack + frame.grants_pa]
-                    movi @t1, typ.GROUDON_HHDM_BASE
+                    movi @t1, typ.RUBY_HHDM_BASE
                     a0 += t1
                     t0 += a0
                     mem64[stack + frame.gbuf_va] = t0   // &grants[a5]
@@ -7173,7 +7173,7 @@ end
                                 a0:32 = mem32[t0 + ipc.PortObj.owner_job_idx]
                                 mem64[stack + frame.j_i] = a0
                                 a0 = mem64[t0 + ipc.PortObj.cq_va]
-                                movi @t1, typ.GROUDON_HHDM_BASE
+                                movi @t1, typ.RUBY_HHDM_BASE
                                 a0 -= t1
                                 mem64[stack + frame.pa0] = a0
                                 t1 = 0
@@ -7305,7 +7305,7 @@ end
                                     mem64[stack + frame.j_i] = a2
                                     a2:32 = mem32[aux0 + ipc.StreamEndRec.ring_order]
                                     mem64[stack + frame.ord] = a2
-                                    movi @t1, typ.GROUDON_HHDM_BASE
+                                    movi @t1, typ.RUBY_HHDM_BASE
                                     a2 = mem64[aux0 + ipc.StreamEndRec.ring_va]
                                     if a2 ~= 0 then
                                         a2 -= t1
@@ -7568,7 +7568,7 @@ end
                                             mem64[stack + frame.j_i] = a2
                                             a2:32 = mem32[aux0 + ipc.ChanEndRec.slots_order]
                                             mem64[stack + frame.ord] = a2
-                                            movi @t1, typ.GROUDON_HHDM_BASE
+                                            movi @t1, typ.RUBY_HHDM_BASE
                                             a2 = mem64[aux0 + ipc.ChanEndRec.slots_va]
                                             if a2 ~= 0 then
                                                 a2 -= t1
@@ -7937,7 +7937,7 @@ end
                 mem32[t0 + ipc.PortObj.cq_tail] = a2:32
                 mem32[t0 + ipc.PortObj.cq_reserved] = a2:32
                 mem32[t0 + ipc.PortObj.waiter_count] = a2:32
-                movi @a2, typ.GROUDON_HHDM_BASE
+                movi @a2, typ.RUBY_HHDM_BASE
                 a3 = mem64[stack + frame.cq_pa]
                 a2 += a3
                 mem64[t0 + ipc.PortObj.cq_va] = a2
@@ -8529,7 +8529,7 @@ end
                     end
                     a1 = mem64[t0 + st.VmObjRec.pages_pa_va]
                     a1 = mem64[a1]                      // page 0 PA
-                    movi @t1, typ.GROUDON_HHDM_BASE
+                    movi @t1, typ.RUBY_HHDM_BASE
                     a1 += t1
                     if a0 == 0 then
                         mem64[stack + frame.sq_va] = a1
@@ -9104,7 +9104,7 @@ end
                     else
                         a1 = mem64[stack + frame.pa1]
                     end
-                    movi @a3, typ.GROUDON_HHDM_BASE
+                    movi @a3, typ.RUBY_HHDM_BASE
                     a1 += a3                            // ring/slots HHDM VA
                     // Common ChanEndRec/StreamEndRec header (+0x00..+0x17 & +0x20)
                     t0 = mem64[stack + frame.jidx]
@@ -9370,7 +9370,7 @@ end
                         goto .done
                     end
                     data_pa := r0
-                    movi @a0, typ.GROUDON_HHDM_BASE
+                    movi @a0, typ.RUBY_HHDM_BASE
                     a0 += data_pa
                     addr_stack @t0, frame.desc
                     a1 = mem64[t0 + ipc.ChanMsgDesc.bytes_ptr]
@@ -9686,7 +9686,7 @@ end
                 if a2 ~= 0 then
                     addr_stack @a3, frame.desc
                     a0 = mem64[a3 + ipc.ChanMsgDesc.bytes_ptr]
-                    movi @a1, typ.GROUDON_HHDM_BASE
+                    movi @a1, typ.RUBY_HHDM_BASE
                     a3 = mem64[slot_p + ipc.ChanMsgSlot.data_pa]
                     a1 += a3
                     invoke uacc.copy_to_user
@@ -10477,7 +10477,7 @@ end
                 rpa = in_root
                 i4 = 0
                 while i4 <u CORE_USER_L4_END do
-                    movi @t0, typ.GROUDON_HHDM_BASE
+                    movi @t0, typ.RUBY_HHDM_BASE
                     t0 += rpa
                     t1 = mem64[t0 + i4 * 8]
                     t0 = t1
@@ -10488,7 +10488,7 @@ end
                         l3 &= t0
                         i3 = 0
                         while i3 <u 512 do
-                            movi @t0, typ.GROUDON_HHDM_BASE
+                            movi @t0, typ.RUBY_HHDM_BASE
                             t0 += l3
                             t1 = mem64[t0 + i3 * 8]
                             t0 = t1
@@ -10500,7 +10500,7 @@ end
                                 t0 = 0
                                 mem64[stack + frame.i2] = t0
                                 while t0 <u 512 do
-                                    movi @a0, typ.GROUDON_HHDM_BASE
+                                    movi @a0, typ.RUBY_HHDM_BASE
                                     a0 += l2
                                     t1 = mem64[a0 + t0 * 8]
                                     a0 = t1
@@ -10939,7 +10939,7 @@ end
                     a1 := r0
                     t0 = mem64[stack + frame.p_ptr]
                     a0 = mem64[t0 + st.VmObjRec.pages_pa_va]
-                    movi @t1, typ.GROUDON_HHDM_BASE
+                    movi @t1, typ.RUBY_HHDM_BASE
                     a0 -= t1
                     invoke pmm.pmm_free_order
                     i += 1

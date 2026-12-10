@@ -1,5 +1,5 @@
-// user/apps/hello.asm — Standalone Disk-Backed GFS GEX1 Demo App (100% PIC, Dual-Arch)
-// NOT bundled in initrd! Executed directly from GFS disk via `run /bin/hello.gex`.
+// user/apps/hello.asm — Standalone Disk-Backed GeodeFS GEX1 Demo App (100% PIC, Dual-Arch)
+// NOT bundled in initrd! Executed directly from GeodeFS disk via `run /System/Commands/hello.exe`.
 // Confined identically to builtin pane apps: ONLY Slots 0..2, Slot 4 (H_PANE_CONSOLE), Slot 5 (H_PANE_CTL)
 // inside a bounded 4 MiB child Job. Prints greeting + handle confinement self-audit and exits cleanly.
 
@@ -18,11 +18,11 @@ export _start
 
 region rodata, alloc, align=8
     if_arch x86
-        msg_banner: byte "[hello.gex] Hello from /System/Commands/hello.gex! (arch=x86_64, read-only code, 4 MiB limit)\n", 0
+        msg_banner: byte "[hello.exe] Hello from /System/Commands/hello.exe! (arch=x86_64, read-only code, 4 MiB limit)\n", 0
     elseif_arch aarch64
-        msg_banner: byte "[hello.gex] Hello from /System/Commands/hello.gex! (arch=aarch64, read-only code, 4 MiB limit)\n", 0
+        msg_banner: byte "[hello.exe] Hello from /System/Commands/hello.exe! (arch=aarch64, read-only code, 4 MiB limit)\n", 0
     end
-    msg_audit:      byte "[hello.gex] confinement s3=? s4=? s5=? s6=? s7=?\n", 0
+    msg_audit:      byte "[hello.exe] confinement s3=? s4=? s5=? s6=? s7=?\n", 0
 end
 
 region bss, write, nobits, align=16

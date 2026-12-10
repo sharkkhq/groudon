@@ -2,7 +2,7 @@
 """M0 adversarial negative [BOOT-FAIL] test matrix.
 Compiles direct-boot shims with -D BOOT_INJECT_FAULT=1..6 and verifies that
 higher-half kmain deterministically emits the exact [BOOT-FAIL] code, never prints
-[GROUDON] M0 OK, and exits with FAIL status.
+[RUBY] M0 OK, and exits with FAIL status.
 """
 
 import argparse
@@ -41,7 +41,7 @@ def main() -> int:
 
     for fid, name, code_hex in CASES:
         # 1. Build & run x86_64 PVH fault-injected image
-        out_x64 = args.build_dir / f"groudon-pvh-neg{fid}.elf"
+        out_x64 = args.build_dir / f"ruby-pvh-neg{fid}.elf"
         b = run_cmd([
             kyogre, "build", "--target", "sysv_x64", "--emit", "bin",
             "-I", str(args.build_dir), f"-D", f"BOOT_INJECT_FAULT={fid}",
@@ -56,7 +56,7 @@ def main() -> int:
             "--arch", "x86_64",
             "--image", str(out_x64),
             "--expect", f"[BOOT-FAIL] code={code_hex}",
-            "--forbid", "[GROUDON] M0 OK",
+            "--forbid", "[RUBY] M0 OK",
             "--expect-fail",
         ])
         if r.returncode != 0:
@@ -81,7 +81,7 @@ def main() -> int:
                 "--arch", "aarch64",
                 "--image", str(out_a64),
                 "--expect", f"[BOOT-FAIL] code={code_hex}",
-                "--forbid", "[GROUDON] M0 OK",
+                "--forbid", "[RUBY] M0 OK",
                 "--expect-fail",
             ])
             if r2.returncode != 0:

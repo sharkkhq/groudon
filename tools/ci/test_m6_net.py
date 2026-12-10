@@ -59,7 +59,7 @@ def main() -> int:
         "-cpu", "qemu64,+smep,+smap,+nx",
         "-smp", "2",
         "-m", "192M",
-        "-kernel", "build/groudon-pvh.elf",
+        "-kernel", "build/ruby-pvh.elf",
         "-initrd", "build/initrd-x64.img",
         "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
         "-serial", "stdio",

@@ -6,7 +6,7 @@
 
 ## 1. Thesis — Facilitator, Not POSIX Intermediary
 
-Groudon is a bare-metal monolithic kernel designed to expose real hardware performance through a minimal, orthogonal capability surface rather than interposing a legacy POSIX compatibility layer. The architecture enforces a strict separation between two categories of work:
+Ruby is a bare-metal monolithic kernel designed to expose real hardware performance through a minimal, orthogonal capability surface rather than interposing a legacy POSIX compatibility layer. The architecture enforces a strict separation between two categories of work:
 
 - **Preparing work** happens entirely in ordinary userspace memory with native instructions and zero syscalls: filling command or packet rings, rasterizing pixels into mapped `VmObj` buffers, assembling tensor graphs, decoding fonts/keymaps, and formatting protocol frames.
 - **Authorizing effects** crosses an isolation boundary and enters the kernel: submitting DMA to devices, transferring capabilities across address spaces, committing persistent storage, allocating physical memory against a `Job` budget, or modifying hardware routing.
@@ -15,7 +15,7 @@ Groudon is a bare-metal monolithic kernel designed to expose real hardware perfo
 - **Rotom** progresses from UEFI GOP scanout → VirtIO-GPU → native scanout → userspace compositor over the same `Device` + `DmaBuf`/`VmObj` + `Port` surface.
 - **Regigigas** progresses from CPU compute → RDNA GPU compute and from VirtIO-Blk → NVMe over the same `VmObj`/`DmaBuf`, `File`/`Device`, and `Port` submission/completion contract.
 
-| Axis | Linux / POSIX | Groudon |
+| Axis | Linux / POSIX | Ruby |
 | :--- | :--- | :--- |
 | **Authority** | Ambient root `/`, UID/GID, global `/dev`, inherited fd table | Explicit per-process capability handles (`Handle` + rights); zero ambient authority |
 | **I/O** | Syscall-per-op `read`/`write`/`ioctl`, hidden page cache, `epoll`/`io_uring` split | Shared `VmObj`/`DmaBuf` buffers + unified `Port` (optional SQ/CQ ring mode) |
@@ -159,7 +159,7 @@ assert ProcSpawnDesc.SIZE == 64
 
 ## 5. Canonical Ecosystem Proof (Rotom & Regigigas)
 
-| Workload | Legacy Linux / POSIX Friction | Groudon Primitive Replacement |
+| Workload | Legacy Linux / POSIX Friction | Ruby Primitive Replacement |
 | :--- | :--- | :--- |
 | **Rotom** (~9.5k LOC tax) | `wayland.asm` + `x11.asm` display protocol boilerplate (~5.1k LOC) | Leased display `Device` (`PresentEndpoint`) + `VmObj`/`DmaBuf` `Surface` + `Port` feedback/release |
 | **Rotom** | `xkb.asm` 3-pass XKB DSL compiler (~1.6k LOC) | Canonical `InputEvent` stream on `Port` (physical keycode + translated UTF-32 + mods) |
@@ -170,7 +170,7 @@ assert ProcSpawnDesc.SIZE == 64
 | **Regigigas** (#2) | 6 fragmented wait primitives (`epoll`/`eventfd`/`timerfd`/`signalfd`/`futex`/`wait4`) | Single unified `Port` (completions, readiness, deadlines) + `(VmObj, offset)` futex |
 | **Regigigas** (#3) | Bolted-on `openat2(RESOLVE_BENEATH)` path-escape sandboxing | Capability-rooted workspace `Dir` handle with confined resolution (`07-storage-fs-and-networking.md`) |
 | **Regigigas** (#4) | Non-atomic directory durability (`flock` + 4-step `fsync` + `renameat2` + WAL) | Native CoW transactional extent FS (`tx_begin` / `tx_commit`) with explicit persistence completion |
-| **Regigigas** (#5) | `auxv` page-size scraping, 3-syscall guard-page slabs, Linux overcommit/OOM killer | `GroudonSysPage` page size, single-call `VM_GUARD_BOTH`, deterministic `Job` budgets (`ERR_QUOTA`/`ERR_OOM`) |
+| **Regigigas** (#5) | `auxv` page-size scraping, 3-syscall guard-page slabs, Linux overcommit/OOM killer | `RubySysPage` page size, single-call `VM_GUARD_BOTH`, deterministic `Job` budgets (`ERR_QUOTA`/`ERR_OOM`) |
 | **Regigigas** (#6) | 4 desktop live-preview backends (Wayland DMA-BUF/SHM, X11 SHM/PutImage) | One `PresentEndpoint` + `Surface` ABI for direct scanout and composited windows |
 | **Regigigas** (#7) | Zero-libc GPU compute submission & cancellation friction (`shader_ir`) | Mediated GPU `Device` context + `DmaBuf` + explicit fence completion & cancel on `Port` |
 

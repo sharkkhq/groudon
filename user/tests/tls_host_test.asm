@@ -39,7 +39,7 @@ region rodata, alloc, align=16
     s_http_get:     byte "GET "
     s_http_ver:     byte " HTTP/1.1", 13, 10, "Host: "
     s_http_tail:    byte 13, 10, "Connection: close", 13, 10, 13, 10
-    s_test_host:    byte "groudon.test", 0
+    s_test_host:    byte "ruby.test", 0
     s_test_plain:   byte "hello", 0
     test_seed32:
         byte 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88
@@ -281,7 +281,7 @@ run_selftest:
     jns .st_fail
 
     // 3. Fail-closed: seed32_ptr == 0 MUST fail
-    mov qword [rbx + tlss.TlsStreamCfg.host_len], 12
+    mov qword [rbx + tlss.TlsStreamCfg.host_len], 9
     mov qword [rbx + tlss.TlsStreamCfg.seed32_ptr], 0
     lea rdi, [rip + tls_st]
     mov rsi, rbx

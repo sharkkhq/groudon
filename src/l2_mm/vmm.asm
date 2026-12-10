@@ -117,12 +117,12 @@ region text
 
             // Zero 4 KiB page via HHDM using std/mem.zero (returns dst = hhdm + pa)
             frame save abi.lr, align 16
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 a0 := pa
                 a0 += t0
                 a1 = typ.PAGE_SIZE
                 invoke mem.zero
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 pa -= t0
             end
             ret
@@ -203,7 +203,7 @@ region text
             let s_tbl @ abi.s0, s_idx @ abi.s1, s_flg @ abi.s2, s_raw @ abi.s3, s_ent @ abi.s4
             let va @ abi.arg3, raw @ abi.arg4, ent @ abi.ret0, m @ abi.t0, t1 @ abi.t1
 
-            movi @t1, typ.GROUDON_HHDM_BASE
+            movi @t1, typ.RUBY_HHDM_BASE
             t1 += tbl_pa
             raw = mem64[t1 + idx * 8]
             m = raw
@@ -242,7 +242,7 @@ region text
                         .x64_split_nopat:
                         elseif_arch aarch64
                         end
-                        movi @va, typ.GROUDON_HHDM_BASE
+                        movi @va, typ.RUBY_HHDM_BASE
                         va += s_ent
                         idx = 0
                         while idx <u 512 do
@@ -253,7 +253,7 @@ region text
                             tbl_pa += m
                             idx += 1
                         end
-                        movi @va, typ.GROUDON_HHDM_BASE
+                        movi @va, typ.RUBY_HHDM_BASE
                         va += s_tbl
                         if_arch x86
                             sfence
@@ -328,7 +328,7 @@ region text
                 s_flg = tflg
                 invoke vmm_alloc_pt_page
                 if ent ~= 0 then
-                    movi @va, typ.GROUDON_HHDM_BASE
+                    movi @va, typ.RUBY_HHDM_BASE
                     va += s_tbl
                     m = ent
                     m |= s_flg
@@ -401,7 +401,7 @@ region text
                         if a0 == 0 then
                             movi @m, 0x200000
                             if rem >=u m then
-                                movi @tbl_va, typ.GROUDON_HHDM_BASE
+                                movi @tbl_va, typ.RUBY_HHDM_BASE
                                 tbl_va += l2_pa
                                 ent = mem64[tbl_va + a1 * 8]
                                 ent &= 1
@@ -432,7 +432,7 @@ region text
                         r0 = err.ERR_OOM
                         goto .done
                     end
-                    movi @tbl_va, typ.GROUDON_HHDM_BASE
+                    movi @tbl_va, typ.RUBY_HHDM_BASE
                     tbl_va += r0
                     a1 = va
                     a1 >>= 12
@@ -473,7 +473,7 @@ region text
             let lvl @ abi.arg4, idx @ abi.arg5, ent @ abi.t0, tmp @ abi.t1
             let r0 @ abi.ret0, r1 @ abi.ret1
 
-            movi @hhdm, typ.GROUDON_HHDM_BASE
+            movi @hhdm, typ.RUBY_HHDM_BASE
             movi @amask, VMM_ADDR_MASK
             tbl += hhdm
             va_cur <<= 16
@@ -699,12 +699,12 @@ region text
                 addr @t0, vmm_pt_cache_len
                 t1 = 0
                 mem64[t0] = t1
-                movi @t1, typ.GROUDON_MMIO_BASE
+                movi @t1, typ.RUBY_MMIO_BASE
                 a0 = typ.PAGE_SIZE
                 t1 += a0
                 addr @t0, vmm_mmio_cursor
                 mem64[t0] = t1
-                movi @t1, typ.GROUDON_VMALLOC_BASE
+                movi @t1, typ.RUBY_VMALLOC_BASE
                 addr @t0, vmm_fw_cursor
                 mem64[t0] = t1
 
@@ -738,17 +738,17 @@ region text
                 end
 
                 // 1. Map RAM-only HHDM for USABLE(1), ACPI_RECLAIM(3), BOOT_RECLAIM(6) as RW+NX
-                cur = mem64[boot + bi.GroudonBootInfo.mmap_phys]
-                movi @t0, typ.GROUDON_HHDM_BASE
+                cur = mem64[boot + bi.RubyBootInfo.mmap_phys]
+                movi @t0, typ.RUBY_HHDM_BASE
                 cur += t0
-                cnt:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+                cnt:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
 
                 while cnt ~= 0 do
-                    t0:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                    t0:32 = mem32[cur + bi.RubyMemRegion.kind]
                     match t0
                     when bi.MEM_REGION_USABLE, bi.MEM_REGION_ACPI_RECLAIM, bi.MEM_REGION_BOOT_RECLAIM then
-                        a2 = mem64[cur + bi.GroudonMemRegion.base]
-                        a3 = mem64[cur + bi.GroudonMemRegion.len]
+                        a2 = mem64[cur + bi.RubyMemRegion.base]
+                        a3 = mem64[cur + bi.RubyMemRegion.len]
                         a1 = a2
                         movi @t0, typ.PAGE_MASK
                         a2 &= t0
@@ -756,7 +756,7 @@ region text
                         a3 += typ.PAGE_OFFSET_MASK
                         a3 &= t0
                         a3 -= a2
-                        movi @a1, typ.GROUDON_HHDM_BASE
+                        movi @a1, typ.RUBY_HHDM_BASE
                         a1 += a2
                         a0 := root
                         movi @a4, VMM_RW_NX_LEAF
@@ -765,13 +765,13 @@ region text
                             goto .map_err
                         end
                     end
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     cnt -= 1
                 end
 
                 // 2. Map Strict W^X Kernel Image (RX, RO+NX, RW+NX) + W^X-safe HHDM kernel aliases
-                kphys = mem64[boot + bi.GroudonBootInfo.kernel_phys_base]
-                t0 = mem64[boot + bi.GroudonBootInfo.kernel_size]
+                kphys = mem64[boot + bi.RubyBootInfo.kernel_phys_base]
+                t0 = mem64[boot + bi.RubyBootInfo.kernel_size]
                 t1 = mem64[stack + frame.rx_sz]
                 t0 -= t1
                 t1 = mem64[stack + frame.ro_sz]
@@ -780,7 +780,7 @@ region text
 
                 // SEG_RX: higher-half RX + HHDM RO+NX
                 a0 := root
-                movi @a1, typ.GROUDON_KERNEL_VBASE
+                movi @a1, typ.RUBY_KERNEL_VBASE
                 a2 := kphys
                 a3 = mem64[stack + frame.rx_sz]
                 movi @a4, VMM_RX_LEAF
@@ -789,7 +789,7 @@ region text
                     goto .map_err
                 end
                 a0 := root
-                movi @a1, typ.GROUDON_HHDM_BASE
+                movi @a1, typ.RUBY_HHDM_BASE
                 a1 += kphys
                 a2 := kphys
                 a3 = mem64[stack + frame.rx_sz]
@@ -802,7 +802,7 @@ region text
                 // SEG_RO: higher-half RO+NX + HHDM RO+NX
                 t0 = mem64[stack + frame.rx_sz]
                 a0 := root
-                movi @a1, typ.GROUDON_KERNEL_VBASE
+                movi @a1, typ.RUBY_KERNEL_VBASE
                 a1 += t0
                 a2 = kphys
                 a2 += t0
@@ -816,7 +816,7 @@ region text
                 a0 := root
                 a2 = kphys
                 a2 += t0
-                movi @a1, typ.GROUDON_HHDM_BASE
+                movi @a1, typ.RUBY_HHDM_BASE
                 a1 += a2
                 a3 = mem64[stack + frame.ro_sz]
                 movi @a4, VMM_RO_NX_LEAF
@@ -830,7 +830,7 @@ region text
                 t1 = mem64[stack + frame.ro_sz]
                 t0 += t1
                 a0 := root
-                movi @a1, typ.GROUDON_KERNEL_VBASE
+                movi @a1, typ.RUBY_KERNEL_VBASE
                 a1 += t0
                 a2 = kphys
                 a2 += t0
@@ -846,7 +846,7 @@ region text
                 a0 := root
                 a2 = kphys
                 a2 += t0
-                movi @a1, typ.GROUDON_HHDM_BASE
+                movi @a1, typ.RUBY_HHDM_BASE
                 a1 += a2
                 a3 = mem64[stack + frame.rw_sz]
                 movi @a4, VMM_RW_NX_LEAF
@@ -855,13 +855,13 @@ region text
                     goto .map_err
                 end
 
-                // 3. Preserve early MMIO UART fixmap at GROUDON_EARLY_UART_VA (Device/UC) if needed
-                t0:32 = mem32[boot + bi.GroudonBootInfo.uart_kind]
+                // 3. Preserve early MMIO UART fixmap at RUBY_EARLY_UART_VA (Device/UC) if needed
+                t0:32 = mem32[boot + bi.RubyBootInfo.uart_kind]
                 match t0
                 when bi.UART_KIND_PL011, bi.UART_KIND_NS16550_MMIO then
                     a0 := root
-                    movi @a1, typ.GROUDON_EARLY_UART_VA
-                    a2 = mem64[boot + bi.GroudonBootInfo.uart_addr]
+                    movi @a1, typ.RUBY_EARLY_UART_VA
+                    a2 = mem64[boot + bi.RubyBootInfo.uart_addr]
                     movi @t0, typ.PAGE_MASK
                     a2 &= t0
                     a3 = typ.PAGE_SIZE
@@ -873,22 +873,22 @@ region text
                 end
 
                 // 4. Map sparse PageFrame[] at 0xffffd00000000000 ONLY for Direct-Mappable RAM spans
-                cur = mem64[boot + bi.GroudonBootInfo.mmap_phys]
-                movi @t0, typ.GROUDON_HHDM_BASE
+                cur = mem64[boot + bi.RubyBootInfo.mmap_phys]
+                movi @t0, typ.RUBY_HHDM_BASE
                 cur += t0
-                cnt:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+                cnt:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
 
                 while cnt ~= 0 do
-                    t0:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                    t0:32 = mem32[cur + bi.RubyMemRegion.kind]
                     match t0
                     when bi.MEM_REGION_USABLE, bi.MEM_REGION_ACPI_RECLAIM, bi.MEM_REGION_BOOT_RECLAIM, bi.MEM_REGION_KERNEL_IMAGE then
-                        a0 = mem64[cur + bi.GroudonMemRegion.base]
-                        a1 = mem64[cur + bi.GroudonMemRegion.len]
+                        a0 = mem64[cur + bi.RubyMemRegion.base]
+                        a1 = mem64[cur + bi.RubyMemRegion.len]
                         a1 += a0
                         // Compute PageFrame VA range [pf_va, pf_end) rounded to 4 KiB pages
                         a0 >>= typ.PAGE_SHIFT
                         a0 <<= 5                            // * 32
-                        movi @t0, typ.GROUDON_PAGEFRAME_BASE
+                        movi @t0, typ.RUBY_PAGEFRAME_BASE
                         a0 += t0
                         movi @t1, typ.PAGE_MASK
                         a0 &= t1
@@ -929,7 +929,7 @@ region text
                             a1 = mem64[stack + frame.pf_end]
                         end
                     end
-                    cur += bi.GroudonMemRegion.SIZE
+                    cur += bi.RubyMemRegion.SIZE
                     cnt -= 1
                 end
 
@@ -1082,7 +1082,7 @@ region text
                         invoke tlb.tlb_flush_page
                     else
                         // Encountered 2 MiB leaf at r0 (&L2[idx]): split into 512 4 KiB leaves (with BBM) & clear target 4 KiB PTE
-                        movi @t0, typ.GROUDON_HHDM_BASE
+                        movi @t0, typ.RUBY_HHDM_BASE
                         a0 := r0
                         a0 -= t0
                         movi @t0, typ.PAGE_MASK
@@ -1096,7 +1096,7 @@ region text
                         if r0 == 0 then
                             res = err.ERR_OOM
                         else
-                            movi @t0, typ.GROUDON_HHDM_BASE
+                            movi @t0, typ.RUBY_HHDM_BASE
                             t0 += r0
                             t1 = va
                             t1 >>= 12
@@ -1239,7 +1239,7 @@ region text
                 a1 := in_pa
                 addr @a0, vmm_fw_cursor
                 movi @a3, VMM_RO_NG_LEAF
-                movi @a4, typ.GROUDON_KSTACK_BASE
+                movi @a4, typ.RUBY_KSTACK_BASE
                 invoke vmm_map_cursor
             end
             ret
@@ -1346,7 +1346,7 @@ region text
                 if t0 ~= 0 then
                     addr @a0, vmm_kern_root_pa
                     a1 = mem64[a0]
-                    movi @t0, typ.GROUDON_HHDM_BASE
+                    movi @t0, typ.RUBY_HHDM_BASE
                     a0 = a1
                     a0 += t0
                     t0 = 0
@@ -1398,7 +1398,7 @@ region text
                 a2 := in_len
                 a1 := in_pa
                 addr @a0, vmm_mmio_cursor
-                movi @a4, typ.GROUDON_PAGEFRAME_BASE
+                movi @a4, typ.RUBY_PAGEFRAME_BASE
                 invoke vmm_map_cursor
             end
             ret
@@ -1427,8 +1427,8 @@ region text
                 mem64[stack + frame.pas + 16] = in_p2
                 mem64[stack + frame.pas + 24] = in_p3
 
-                // base_va = GROUDON_KSTACK_BASE + slot_idx * 64 KiB + 4 KiB (skipping bottom 4 KiB guard)
-                movi @base_va, typ.GROUDON_KSTACK_BASE
+                // base_va = RUBY_KSTACK_BASE + slot_idx * 64 KiB + 4 KiB (skipping bottom 4 KiB guard)
+                movi @base_va, typ.RUBY_KSTACK_BASE
                 t0 = in_slot
                 t0 <<= 16
                 base_va += t0
@@ -1475,18 +1475,18 @@ region text
             let cnt @ abi.arg4, ebase @ abi.arg5, r0 @ abi.ret0, t0 @ abi.t0
 
             end_pa += pa
-            cur = mem64[boot + bi.GroudonBootInfo.mmap_phys]
-            movi @t0, typ.GROUDON_HHDM_BASE
+            cur = mem64[boot + bi.RubyBootInfo.mmap_phys]
+            movi @t0, typ.RUBY_HHDM_BASE
             cur += t0
-            cnt:32 = mem32[boot + bi.GroudonBootInfo.mmap_count]
+            cnt:32 = mem32[boot + bi.RubyBootInfo.mmap_count]
 
             // Sorted mmap: advance pa across contiguous Direct-Mappable RAM entries until pa >= end_pa
             while cnt ~= 0 do
-                t0:32 = mem32[cur + bi.GroudonMemRegion.kind]
+                t0:32 = mem32[cur + bi.RubyMemRegion.kind]
                 match t0
                 when bi.MEM_REGION_USABLE, bi.MEM_REGION_ACPI_RECLAIM, bi.MEM_REGION_BOOT_RECLAIM, bi.MEM_REGION_KERNEL_IMAGE then
-                    ebase = mem64[cur + bi.GroudonMemRegion.base]
-                    t0 = mem64[cur + bi.GroudonMemRegion.len]
+                    ebase = mem64[cur + bi.RubyMemRegion.base]
+                    t0 = mem64[cur + bi.RubyMemRegion.len]
                     t0 += ebase
                     movi @r0, typ.PAGE_MASK
                     ebase &= r0
@@ -1502,7 +1502,7 @@ region text
                         end
                     end
                 end
-                cur += bi.GroudonMemRegion.SIZE
+                cur += bi.RubyMemRegion.SIZE
                 cnt -= 1
             end
             r0 = 0
@@ -1532,10 +1532,10 @@ region text
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(i2: u64, i1: u64, l3_s: u64, l2_s: u64, l1_s: u64, k_rxro_lo: u64, k_rxro_hi: u64), align 16
                 boot = in_boot
-                movi @hhdm, typ.GROUDON_HHDM_BASE
+                movi @hhdm, typ.RUBY_HHDM_BASE
 
                 // Compute kernel RX+RO PA range [kphys, kphys + (rx_pages + ro_pages) * 4K)
-                a0 = mem64[boot + bi.GroudonBootInfo.kernel_phys_base]
+                a0 = mem64[boot + bi.RubyBootInfo.kernel_phys_base]
                 mem64[stack + frame.k_rxro_lo] = a0
                 addr @t0, vmm_rx_pages
                 a1 = mem64[t0]
@@ -1768,7 +1768,7 @@ region text
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0
 
             frame save abi.lr, abi.s0, align 16
-                movi @dst, typ.GROUDON_HHDM_BASE
+                movi @dst, typ.RUBY_HHDM_BASE
                 dst += in_root
                 a0 := dst
                 a1 = typ.PAGE_SIZE
@@ -1780,7 +1780,7 @@ region text
                     a0 += 2048
                     addr @t0, vmm_kern_root_pa
                     a1 = mem64[t0]
-                    movi @t0, typ.GROUDON_HHDM_BASE
+                    movi @t0, typ.RUBY_HHDM_BASE
                     a1 += t0
                     a1 += 2048
                     a2 = 2048
@@ -1853,7 +1853,7 @@ region text
                     t0 += 1
                     mem64[stack + frame.lvl] = t0
                 end
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 t0 += tbl
                 t1 = va
                 t1 >>= 12
@@ -1958,7 +1958,7 @@ region text
 
                 addr @t0, vmm_kern_root_pa
                 a0 = mem64[t0]
-                movi @a1, typ.GROUDON_HHDM_BASE
+                movi @a1, typ.RUBY_HHDM_BASE
                 a1 += pa
                 a2 := pa
                 a3 = typ.PAGE_SIZE
@@ -1966,7 +1966,7 @@ region text
                 invoke vmm_map_raw
                 res := r0
                 if res == err.OK then
-                    movi @a0, typ.GROUDON_HHDM_BASE
+                    movi @a0, typ.RUBY_HHDM_BASE
                     a0 += pa
                     invoke tlb.tlb_flush_page
                 end

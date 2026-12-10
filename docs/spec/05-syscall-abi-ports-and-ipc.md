@@ -1,6 +1,6 @@
 # 05 — Unified Syscall ABI, SysPage, Ports & IPC
 
-> **Core Contract:** Groudon exposes one identical syscall table, error vocabulary, and binary layout across `x86_64` and `aarch64`, matching dispatch cost to workload via synchronous syscalls, unified `Port` async completions (with optional mapped SPSC SQ/CQ rings), and a zero-authority read-only `GroudonSysPage`—with zero POSIX signals, zero hidden kernel buffering, and zero kernel PTY/termios line discipline.
+> **Core Contract:** Ruby exposes one identical syscall table, error vocabulary, and binary layout across `x86_64` and `aarch64`, matching dispatch cost to workload via synchronous syscalls, unified `Port` async completions (with optional mapped SPSC SQ/CQ rings), and a zero-authority read-only `RubySysPage`—with zero POSIX signals, zero hidden kernel buffering, and zero kernel PTY/termios line discipline.
 
 ---
 
@@ -10,7 +10,7 @@
 | :--- | :--- | :--- | :--- |
 | **1. Synchronous Syscall** | Handle ops, `vm_reserve`/`vm_commit`/`vm_map`/`vmobj_seal_exec`, `proc_spawn`, `thread_create`, nonblocking `ChannelEnd`/`ByteStream` ops, `futex_*`, `port_wait`/`port_submit_batch`, `dev_control` | ~100–250 cycles; immediate return | Enters ring 0 / EL1; validates capability handles & snapshots input structs before acting |
 | **2. Async Submission → `Port` Completion** | File/block I/O, `fs_tx_commit`, GPU compute batches, display presents, NIC RX/TX queues (`06-display-input-and-gpu.md`, `07-storage-fs-and-networking.md`) | Amortized over batches; zero-syscall prep/drain in ring mode | `port_submit_batch` syscall on day 1; optional mapped SPSC SQ/CQ ring mode (`port_ring_attach`) |
-| **3. Read-Only `GroudonSysPage`** | Monotonic clock read, `page_size`/`page_shift`, `cpu_count`, `arch_id`, `cpu_features` | ~5–15 cycles; zero syscalls | Mapped at `0x0000_7FFF_FFFF_0000` (64 KiB, User `RO` `NX`); pure read-only data, **zero authority** |
+| **3. Read-Only `RubySysPage`** | Monotonic clock read, `page_size`/`page_shift`, `cpu_count`, `arch_id`, `cpu_features` | ~5–15 cycles; zero syscalls | Mapped at `0x0000_7FFF_FFFF_0000` (64 KiB, User `RO` `NX`); pure read-only data, **zero authority** |
 
 ---
 
@@ -33,14 +33,14 @@ Syscall numbers, canonical error codes (`01-architecture-and-objects.md`), field
 
 ## 3. Syscall Table v1 (`0x00..0x6F`, 54 Unified Syscalls)
 
-Groudon v1 exposes **54 unified syscalls** across `0x00..0x6F`. Numbers `0x70..0x7F` and unused gaps inside each range are reserved and return `(0, ERR_UNSUPPORTED)`. All arguments fit in `arg0..arg5` (`<= 6` registers); only the 12 public object types (`01-architecture-and-objects.md`) appear as handles.
+Ruby v1 exposes **54 unified syscalls** across `0x00..0x6F`. Numbers `0x70..0x7F` and unused gaps inside each range are reserved and return `(0, ERR_UNSUPPORTED)`. All arguments fit in `arg0..arg5` (`<= 6` registers); only the 12 public object types (`01-architecture-and-objects.md`) appear as handles.
 
 | Group | Num | Syscall & Arguments | Return `ret0` on `OK` / Required Rights & Notes |
 | :--- | :---: | :--- | :--- |
 | **Handles & Clock** (`0x00..0x0F`) | `0x00` | `handle_close(h)` | `0`; drops local slot & advances slot generation |
 | | `0x01` | `handle_dup(h, rights_mask)` | New `Handle`; requires `RIGHT_DUP`, monotonic attenuation only |
 | | `0x02` | `handle_inspect(h, info_kind, out_ptr, out_len)` | Bytes written; `RIGHT_INSPECT` on `h` (or `HANDLE_INVALID` + `SYSINFO_*`) |
-| | `0x03` | `clock_monotonic()` | Monotonic `ns`; fallback when `GroudonSysPage` clock is unsafe |
+| | `0x03` | `clock_monotonic()` | Monotonic `ns`; fallback when `RubySysPage` clock is unsafe |
 | **Jobs, Procs & Threads** (`0x10..0x1F`) | `0x10` | `job_create(parent_job, flags)` | Child `Job` handle; requires `RIGHT_SPAWN` |
 | | `0x11` | `job_set_quota(job, quota_desc_ptr)` | `0`; requires `RIGHT_CONTROL` (mem/DMA/handle/CPU budgets) |
 | | `0x12` | `job_kill(job)` | `0`; requires `RIGHT_KILL`; recursive kill, nonblocking DMA teardown |
@@ -111,16 +111,16 @@ Groudon v1 exposes **54 unified syscalls** across `0x00..0x6F`. Numbers `0x70..0
 
 ---
 
-## 4. Read-Only `GroudonSysPage` Contract
+## 4. Read-Only `RubySysPage` Contract
 
-Every `VmSpace` maps the single kernel-owned `GroudonSysPage` at virtual address `0x0000_7FFF_FFFF_0000` inside a 64 KiB-aligned slot (`03-memory-and-vmm.md`, ready for future `16 KiB`/`64 KiB` AArch64 granules) with `User RO | NX | Normal-WB` permissions. It grants **zero authority** and holds immutable platform metadata on Cache Line 0 separated from the SeqLock-updated monotonic clock (`04-arch-hal-traps-and-scheduling.md`) on Cache Line 1.
+Every `VmSpace` maps the single kernel-owned `RubySysPage` at virtual address `0x0000_7FFF_FFFF_0000` inside a 64 KiB-aligned slot (`03-memory-and-vmm.md`, ready for future `16 KiB`/`64 KiB` AArch64 granules) with `User RO | NX | Normal-WB` permissions. It grants **zero authority** and holds immutable platform metadata on Cache Line 0 separated from the SeqLock-updated monotonic clock (`04-arch-hal-traps-and-scheduling.md`) on Cache Line 1.
 
 ```kyogre
 const SYSPAGE_VA:                   u64 = 0x0000_7FFF_FFFF_0000
-const SYSPAGE_MAGIC:                u64 = 0x47524F5553595331 // "GROUSYS1"
+const SYSPAGE_MAGIC:                u64 = 0x3130505359425552 // "RUBYSP01" (LE)
 const SYSPAGE_CLOCK_USERSPACE_SAFE: u32 = 1 << 0             // invariant TSC / CNTVCT_EL0 safe
 
-struct GroudonSysPage align 64 {
+struct RubySysPage align 64 {
     // Cache Line 0 (0x00..0x3F): Immutable boot & topology metadata
     magic:           u64,    // +0x00  SYSPAGE_MAGIC
     abi_version:     u32,    // +0x08  1
@@ -140,7 +140,7 @@ struct GroudonSysPage align 64 {
     clock_shift:     u32,    // +0x5C  fixed-point right shift
     reserved1:       u8[32], // +0x60  zero-initialized pad to 0x80
 }
-assert GroudonSysPage.SIZE == 128 // 2 x 64-byte cache lines
+assert RubySysPage.SIZE == 128 // 2 x 64-byte cache lines
 
 // Userspace SeqLock clock read
 // x86_64: lfence + rdtsc ordered before final lfence + clock_seq recheck
@@ -269,6 +269,6 @@ assert ChanMsgDesc.SIZE == 32
 ```
 
 ### The `Console` Pattern (Rotom & Shells — Zero Kernel PTY/Termios)
-Groudon has **no** kernel PTY subsystem, `/dev/ptmx`, or `termios` line discipline. A `Console` is a pure `(ByteStream, ChannelEnd)` pairing granted at `proc_spawn`: bidirectional `ByteStream` handles carry raw UTF-8 / ANSI bytes (stdin/stdout/stderr), while one `ChannelEnd` carries typed control frames (`CON_RESIZE { cols, rows, px_w, px_h }`, `CON_CANCEL` for cooperative `Ctrl-C`, `CON_HANGUP`, `CON_FOCUS`). Line editing, VT parsing, and job control remain 100% in userspace.
+Ruby has **no** kernel PTY subsystem, `/dev/ptmx`, or `termios` line discipline. A `Console` is a pure `(ByteStream, ChannelEnd)` pairing granted at `proc_spawn`: bidirectional `ByteStream` handles carry raw UTF-8 / ANSI bytes (stdin/stdout/stderr), while one `ChannelEnd` carries typed control frames (`CON_RESIZE { cols, rows, px_w, px_h }`, `CON_CANCEL` for cooperative `Ctrl-C`, `CON_HANGUP`, `CON_FOCUS`). Line editing, VT parsing, and job control remain 100% in userspace.
 
-**Cross-References:** `01-architecture-and-objects.md` (handles, rights, `proc_spawn`, errors) · `03-memory-and-vmm.md` (`VmSpace`/`VmObj`/`DmaBuf`, `copy_from_user`, `GroudonSysPage` map) · `04-arch-hal-traps-and-scheduling.md` (traps, `SeqLock`, futexes, `FaultRecord`) · `06-display-input-and-gpu.md` (`Device` leases, display/input, GPU submit) · `07-storage-fs-and-networking.md` (`Dir`/`File`, `fs_tx_*`, NIC queues).
+**Cross-References:** `01-architecture-and-objects.md` (handles, rights, `proc_spawn`, errors) · `03-memory-and-vmm.md` (`VmSpace`/`VmObj`/`DmaBuf`, `copy_from_user`, `RubySysPage` map) · `04-arch-hal-traps-and-scheduling.md` (traps, `SeqLock`, futexes, `FaultRecord`) · `06-display-input-and-gpu.md` (`Device` leases, display/input, GPU submit) · `07-storage-fs-and-networking.md` (`Dir`/`File`, `fs_tx_*`, NIC queues).

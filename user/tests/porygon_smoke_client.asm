@@ -22,9 +22,9 @@ import "user/lib/system_calls.asm" as usys
 import "user/lib/gfx/math.asm" as math
 import "user/lib/gfx/color.asm" as color
 import "user/lib/gfx/surface.asm" as surface
-import "user/lib/rayquaza/protocol.asm" as proto
-import "user/lib/rayquaza/client.asm" as window
-import "user/lib/rayquaza/runtime.asm" as rt
+import "user/lib/emerald/protocol.asm" as proto
+import "user/lib/emerald/client.asm" as window
+import "user/lib/emerald/runtime.asm" as rt
 
 export _start
 
@@ -91,9 +91,9 @@ end
 
 region rodata, alloc, align=8
     str_init_title:   byte "Smoke CSD", 0
-    str_app_id:       byte "groudon.smoke", 0
+    str_app_id:       byte "ruby.smoke", 0
     str_pfx_smoke:    byte "Smoke ", 0
-    str_clip_payload: byte "GroudonClip!", 0
+    str_clip_payload: byte "RubyClip!", 0
     str_clip_pfx:     byte "Clip:", 0
     str_drag_payload: byte "DropOK!", 0
     str_drop_pfx:     byte "Drop:", 0
@@ -671,7 +671,7 @@ region text, exec, align=16
                     elseif t0 == 'c' then
                         movi @a0, proto.HANDLE_WINDOW
                         addr @a1, str_clip_payload
-                        a2 = 12
+                        a2 = 9
                         invoke window.clipboard_set
                         movi @a0, proto.HANDLE_WINDOW
                         invoke window.clipboard_get
@@ -824,7 +824,7 @@ region text, exec, align=16
             mem32[a1 + proto.OpenRequest.surface_flags] = t0:32
             t0 = 9
             mem32[a1 + proto.OpenRequest.title_len] = t0:32
-            t0 = 13
+            t0 = 10
             mem32[a1 + proto.OpenRequest.app_id_len] = t0:32
 
             addr @a2, str_init_title
@@ -841,7 +841,7 @@ region text, exec, align=16
             a3 := a1
             a3 += proto.OpenRequest.app_id
             a0 = 0
-            while a0 <u 13 do
+            while a0 <u 10 do
                 t0 = mem8[a2 + a0]
                 mem8[a3 + a0] = t0
                 a0 += 1

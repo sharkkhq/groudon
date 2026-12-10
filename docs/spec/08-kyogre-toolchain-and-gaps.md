@@ -1,12 +1,12 @@
 # 08 — Kyogre Toolchain Strategy, std/ Audit & Gap Matrix
 
-> **Core Contract:** Groudon builds 100% from source with `kyogre` alone via a single-image `--emit bin` pipeline emitting strict W^X ELF64 kernel and UEFI PE32+ images, with zero external linkers, zero linker-script magic, whole-program `kyogre check --contracts` stack/SIMD/pin verification, and audited reuse of freestanding Layer-1 `kyogre/std/` modules.
+> **Core Contract:** Ruby builds 100% from source with `kyogre` alone via a single-image `--emit bin` pipeline emitting strict W^X ELF64 kernel and UEFI PE32+ images, with zero external linkers, zero linker-script magic, whole-program `kyogre check --contracts` stack/SIMD/pin verification, and audited reuse of freestanding Layer-1 `kyogre/std/` modules.
 
 ---
 
 ## 1. Single-Image `--emit bin` Build Pipeline (Zero Linker-Script Magic)
 
-Groudon produces its higher-half ELF64 kernel (`groudon.elf` via `std/abi/elf64.asm`), UEFI loaders (`BOOTX64.EFI` / `BOOTAA64.EFI` via `std/pe64.asm`), and fast CI direct-boot shims (`02-boot-and-platform.md`) directly from `kyogre --emit bin`.
+Ruby produces its higher-half ELF64 kernel (`ruby.exe` via `std/abi/elf64.asm`), UEFI loaders (`BOOTX64.EFI` / `BOOTAA64.EFI` via `std/pe64.asm`), and fast CI direct-boot shims (`02-boot-and-platform.md`) directly from `kyogre --emit bin`.
 
 | Criterion | `--emit bin` (Locked Primary) | `--emit obj` + `lld` Script (Optional Debug) |
 | :--- | :--- | :--- |
@@ -28,10 +28,10 @@ Groudon produces its higher-half ELF64 kernel (`groudon.elf` via `std/abi/elf64.
 
 | Artifact | Entry Module | Emitter | Format & Layout Invariants |
 | :--- | :--- | :--- | :--- |
-| `groudon-{x64,arm64}.elf` | `src/spine.asm` | `std/abi/elf64.asm` | ELF64 @ `0xFFFF_FFFF_8000_0000`, 3 W^X `PT_LOAD` (4 KiB gap), `nobits` `.bss`, non-exec `PT_GNU_STACK` |
+| `ruby-{x64,arm64}.exe` | `src/spine.asm` | `std/abi/elf64.asm` | ELF64 @ `0xFFFF_FFFF_8000_0000`, 3 W^X `PT_LOAD` (4 KiB gap), `nobits` `.bss`, non-exec `PT_GNU_STACK` |
 | `BOOTX64.EFI` / `BOOTAA64.EFI` | `boot/uefi/{x86_64,aarch64}.asm` | `std/pe64.asm` | PE32+ `Subsystem = 10` (`EFI_APPLICATION`), 100% PIC + minimal valid `.reloc` block (`02-boot-and-platform.md`) |
-| `groudon-pvh.elf` / `Image` | `boot/direct/{x86_64_pvh,aarch64_fdt}.asm` | `std/abi/elf64.asm` / raw | QEMU `-kernel` CI shims (~80 ms boot); emit identical `GroudonBootInfo` v1 |
-| `groudon.debug.elf` *(opt)* | `src/spine.asm` | `--emit obj` + `lld` | Non-gating secondary target for GDB `.symtab`/DWARF alongside Defogger |
+| `ruby-pvh.elf` / `Image` | `boot/direct/{x86_64_pvh,aarch64_fdt}.asm` | `std/abi/elf64.asm` / raw | QEMU `-kernel` CI shims (~80 ms boot); emit identical `RubyBootInfo` v1 |
+| `ruby.debug.elf` *(opt)* | `src/spine.asm` | `--emit obj` + `lld` | Non-gating secondary target for GDB `.symtab`/DWARF alongside Defogger |
 
 ```kyogre
 // src/spine.asm -- root composition spine (above L0..L5) for single-image higher-half ELF64
@@ -89,7 +89,7 @@ Every kernel source module obeys two structural invariants enforced automaticall
 
 | Layer | Directory | Allowed Imports | Responsibilities & Contents |
 | :---: | :--- | :--- | :--- |
-| **`L0`** | `src/l0_abi/` | `std/types.asm` | Constants, 18 canonical error codes, `GroudonBootInfo`, `GroudonSysPage`, `Handle`, syscall numbers, wire structs (**0 bytes emitted**) |
+| **`L0`** | `src/l0_abi/` | `std/types.asm` | Constants, 18 canonical error codes, `RubyBootInfo`, `RubySysPage`, `Handle`, syscall numbers, wire structs (**0 bytes emitted**) |
 | **`L1`** | `src/l1_hal/` | `L0`, Layer-1 `std/` | `arch/{x86_64,aarch64}/` boot entry, paging/TLB, GDT/IDT/`VBAR_EL1`, APIC/GICv3, timers, `uaccess.asm`, `fpu.asm`, MMIO barriers, SMP trampolines |
 | **`L2`** | `src/l2_mm/` | `L0..L1`, Layer-1 `std/` | PMM buddy + per-CPU magazines, VMM (`VmSpace`/`VmObj`/`DmaBuf`), `std/slab.asm` & `std/arena.asm` wrappers, zero-overcommit accounting (`03-memory-and-vmm.md`) |
 | **`L3`** | `src/l3_core/` | `L0..L2`, Layer-1 `std/` | `Job`, `Proc`, `Thread`, `CpuLocal`, job-fair SMP scheduler, `SpinLock`/`WaitQueue`/futex, handle table, `Port`, `ChannelEnd`, `ByteStream` (`04-arch-hal-traps-and-scheduling.md`) |
@@ -113,7 +113,7 @@ Every kernel source module obeys two structural invariants enforced automaticall
 
 ## 4. Freestanding `kyogre/std/` Audit (Symbol-Verified Reuse Matrix)
 
-Groudon reuses audited Layer-1 freestanding modules from `sharkkhq/kyogre/std/` to keep total kernel LOC tight (`10-simplicity-and-complexity-budget.md`). Every module is classified strictly by register class (`no_simd`), OS independence, and bounded stack depth:
+Ruby reuses audited Layer-1 freestanding modules from `sharkkhq/kyogre/std/` to keep total kernel LOC tight (`10-simplicity-and-complexity-budget.md`). Every module is classified strictly by register class (`no_simd`), OS independence, and bounded stack depth:
 
 | `kyogre/std/` Module | Disposition | Kernel Usage & Verified Constraints |
 | :--- | :--- | :--- |
@@ -177,7 +177,7 @@ Every commit runs four deterministic static gates prior to QEMU boot tests (`09-
 
 1. **Contract, Stack & Register Gate (`G1`):** `kyogre check --target sysv_x64,aapcs64 --contracts` passes cleanly across **all** root entries (syscalls, IRQs, exceptions, kernel threads, and distinct IST1/IST2/IST3 emergency stacks), proving `max(syscall_stack) + max(irq_stack) + 2 * sizeof(TrapFrame) <= 12 KiB` (`04-arch-hal-traps-and-scheduling.md`), zero vector opcodes outside `fpu.asm`, and pinned `r15`/`x28` safety (`GAP-K3`, `GAP-K4`). Raw trap/IRQ/syscall stubs (`arch/*/traps.asm`) are **NOT** excluded: during `M1` (before upstream `naked` lands), every raw entry stub carries an explicit audited stack summary verified in CI and included in the whole-program `G1` proof.
 2. **Acyclic Layer & Zero-Byte-On-Import Gate:** Static DAG lint verifies strict `L0`→`L5` import order (`L5` imports strictly `L0..L4`; `src/spine.asm` is the sole composition root above `L0`–`L5` importing `L0..L5`) and confirms every module emits `0` bytes outside named `region` blocks.
-3. **Binary W^X & PE32+ Header Gate:** Post-build inspector runs the ELF64 W^X gate from **`M0`** (verifying `groudon.elf` has zero `PF_W|PF_X` `PT_LOAD` segments, 4 KiB page separation across `.text`/`.rodata`/`.data`, non-exec `PT_GNU_STACK`, and zero `.got`/`.plt`), while the PE32+ header gate activates at **`M2`** when UEFI bootloaders enter the build (verifying `BOOTX64.EFI`/`BOOTAA64.EFI` carry `Subsystem = 10` plus a valid `.reloc` entry; `02-boot-and-platform.md`, `09-bringup-milestones-and-verification.md`).
+3. **Binary W^X & PE32+ Header Gate:** Post-build inspector runs the ELF64 W^X gate from **`M0`** (verifying `ruby.exe` has zero `PF_W|PF_X` `PT_LOAD` segments, 4 KiB page separation across `.text`/`.rodata`/`.data`, non-exec `PT_GNU_STACK`, and zero `.got`/`.plt`), while the PE32+ header gate activates at **`M2`** when UEFI bootloaders enter the build (verifying `BOOTX64.EFI`/`BOOTAA64.EFI` carry `Subsystem = 10` plus a valid `.reloc` entry; `02-boot-and-platform.md`, `09-bringup-milestones-and-verification.md`).
 4. **Stdlib Isolation Gate:** Rejects imports of `std/simd/*`, `std/os/*`, `std/net/*`, `std/crypto/*`, or `std/slab.asm`'s `region linux`, and verifies zero `std/mem.asm` invocations on MMIO pointers (`03-memory-and-vmm.md`).
 
 ### Canonical Build & Check Invocations
@@ -187,8 +187,8 @@ Every commit runs four deterministic static gates prior to QEMU boot tests (`09-
 kyogre check src/spine.asm --target sysv_x64,aapcs64 --contracts
 
 # 2. Primary production & CI kernel images (single-image W^X ELF64 + dead-code prune)
-kyogre build src/spine.asm --target sysv_x64  --emit bin --prune -o build/groudon-x64.elf
-kyogre build src/spine.asm --target aapcs64   --emit bin --prune -o build/groudon-arm64.elf
+kyogre build src/spine.asm --target sysv_x64  --emit bin --prune -o build/ruby-x64.exe
+kyogre build src/spine.asm --target aapcs64   --emit bin --prune -o build/ruby-arm64.exe
 
 # 3. Production UEFI PE32+ loaders (100% PIC, Subsystem = 10, minimal .reloc; active from M2)
 kyogre build boot/uefi/x86_64.asm  --target sysv_x64 --emit bin --prune -o build/BOOTX64.EFI

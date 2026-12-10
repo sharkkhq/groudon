@@ -64,10 +64,10 @@ region rdata, align=8
     guid_acpi20:     qword 0x11d3e4f18868e871, 0x81883cc7800022bc
     guid_acpi10:     qword 0x11d32d88eb9d2d30, 0x4dc13f279000169a
     guid_fdt:        qword 0x41a5f19cb1b621d5, 0xe0aa692c15d90b83
-    // EFI_MEMORY_TYPE (0..15) -> GroudonMemRegion.kind
+    // EFI_MEMORY_TYPE (0..15) -> RubyMemRegion.kind
     // 0:RES, 1-2:BOOT_RECLAIM, 3-4:USABLE, 5-6:RES(Runtime), 7:USABLE, 8:RES, 9:ACPI_RECLAIM, 10:ACPI_NVS, 11-12:MMIO, 13-15:RES
     efi_kind_tbl:    byte 2, 6, 6, 1, 1, 2, 2, 1, 2, 3, 4, 5, 5, 2, 2, 2
-    wstr_kernel:     word '\\', 'g', 'r', 'o', 'u', 'd', 'o', 'n', '.', 'g', 'e', 'x', 0
+    wstr_kernel:     word '\\', 'r', 'u', 'b', 'y', '.', 'e', 'x', 'e', 0
     wstr_initrd:     word '\\', 'i', 'n', 'i', 't', 'r', 'd', '.', 'l', 'z', '4', 0
     wstr_cmdline:    word '\\', 'c', 'm', 'd', 'l', 'i', 'n', 'e', '.', 't', 'x', 't', 0
     str_psci:        byte "psci", 0
@@ -294,26 +294,26 @@ region text
 
                     if cnt ~= 0 then
                         prev = out
-                        prev -= bi.GroudonMemRegion.SIZE
-                        tmp:32 = mem32[prev + bi.GroudonMemRegion.kind]
+                        prev -= bi.RubyMemRegion.SIZE
+                        tmp:32 = mem32[prev + bi.RubyMemRegion.kind]
                         if tmp:32 == kind:32 then
-                            tmp = mem64[prev + bi.GroudonMemRegion.base]
-                            r0 = mem64[prev + bi.GroudonMemRegion.len]
+                            tmp = mem64[prev + bi.RubyMemRegion.base]
+                            r0 = mem64[prev + bi.RubyMemRegion.len]
                             tmp += r0
                             if tmp == base_v then
                                 len_v += r0
-                                mem64[prev + bi.GroudonMemRegion.len] = len_v
+                                mem64[prev + bi.RubyMemRegion.len] = len_v
                                 goto .next_d
                             end
                         end
                     end
                     if cnt <u gl.BOOT_MMAP_CAP then
-                        mem64[out + bi.GroudonMemRegion.base] = base_v
-                        mem64[out + bi.GroudonMemRegion.len] = len_v
-                        mem32[out + bi.GroudonMemRegion.kind] = kind:32
+                        mem64[out + bi.RubyMemRegion.base] = base_v
+                        mem64[out + bi.RubyMemRegion.len] = len_v
+                        mem32[out + bi.RubyMemRegion.kind] = kind:32
                         tmp = 0
-                        mem32[out + bi.GroudonMemRegion.flags] = tmp:32
-                        out += bi.GroudonMemRegion.SIZE
+                        mem32[out + bi.RubyMemRegion.flags] = tmp:32
+                        out += bi.RubyMemRegion.SIZE
                         cnt += 1
                     end
                 .next_d:
@@ -623,16 +623,16 @@ region text
                                         end
                                     end
                                     if t1 ~= bi.UART_KIND_NONE then
-                                        mem64[binfo + bi.GroudonBootInfo.uart_addr] = a2
-                                        mem32[binfo + bi.GroudonBootInfo.uart_kind] = t1:32
-                                        a0 = mem64[binfo + bi.GroudonBootInfo.flags]
+                                        mem64[binfo + bi.RubyBootInfo.uart_addr] = a2
+                                        mem32[binfo + bi.RubyBootInfo.uart_kind] = t1:32
+                                        a0 = mem64[binfo + bi.RubyBootInfo.flags]
                                         if t1 == bi.UART_KIND_NS16550_PIO then
                                             t0 = ~bi.BOOT_FLAG_UART_MMIO
                                             a0 &= t0
                                         else
                                             a0 |= bi.BOOT_FLAG_UART_MMIO
                                         end
-                                        mem64[binfo + bi.GroudonBootInfo.flags] = a0
+                                        mem64[binfo + bi.RubyBootInfo.flags] = a0
                                         pmask |= 1
                                     end
                                 end
@@ -656,7 +656,7 @@ region text
                                     a1 = a0
                                     a1 &= 1
                                     if a1 ~= 0 then
-                                        t1 = mem64[binfo + bi.GroudonBootInfo.flags]
+                                        t1 = mem64[binfo + bi.RubyBootInfo.flags]
                                         a0 &= 2
                                         if a0 ~= 0 then
                                             t1 |= bi.BOOT_FLAG_PSCI_HVC
@@ -664,7 +664,7 @@ region text
                                             a2 = ~bi.BOOT_FLAG_PSCI_HVC
                                             t1 &= a2
                                         end
-                                        mem64[binfo + bi.GroudonBootInfo.flags] = t1
+                                        mem64[binfo + bi.RubyBootInfo.flags] = t1
                                         pmask |= 2
                                     end
                                 end
@@ -700,11 +700,11 @@ region text
             if t0 ~= 0 then
                 if ukind ~= 0 then
                     if ubase ~= 0 then
-                        mem64[binfo + bi.GroudonBootInfo.uart_addr] = ubase
-                        mem32[binfo + bi.GroudonBootInfo.uart_kind] = ukind:32
-                        t0 = mem64[binfo + bi.GroudonBootInfo.flags]
+                        mem64[binfo + bi.RubyBootInfo.uart_addr] = ubase
+                        mem32[binfo + bi.RubyBootInfo.uart_kind] = ukind:32
+                        t0 = mem64[binfo + bi.RubyBootInfo.flags]
                         t0 |= bi.BOOT_FLAG_UART_MMIO
-                        mem64[binfo + bi.GroudonBootInfo.flags] = t0
+                        mem64[binfo + bi.RubyBootInfo.flags] = t0
                         t1 = ~1
                         need &= t1
                     end
@@ -757,14 +757,14 @@ region text
             end
             endp -= pa
             orig_cnt := cnt
-            m = bi.GroudonMemRegion.SIZE
+            m = bi.RubyMemRegion.SIZE
             cnt *= m
             arr += cnt
-            mem64[arr + bi.GroudonMemRegion.base] = pa
-            mem64[arr + bi.GroudonMemRegion.len] = endp
-            mem32[arr + bi.GroudonMemRegion.kind] = kind:32
+            mem64[arr + bi.RubyMemRegion.base] = pa
+            mem64[arr + bi.RubyMemRegion.len] = endp
+            mem32[arr + bi.RubyMemRegion.kind] = kind:32
             m = 0
-            mem32[arr + bi.GroudonMemRegion.flags] = m:32
+            mem32[arr + bi.RubyMemRegion.flags] = m:32
             res = orig_cnt
             res += 1
             ret
@@ -1105,9 +1105,9 @@ region text
                                     invoke uefi_cstr_eq
                                     if r0 ~= 0 then
                                         a2 = mem64[stack + frame.binfo]
-                                        t0 = mem64[a2 + bi.GroudonBootInfo.flags]
+                                        t0 = mem64[a2 + bi.RubyBootInfo.flags]
                                         t0 |= bi.BOOT_FLAG_PSCI_HVC
-                                        mem64[a2 + bi.GroudonBootInfo.flags] = t0
+                                        mem64[a2 + bi.RubyBootInfo.flags] = t0
                                         t0 = mem64[stack + frame.need]
                                         t1 = ~2
                                         t0 &= t1
@@ -1122,10 +1122,10 @@ region text
                                     invoke uefi_cstr_eq
                                     if r0 ~= 0 then
                                         a2 = mem64[stack + frame.binfo]
-                                        t0 = mem64[a2 + bi.GroudonBootInfo.flags]
+                                        t0 = mem64[a2 + bi.RubyBootInfo.flags]
                                         t1 = ~bi.BOOT_FLAG_PSCI_HVC
                                         t0 &= t1
-                                        mem64[a2 + bi.GroudonBootInfo.flags] = t0
+                                        mem64[a2 + bi.RubyBootInfo.flags] = t0
                                         t0 = mem64[stack + frame.need]
                                         t1 = ~2
                                         t0 &= t1
@@ -1237,18 +1237,18 @@ region text
                 a0 = UEFI_IS_ARM64
                 if a0 == 0 then
                     t0 = bi.BOOT_FLAG_UEFI
-                    mem64[binfo + bi.GroudonBootInfo.flags] = t0
+                    mem64[binfo + bi.RubyBootInfo.flags] = t0
                     t0 = 0x3f8
-                    mem64[binfo + bi.GroudonBootInfo.uart_addr] = t0
+                    mem64[binfo + bi.RubyBootInfo.uart_addr] = t0
                     t0 = bi.UART_KIND_NS16550_PIO
-                    mem32[binfo + bi.GroudonBootInfo.uart_kind] = t0:32
+                    mem32[binfo + bi.RubyBootInfo.uart_kind] = t0:32
                 else
                     t0 = bi.BOOT_FLAG_UEFI
-                    mem64[binfo + bi.GroudonBootInfo.flags] = t0
+                    mem64[binfo + bi.RubyBootInfo.flags] = t0
                     t0 = 0
-                    mem64[binfo + bi.GroudonBootInfo.uart_addr] = t0
+                    mem64[binfo + bi.RubyBootInfo.uart_addr] = t0
                     t0 = bi.UART_KIND_NONE
-                    mem32[binfo + bi.GroudonBootInfo.uart_kind] = t0:32
+                    mem32[binfo + bi.RubyBootInfo.uart_kind] = t0:32
                 end
 
                 // 2. Scan ConfigurationTable for ACPI 2.0 (preferred), ACPI 1.0 fallback, and FDT
@@ -1261,23 +1261,23 @@ region text
                     invoke guid_eq
                     if r0 ~= 0 then
                         t0 = mem64[a5 + 16]
-                        mem64[binfo + bi.GroudonBootInfo.rsdp_phys] = t0
-                        t0 = mem64[binfo + bi.GroudonBootInfo.flags]
+                        mem64[binfo + bi.RubyBootInfo.rsdp_phys] = t0
+                        t0 = mem64[binfo + bi.RubyBootInfo.flags]
                         t0 |= bi.BOOT_FLAG_ACPI
-                        mem64[binfo + bi.GroudonBootInfo.flags] = t0
+                        mem64[binfo + bi.RubyBootInfo.flags] = t0
                         goto .next_cfg
                     end
                     a0 := a5
                     addr @a1, guid_acpi10
                     invoke guid_eq
                     if r0 ~= 0 then
-                        t0 = mem64[binfo + bi.GroudonBootInfo.rsdp_phys]
+                        t0 = mem64[binfo + bi.RubyBootInfo.rsdp_phys]
                         if t0 == 0 then
                             t0 = mem64[a5 + 16]
-                            mem64[binfo + bi.GroudonBootInfo.rsdp_phys] = t0
-                            t0 = mem64[binfo + bi.GroudonBootInfo.flags]
+                            mem64[binfo + bi.RubyBootInfo.rsdp_phys] = t0
+                            t0 = mem64[binfo + bi.RubyBootInfo.flags]
                             t0 |= bi.BOOT_FLAG_ACPI
-                            mem64[binfo + bi.GroudonBootInfo.flags] = t0
+                            mem64[binfo + bi.RubyBootInfo.flags] = t0
                         end
                         goto .next_cfg
                     end
@@ -1290,17 +1290,17 @@ region text
                             t1:32 = mem32[t0]
                             movi @a2, 0xedfe0dd0
                             if t1:32 == a2:32 then
-                                mem64[binfo + bi.GroudonBootInfo.dtb_phys] = t0
+                                mem64[binfo + bi.RubyBootInfo.dtb_phys] = t0
                                 a2:32 = mem32[t0 + 4]
                                 if_arch x86
                                     bswap @a2:32
                                 elseif_arch aarch64
                                     rev @a2:32, @a2:32
                                 end
-                                mem64[binfo + bi.GroudonBootInfo.dtb_size] = a2
-                                t0 = mem64[binfo + bi.GroudonBootInfo.flags]
+                                mem64[binfo + bi.RubyBootInfo.dtb_size] = a2
+                                t0 = mem64[binfo + bi.RubyBootInfo.flags]
                                 t0 |= bi.BOOT_FLAG_DTB
-                                mem64[binfo + bi.GroudonBootInfo.flags] = t0
+                                mem64[binfo + bi.RubyBootInfo.flags] = t0
                             end
                         end
                     end
@@ -1312,13 +1312,13 @@ region text
                 // 2b. Probe real UART & PSCI conduit from ACPI (SPCR/FADT) and FDT fallback
                 t0 = 0
                 mem64[stack + frame.dver] = t0
-                a0 = mem64[binfo + bi.GroudonBootInfo.rsdp_phys]
+                a0 = mem64[binfo + bi.RubyBootInfo.rsdp_phys]
                 if a0 ~= 0 then
                     a1 := binfo
                     invoke uefi_probe_acpi
                     mem64[stack + frame.dver] = r0
                 end
-                a0 = mem64[binfo + bi.GroudonBootInfo.dtb_phys]
+                a0 = mem64[binfo + bi.RubyBootInfo.dtb_phys]
                 if a0 ~= 0 then
                     t0 = mem64[stack + frame.dver]
                     a2 = 1
@@ -1410,18 +1410,18 @@ region text
                                                             a0 = a1
                                                             a0 *= t1
                                                             if a0 <=u a4 then
-                                                                mem64[binfo + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.phys] = a3
-                                                                mem64[binfo + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.size] = a4
-                                                                mem32[binfo + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.width] = a5:32
-                                                                mem32[binfo + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.height] = t1:32
-                                                                mem32[binfo + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.pitch] = a1:32
+                                                                mem64[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.phys] = a3
+                                                                mem64[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.size] = a4
+                                                                mem32[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.width] = a5:32
+                                                                mem32[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.height] = t1:32
+                                                                mem32[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.pitch] = a1:32
                                                                 a0 = 32
-                                                                mem16[binfo + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.bpp] = a0
+                                                                mem16[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.bpp] = a0
                                                                 a0 = mem64[stack + frame.dver]
-                                                                mem16[binfo + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.format] = a0
-                                                                t0 = mem64[binfo + bi.GroudonBootInfo.flags]
+                                                                mem16[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.format] = a0
+                                                                t0 = mem64[binfo + bi.RubyBootInfo.flags]
                                                                 t0 |= bi.BOOT_FLAG_FB
-                                                                mem64[binfo + bi.GroudonBootInfo.flags] = t0
+                                                                mem64[binfo + bi.RubyBootInfo.flags] = t0
                                                                 goto .gop_done
                                                             end
                                                         end
@@ -1472,7 +1472,7 @@ region text
                     goto .err
                 end
 
-                // 5. Read & validate \groudon.gex via std/gex.asm, allocate kphys, copy segments
+                // 5. Read & validate \ruby.exe via std/gex.asm, allocate kphys, copy segments
                 a0 := bs
                 a1 = mem64[stack + frame.root]
                 addr @a2, wstr_kernel
@@ -1518,8 +1518,8 @@ region text
                 addr @a2, wstr_initrd
                 invoke efi_read_file
                 if r0 ~= 0 then
-                    mem64[binfo + bi.GroudonBootInfo.initrd_phys] = r0
-                    mem64[binfo + bi.GroudonBootInfo.initrd_size] = r1
+                    mem64[binfo + bi.RubyBootInfo.initrd_phys] = r0
+                    mem64[binfo + bi.RubyBootInfo.initrd_size] = r1
                 end
                 a0 := bs
                 a1 = mem64[stack + frame.root]
@@ -1545,8 +1545,8 @@ region text
                     t0 = 0
                     mem8[a2 + a3] = t0
                     if a3 ~= 0 then
-                        mem64[binfo + bi.GroudonBootInfo.cmdline_phys] = a2
-                        mem64[binfo + bi.GroudonBootInfo.cmdline_len] = a3
+                        mem64[binfo + bi.RubyBootInfo.cmdline_phys] = a2
+                        mem64[binfo + bi.RubyBootInfo.cmdline_len] = a3
                     end
                 end
                 a1 = mem64[stack + frame.root]
@@ -1668,24 +1668,24 @@ region text
                 invoke gl.mmap_carve
                 mem64[stack + frame.mcnt] = r0
 
-                a4 = mem64[binfo + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.size]
+                a4 = mem64[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.size]
                 if a4 ~= 0 then
                     movi @a0, SCRATCH_MMAP_OFF
                     a0 += scratch
                     a1 = mem64[stack + frame.mcnt]
                     a2 = gl.BOOT_MMAP_CAP
-                    a3 = mem64[binfo + bi.GroudonBootInfo.fb + bi.GroudonFramebuffer.phys]
+                    a3 = mem64[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.phys]
                     a5 = bi.MEM_REGION_FRAMEBUFFER
                     invoke gl.mmap_carve
                     mem64[stack + frame.mcnt] = r0
                 end
                 // Protect DTB as BOOT_RECLAIM without downgrading higher-precedence RESERVED/ACPI_NVS regions
-                a3 = mem64[binfo + bi.GroudonBootInfo.dtb_size]
+                a3 = mem64[binfo + bi.RubyBootInfo.dtb_size]
                 if a3 ~= 0 then
                     movi @a0, SCRATCH_MMAP_OFF
                     a0 += scratch
                     a1 = mem64[stack + frame.mcnt]
-                    a2 = mem64[binfo + bi.GroudonBootInfo.dtb_phys]
+                    a2 = mem64[binfo + bi.RubyBootInfo.dtb_phys]
                     a4 = bi.MEM_REGION_BOOT_RECLAIM
                     invoke uefi_protect_range
                     a1 := r0
@@ -1716,7 +1716,7 @@ region text
                 mem64[stack + frame.mkey] = r1
 
                 // Ensure rsdp_phys page(s) remain HHDM-accessible (RO+NX) even if placed outside RAM
-                a3 = mem64[binfo + bi.GroudonBootInfo.rsdp_phys]
+                a3 = mem64[binfo + bi.RubyBootInfo.rsdp_phys]
                 if a3 ~= 0 then
                     t0 = a3
                     t0 += 36
@@ -1727,7 +1727,7 @@ region text
                             movi @t1, typ.PAGE_MASK
                             a3 &= t1
                             t0 &= t1
-                            movi @a4, typ.GROUDON_HHDM_LIMIT
+                            movi @a4, typ.RUBY_HHDM_LIMIT
                             if t0 <=u a4 then
                                 a4 = t0
                                 a4 -= a3
@@ -1735,7 +1735,7 @@ region text
                                     movi @a0, SCRATCH_PT_DESC_OFF
                                     a0 += scratch
                                     a1 = mem64[stack + frame.msz]
-                                    movi @a2, typ.GROUDON_HHDM_BASE
+                                    movi @a2, typ.RUBY_HHDM_BASE
                                     a2 += a3
                                     movi @a5, bpt.PT_RO_NX_LEAF
                                     invoke bpt.pt_map_range
@@ -1749,17 +1749,17 @@ region text
                 end
 
                 // Map early UART fixmap ONLY if a real MMIO UART address was discovered
-                t0 = mem64[binfo + bi.GroudonBootInfo.flags]
+                t0 = mem64[binfo + bi.RubyBootInfo.flags]
                 t0 &= bi.BOOT_FLAG_UART_MMIO
                 if t0 ~= 0 then
-                    a3 = mem64[binfo + bi.GroudonBootInfo.uart_addr]
+                    a3 = mem64[binfo + bi.RubyBootInfo.uart_addr]
                     if a3 ~= 0 then
                         movi @t0, typ.PAGE_MASK
                         a3 &= t0
                         movi @a0, SCRATCH_PT_DESC_OFF
                         a0 += scratch
                         a1 = mem64[stack + frame.msz]
-                        movi @a2, typ.GROUDON_EARLY_UART_VA
+                        movi @a2, typ.RUBY_EARLY_UART_VA
                         a4 = typ.PAGE_SIZE
                         movi @a5, bpt.PT_DEV_LEAF
                         invoke bpt.pt_map_range
@@ -1769,7 +1769,7 @@ region text
                     end
                 end
 
-                // 8. Finalize GroudonBootInfo v1 & return handoff descriptors to arch entry
+                // 8. Finalize RubyBootInfo v1 & return handoff descriptors to arch entry
                 a0 := binfo
                 a1 := kphys
                 a2 = mem64[stack + frame.ksize]
@@ -1781,12 +1781,12 @@ region text
                 a4 = mem64[stack + frame.hout]
                 a0 = mem64[stack + frame.msz]
                 mem64[a4 + 0] = a0
-                movi @a1, typ.GROUDON_HHDM_BASE
+                movi @a1, typ.RUBY_HHDM_BASE
                 a1 += binfo
                 mem64[a4 + 8] = a1
                 movi @a2, SCRATCH_KSTACK_TOP_OFF
                 a2 += scratch
-                movi @t0, typ.GROUDON_HHDM_BASE
+                movi @t0, typ.RUBY_HHDM_BASE
                 a2 += t0
                 mem64[a4 + 16] = a2
                 a3 = mem64[stack + frame.entry_va]

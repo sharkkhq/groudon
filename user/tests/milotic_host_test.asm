@@ -5,14 +5,14 @@
 // Verifies:
 //   1. UIML Positive (all 24 Spec 15 tags, comments, entities, dynamic tree ops) & Negative (BOM, bare CR,
 //      unknown tag, unclosed tag, mismatched tag, unquoted attr, duplicate attr, text in <box>, depth > 32)
-//   2. CSS Positive (real assets/rayquaza/styles/system.css + app override, states, >, Light/Dark, all 8 Aqua accents)
+//   2. CSS Positive (real assets/emerald/styles/system.css + app override, states, >, Light/Dark, all 8 Aqua accents)
 //      & Negative (descendant, +, :has, @media, unknown prop)
 //   3. 2-Pass Layout Geometry (Flex row/col, gap, justify:between, grow 1:2, grid-columns, split-pane, stack,
 //      border-box padding/margin at 1.0x AND 2.0x Retina scale)
 //   4. Interaction & Press-Tracking (hover, press+release inside commit, press+drag-out+release cancel,
 //      switch toggle, mode-buttons selection, slider drag, Tab focus cycling, HeaderBar close/max/move,
 //      8-edge resize, per-node dirty rects)
-//   5. Real Pixel Rendering with fonts.gfnt + core_icons.gvp + system.css in Light & Dark modes,
+//   5. Real Pixel Rendering with fonts.glyf + core_icons.vpk + system.css in Light & Dark modes,
 //      writing /tmp/opencode/milotic_light.ppm and /tmp/opencode/milotic_dark.ppm
 
 org 0x400000
@@ -28,8 +28,8 @@ import "user/lib/gfx/color.asm" as color
 import "user/lib/gfx/surface.asm" as surf
 import "user/lib/gfx/blur_shadow.asm" as effects
 import "user/lib/gfx/font.asm" as font
-import "user/gvec/vector.asm" as vec
-import "user/lib/rayquaza/protocol.asm" as proto
+import "user/vex/vector.asm" as vec
+import "user/lib/emerald/protocol.asm" as proto
 import "user/lib/milotic/types.asm" as mtypes
 import "user/lib/milotic/uiml.asm" as muiml
 import "user/lib/milotic/css.asm" as mcss
@@ -415,7 +415,7 @@ test_css_suite:
     push r12
     push r13
 
-    // Load real assets/rayquaza/styles/system.css from disk
+    // Load real assets/emerald/styles/system.css from disk
     lea rdi, [rip + s_syscss_path]
     lea rsi, [rip + css_file_buf]
     mov edx, CSS_BUF_CAP
@@ -1150,7 +1150,7 @@ test_render_suite:
     push r12
     push r13
 
-    // Load real assets/rayquaza/icons/core_icons.gvp
+    // Load real assets/emerald/icons/core_icons.vpk
     lea rdi, [rip + s_icons_path]
     lea rsi, [rip + icons_buf]
     mov edx, ICONS_CAP
@@ -1169,7 +1169,7 @@ test_render_suite:
     test rax, rax
     jnz .fail
 
-    // Initialize PaintContext with REAL FontService + REAL core_icons.gvp + scratch arena
+    // Initialize PaintContext with REAL FontService + REAL core_icons.vpk + scratch arena
     lea rdi, [rip + paint_ctx]
     lea rax, [rip + fb_surf]
     mov qword [rdi + mtypes.PaintContext.surface], rax
@@ -4209,7 +4209,7 @@ test_wave1b_cursors_suite:
 _start:
     and rsp, -16
 
-    // Load real assets/rayquaza/fonts/fonts.gfnt & initialize FontService once
+    // Load real assets/emerald/fonts/fonts.glyf & initialize FontService once
     lea rdi, [rip + s_font_path]
     lea rsi, [rip + font_pack_buf]
     mov edx, FONT_CAP
@@ -4322,12 +4322,12 @@ s_sum_mid:      byte " passed, "
 s_sum_mid_end:
 s_sum_end:      byte " failed", 10
 s_sum_end_end:
-s_fatal_assets: byte "[FATAL] Failed to load fonts.gfnt!", 10
+s_fatal_assets: byte "[FATAL] Failed to load fonts.glyf!", 10
 s_fatal_assets_end:
 
-s_font_path:    byte "assets/rayquaza/fonts/fonts.gfnt", 0
-s_icons_path:   byte "assets/rayquaza/icons/core_icons.gvp", 0
-s_syscss_path:  byte "assets/rayquaza/styles/system.css", 0
+s_font_path:    byte "assets/emerald/fonts/fonts.glyf", 0
+s_icons_path:   byte "assets/emerald/icons/core_icons.vpk", 0
+s_syscss_path:  byte "assets/emerald/styles/system.css", 0
 s_ppm_light:    byte "/tmp/opencode/milotic_light.ppm", 0
 s_ppm_dark:     byte "/tmp/opencode/milotic_dark.ppm", 0
 
@@ -4343,7 +4343,7 @@ t_layout:       byte "3.  2-Pass Layout Geometry (Flex grow/justify/gap, Grid, S
 t_layout_end:
 t_interact:     byte "4.  Interaction & Press-Tracking (hover, commit/cancel, switch, mode-buttons, slider, Tab, CSD chrome, resize, dirty)"
 t_interact_end:
-t_render:       byte "5.  Real Pixel Rendering (fonts.gfnt + core_icons.gvp + system.css Light & Dark -> PPM)"
+t_render:       byte "5.  Real Pixel Rendering (fonts.glyf + core_icons.vpk + system.css Light & Dark -> PPM)"
 t_render_end:
 t_p8_dyn:       byte "6.  Plan 08 Dynamic Tree (20x add/clear zero arena leak, set_icon, set_disabled, set_tooltip)"
 t_p8_dyn_end:
@@ -4443,7 +4443,7 @@ cls_badge:      byte "badge"
 
 // Full 24-tag Pantheon Showcase UIML document
 uiml_pantheon:
-    byte "<!-- Rayquaza / Milotic 24-Tag Pantheon Showcase -->", 10
+    byte "<!-- Emerald / Milotic 24-Tag Pantheon Showcase -->", 10
     byte "<window title=\"System Settings\" width=\"800\" height=\"520\" resizable=\"true\">", 10
     byte "  <header-bar>", 10
     byte "    <back-button slot=\"start\" label=\"All Settings\" on-click=\"on_back\"/>", 10
@@ -4485,13 +4485,13 @@ uiml_pantheon:
     byte "            </box>", 10
     byte "            <box class=\"card\">", 10
     byte "              <grid columns=\"2\" gap=\"12\">", 10
-    byte "                <text-field value=\"Rayquaza Workstation\" placeholder=\"Hostname\"/>", 10
+    byte "                <text-field value=\"Emerald Workstation\" placeholder=\"Hostname\"/>", 10
     byte "                <spin-button min=\"1\" max=\"16\" step=\"1\" value=\"4\"/>", 10
     byte "                <slider id=\"main-slider\" min=\"0\" max=\"100\" value=\"42\" on-change=\"on_slide\"/>", 10
     byte "                <progress-bar fraction=\"0.68\"/>", 10
     byte "              </grid>", 10
     byte "              <box class=\"row spaced\">", 10
-    byte "                <vector src=\"logo.gvec\" width=\"24\" height=\"24\"/>", 10
+    byte "                <vector src=\"logo.vex\" width=\"24\" height=\"24\"/>", 10
     byte "                <canvas width=\"24\" height=\"24\"/>", 10
     byte "                <box id=\"dyn-box\" class=\"linked\">", 10
     byte "                  <button>Back</button>", 10

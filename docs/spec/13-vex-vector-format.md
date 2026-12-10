@@ -1,14 +1,14 @@
-# 13 — GVEC v1: Native Vector Graphics Format
+# 13 — VEX v1: Native Vector Exchange Format
 
 **Status:** Normative specification, v1.1 (backwards-compatible animation & metadata extension)  
 **Scope:** Standalone static and declaratively animated vector graphics; authoritative text and optional binary encoding  
-**Implementation:** Pure dual-arch Kyogre assembly (`user/gvec/vector*.asm`, standalone `groudon-os/gvec` repo); Rayquaza / Milotic / Porygon are the primary targets
+**Implementation:** Pure dual-arch Kyogre assembly (`user/vex/vector*.asm`, standalone `sharkkhq/vex` repo); Emerald / Milotic / Porygon are the primary targets
 
 ---
 
 ## 1. Purpose
 
-GVEC describes ordered graphical operations rather than a document object model. It is intended for application icons, symbolic UI icons, animated cursors and status spinners, illustrations, interface graphics, diagrams, and scalable assets. A human can author a `.gvec` file and a renderer can execute it directly; offline compilation to binary `.gvecb` is optional, never a prerequisite for rendering.
+VEX (Vector Exchange) describes ordered graphical operations rather than a document object model. It is intended for application icons, symbolic UI icons, animated cursors and status spinners, illustrations, interface graphics, diagrams, and scalable assets. A human can author a `.vex` file and a renderer can execute it directly; offline compilation to binary `.vexb` is optional, never a prerequisite for rendering.
 
 The format prioritizes compact readable text, bounded resource usage, deterministic pure-integer numeric semantics, fast sequential decoding, and a shared CPU/GPU rendering model. It supports bounded declarative frame sequences and pure-integer parametric transforms (Section 13), while deliberately refusing application layout, interactive behavior, scripting, expression evaluators, networking, font shaping, or an arbitrary filter graph language.
 
@@ -20,9 +20,9 @@ The words MUST, MUST NOT, SHOULD, and MAY denote requirements, prohibitions, rec
 
 | Representation | Purpose |
 | :--- | :--- |
-| `.gvec` | Authoritative UTF-8 text; directly renderable at runtime |
-| `.gvecb` | Optional deterministic binary encoding of identical logical operations |
-| `.gvp` | Content-addressed packed asset archive (`GVP2`) for system icon distribution |
+| `.vex` | Authoritative UTF-8 text; directly renderable at runtime |
+| `.vexb` | Optional deterministic binary encoding of identical logical operations |
+| `.vpk` | Content-addressed packed asset archive (`VPK2`) for system icon distribution |
 | `.svg` | External interchange format, imported offline subject to supported features |
 
 Both text and binary MUST decode to the exact same logical operations. No graphical capability may require offline binary compilation. A renderer MAY retain decoded geometry, cache masks, or compile GPU work internally. No DOM, expression evaluator, CSS cascade, or external resource resolver is required.
@@ -34,7 +34,7 @@ Execution is sequential in painter order. A renderer validates operations as the
 ## 3. Example
 
 ```text
-gvec 1
+vex 1
 canvas 128 128
 
 linear sky 0 0 0 128
@@ -70,7 +70,7 @@ Symbolic icon rendering MAY supply a single caller tint color (`tint_argb`), rep
 The source MUST be UTF-8, with ASCII syntax outside comments. A UTF-8 BOM is not permitted. LF and CRLF are accepted; bare CR is rejected. Spaces and tabs separate tokens. Each command occupies one logical line; blank lines and indentation are insignificant. `//` begins a comment through the end of the line, only at a token boundary. Colors use `#`, which is not a comment delimiter. Keywords are case-sensitive. No implicit line continuation or comma separators exist.
 
 ```ebnf
-file       = blanks, "gvec", space, "1", eol,
+file       = blanks, "vex", space, "1", eol,
              blanks, "canvas", space, number, space, number, eol,
              { blank | statement }, EOF ;
 identifier = letter, { letter | digit | "_" | "-" | "." } ;
@@ -229,13 +229,13 @@ No network access, external URIs, XML entities, scripting, recursive definitions
 
 ## 12. SVG Interchange Policy
 
-SVG is strictly an offline interchange format (`user/gvec/tools/svg_to_gvec.py`), never a runtime dependency. Offline importers resolve SVG transforms/CSS into `.gvec` / `.gvecb`, preserve authored size variants and source licenses (e.g., upstream `elementary/icons` GPL-3.0 external data pack), and report unsupported SVG features explicitly rather than silently dropping visuals.
+SVG is strictly an offline interchange format (`user/vex/tools/svg_to_vex.py`), never a runtime dependency. Offline importers resolve SVG transforms/CSS into `.vex` / `.vexb`, preserve authored size variants and source licenses (e.g., upstream `elementary/icons` GPL-3.0 external data pack), and report unsupported SVG features explicitly rather than silently dropping visuals.
 
 ---
 
 ## 13. Animation & Cursor Metadata
 
-All animation and metadata constructs are **100% backwards-compatible** with static GVEC v1 documents. A static document contains no `frame` blocks and no `*_to` parametric commands, reports `frame_count = 1` and `total_duration_ms = 0`, and renders identically through `vector.render` and `vector.render_at(..., 0, FRAME_AUTO)`.
+All animation and metadata constructs are **100% backwards-compatible** with static VEX v1 documents. A static document contains no `frame` blocks and no `*_to` parametric commands, reports `frame_count = 1` and `total_duration_ms = 0`, and renders identically through `vector.render` and `vector.render_at(..., 0, FRAME_AUTO)`.
 
 ### 13.1. Top-Level Metadata Commands
 
@@ -250,7 +250,7 @@ Optional metadata declarations MAY appear at document top level (after `canvas W
 ### 13.2. Discrete Frame Sequences (`frame DELAY_MS` … `end`)
 
 ```text
-gvec 1
+vex 1
 canvas 24 24
 hotspot 4 4
 loop infinite
@@ -316,7 +316,7 @@ lerp(v0, v1, phase_q16) = v0 + (((v1 - v0) * phase_q16 + 32768) >>> 16)
 
 When `time_ms = 0` (including legacy `vector.render`), `phase_q16 = 0` and every `*_to` command evaluates to its exact start parameter. When both `frame` blocks and `duration` are present, `DocumentInfo.total_duration_ms` reports the sum of frame delays while `*_to` transforms use the explicit `duration` cycle.
 
-### 13.4. Native Runtime API (`user/gvec/vector.asm`)
+### 13.4. Native Runtime API (`user/vex/vector.asm`)
 
 All existing ABI structs (`PackEntry`, `Diagnostic`, `RenderSpec`) and routines (`pack_find`, `validate`, `render`) remain 100% binary-compatible. Animation-aware callers use:
 

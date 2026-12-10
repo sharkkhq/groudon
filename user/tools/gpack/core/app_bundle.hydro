@@ -3,24 +3,24 @@
 //   - user/tools/gpack/core/grd1.hydro (GRD1 packing & strict verification)
 //   - std/toml.asm (app.toml manifest parsing)
 //   - std/enc/codec.asm (RFC 3629 strict UTF-8 validation)
-//   - std/gex.asm (full GEX1 structural + CRC32C + strict W^X verification)
-//   - user/gvec/vector.asm (native GVEC v1.1 icon validation)
+//   - std/gex.asm (full GEX1/EXE structural + CRC32C + strict W^X verification)
+//   - user/vex/vector.asm (native VEX v1 icon validation)
 //   - user/lib/milotic/{types,uiml,css}.hydro (strict Spec 15 UIML & CSS validation)
-// Compiled by: ../kyogre/hydro compile -t portable -I . user/tools/gpack/core/app_bundle.hydro -o user/tools/gpack/core/app_bundle.asm
+// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gpack/core/app_bundle.hydro -o user/tools/gpack/core/app_bundle.asm
 
 import "user/tools/gpack/core/grd1.hydro" as grd1
 import "std/toml.asm" as toml
 import "std/enc/codec.asm" as codec
 import "std/abi/gex.asm" as gex
 import "user/tools/gpack/core/gex_bridge.asm" as gexb
-import "user/gvec/vector.asm" as vec
+import "user/vex/vector.asm" as vec
 import "user/lib/milotic/types.hydro" as mtypes
 import "user/lib/milotic/uiml.hydro" as muiml
 import "user/lib/milotic/css.hydro" as mcss
 
-// ---- Runtime & Permission Constants (aligned with user/rayquaza/session/session_core.hydro) ----
+// ---- Runtime & Permission Constants (aligned with user/emerald/session/session_core.hydro) ----
 export const RUNTIME_INVALID: u32       = 0
-export const RUNTIME_GEX: u32           = 1
+export const RUNTIME_EXE: u32           = 1
 export const RUNTIME_KAHLUA: u32        = 2
 
 export const PERM_CONSOLE_STREAM: u32   = 1 << 0
@@ -84,7 +84,7 @@ const assert(sizeof(ScaffoldAppParams) == 96)
 
 // ---- Validated Application Bundle Summary (480 bytes, align 8) ----
 export struct AppInfo
-    runtime:        u32         // +0   RUNTIME_GEX / RUNTIME_KAHLUA
+    runtime:        u32         // +0   RUNTIME_EXE / RUNTIME_KAHLUA
     permissions:    u32         // +4   PERM_* bitmask
     entry_count:    u32         // +8   member count in bundle
     gex_arch:       u8          // +12  0 (kahlua), 1 (x86_64), 2 (aarch64)
@@ -553,8 +553,8 @@ region text
                     info.diag_line = ev.line as u32
                     return grd1.ERR_BAD_RUNTIME
                 end
-                if grd1.bytes_eq(&val_tmp[0], rlen as u64, "gex", 3) then
-                    info.runtime = RUNTIME_GEX
+                if grd1.bytes_eq(&val_tmp[0], rlen as u64, "exe", 3) then
+                    info.runtime = RUNTIME_EXE
                 elseif grd1.bytes_eq(&val_tmp[0], rlen as u64, "kahlua", 6) then
                     info.runtime = RUNTIME_KAHLUA
                 else
@@ -644,9 +644,9 @@ region text
         end
 
         // Fill canonical runtime defaults
-        if info.runtime == RUNTIME_GEX then
+        if info.runtime == RUNTIME_EXE then
             if info.entry_len == 0 then
-                local el, _ = copy_field_str(&info.entry[0], 32, "main.gex", 8)
+                local el, _ = copy_field_str(&info.entry[0], 32, "main.exe", 8)
                 info.entry_len = el
             end
         else
@@ -790,7 +790,7 @@ region text
             return merr
         end
 
-        // 3. Locate and validate declared GVEC v1.1 icon using native user/gvec/vector.asm!
+        // 3. Locate and validate declared VEX v1 icon using native user/vex/vector.asm!
         local ic_idx: i32 = find_member(members, count, &info.icon[0], info.icon_len as u64)
         if ic_idx < 0 then
             return grd1.ERR_BAD_ICON
@@ -812,7 +812,7 @@ region text
         end
 
         // 4. Runtime-specific entry & asset verification
-        if info.runtime == RUNTIME_GEX then
+        if info.runtime == RUNTIME_EXE then
             local e_idx: i32 = find_member(members, count, &info.entry[0], info.entry_len as u64)
             if e_idx < 0 then
                 return grd1.ERR_MISSING_ENTRY
@@ -1063,7 +1063,7 @@ region text
     end
 
     // ========================================================================
-    // Public API: scaffold_kahlua_app (Complete 5-File Pantheon Starter Bundle)
+    // Public API: scaffold_kahlua_app (Complete 5-File Emerald Starter Bundle)
     // ========================================================================
 
     function append_slice(dst: *u8, cap: u64, pos_ptr: *u64, src: *const u8, len: u64): bool
@@ -1133,16 +1133,16 @@ region text
         if not append_slice(stage, stage_cap, &pos, ident, ident_len) then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, "\"\nsummary = \"") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_slice(stage, stage_cap, &pos, name, name_len) then return grd1.ERR_SCRATCH_TOO_SMALL end
-        if not append_cstr(stage, stage_cap, &pos, " for Groudon OS\"\ncategory = \"") then return grd1.ERR_SCRATCH_TOO_SMALL end
+        if not append_cstr(stage, stage_cap, &pos, " for Ruby OS\"\ncategory = \"") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_slice(stage, stage_cap, &pos, cat_ptr, cat_n) then return grd1.ERR_SCRATCH_TOO_SMALL end
-        if not append_cstr(stage, stage_cap, &pos, "\"\nruntime = \"kahlua\"\nentry = \"main.lua\"\nview = \"view.uiml\"\nstyle = \"style.css\"\nicon = \"icon.gvec\"\npermissions = []\n") then
+        if not append_cstr(stage, stage_cap, &pos, "\"\nruntime = \"kahlua\"\nentry = \"main.lua\"\nview = \"view.uiml\"\nstyle = \"style.css\"\nicon = \"icon.vex\"\npermissions = []\n") then
             return grd1.ERR_SCRATCH_TOO_SMALL
         end
         local toml_len: u64 = pos - toml_start
 
-        // ---- 2. icon.gvec (Pantheon 64x64 Aqua Blue rounded tile) ----
+        // ---- 2. icon.vex (Emerald 64x64 Aqua Blue rounded tile) ----
         local icon_start: u64 = pos
-        if not append_cstr(stage, stage_cap, &pos, "gvec 1\ncanvas 64 64\n\nradial g_shadow 32 58 20\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
+        if not append_cstr(stage, stage_cap, &pos, "vex 1\ncanvas 64 64\n\nradial g_shadow 32 58 20\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, "    stop 0 #00000048\n    stop 0.7 #00000014\n    stop 1 #00000000\nend\n\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, "linear g_tile 32 6 32 58\n    stop 0 #64BAFF\n    stop 0.5 #3689E6\n    stop 1 #0D52BF\nend\n\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, "linear g_rim 32 7 32 57\n    stop 0 #FFFFFF52\n    stop 0.3 #FFFFFF18\n    stop 1 #FFFFFF24\nend\n\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
@@ -1152,7 +1152,7 @@ region text
         if not append_cstr(stage, stage_cap, &pos, "fill #FFFFFF\nstroke none\ncircle 32 28 8\nroundrect 20 40 24 6 3\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         local icon_len: u64 = pos - icon_start
 
-        // ---- 3. view.uiml (Pantheon CSD Window + HeaderBar + Card) ----
+        // ---- 3. view.uiml (Emerald CSD Window + HeaderBar + Card) ----
         local view_start: u64 = pos
         if not append_cstr(stage, stage_cap, &pos, "<window title=\"") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_slice(stage, stage_cap, &pos, name, name_len) then return grd1.ERR_SCRATCH_TOO_SMALL end
@@ -1162,15 +1162,15 @@ region text
         if not append_cstr(stage, stage_cap, &pos, "</label>\n    </header-bar>\n\n    <box class=\"app-body\">\n        <box class=\"hero-card\">\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, "            <label class=\"hero-title\">") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_slice(stage, stage_cap, &pos, name, name_len) then return grd1.ERR_SCRATCH_TOO_SMALL end
-        if not append_cstr(stage, stage_cap, &pos, "</label>\n            <label id=\"status-label\" class=\"hero-subtitle\">Ready on Groudon OS.</label>\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
+        if not append_cstr(stage, stage_cap, &pos, "</label>\n            <label id=\"status-label\" class=\"hero-subtitle\">Ready on Ruby OS.</label>\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, "            <box class=\"action-row\">\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, "                <button id=\"btn-action\" class=\"suggested\" on-click=\"on_primary_action\">Get Started</button>\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, "            </box>\n        </box>\n    </box>\n</window>\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         local view_len: u64 = pos - view_start
 
-        // ---- 4. style.css (Pantheon Scoped CSS, Spec 15) ----
+        // ---- 4. style.css (Emerald Scoped CSS, Spec 15) ----
         local css_start: u64 = pos
-        if not append_cstr(stage, stage_cap, &pos, "/* Pantheon Scoped Stylesheet (Spec 15) */\n\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
+        if not append_cstr(stage, stage_cap, &pos, "/* Emerald Scoped Stylesheet (Spec 15) */\n\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, ".header-title {\n    font-size: 13pt;\n    font-weight: semibold;\n    color: @text-primary;\n}\n\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, ".app-body {\n    display: flex;\n    direction: column;\n    grow: 1;\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
         if not append_cstr(stage, stage_cap, &pos, "    padding: 18pt;\n    gap: 12pt;\n    background: @window-bg;\n}\n\n") then return grd1.ERR_SCRATCH_TOO_SMALL end
@@ -1198,8 +1198,8 @@ region text
         members[0].data_ptr = &stage[toml_start]
         members[0].data_len = toml_len
 
-        members[1].name_ptr = "icon.gvec"
-        members[1].name_len = 9
+        members[1].name_ptr = "icon.vex"
+        members[1].name_len = 8
         members[1].data_ptr = &stage[icon_start]
         members[1].data_len = icon_len
 

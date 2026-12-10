@@ -1,9 +1,9 @@
-# /boot.toml — Groudon Bare-Metal PID 1 (overseer) Boot Configuration (Spec 12)
-# Human-readable TOML is the single configuration format across Groudon & Rayquaza.
+# /boot.toml — Ruby Bare-Metal PID 1 (overseer) Boot Configuration (Spec 12)
+# Human-readable TOML is the single configuration format across Ruby & Emerald.
 
 [[service]]
 name = "m4_check"
-program = "/m4_check.gex"
+program = "/m4_check.exe"
 memory = "64M"
 weight = 100
 restart = "never"

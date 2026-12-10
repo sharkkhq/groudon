@@ -1,7 +1,7 @@
 # ImageViewer (`ImageViewer.app`) — Clean-Room Functionality Specification
 
-**Target Ecosystem:** Groudon OS / Rayquaza Desktop (Milotic + Kahlua)  
-**Bundle & Artifact:** `/apps/ImageViewer.app` (`user/apps/viewer/`, identifier `groudon.viewer`)  
+**Target Ecosystem:** Ruby OS / Emerald Desktop (Milotic + Kahlua)  
+**Bundle & Artifact:** `/apps/ImageViewer.app` (`user/apps/viewer/`, identifier `ruby.viewer`)  
 **Reference Baseline:** elementary OS 8 Photos (`io.elementary.photos`) — Direct-Viewer mode (`DirectWindow`, `DirectPhotoPage`, `SinglePhotoPage`, `ZoomState`, `EditingHostPage`, `FullScreenWindow`, `BasicProperties`)  
 **Status:** Authoritative Clean-Room Functional Specification
 
@@ -9,19 +9,19 @@
 
 ## 1. Overview & Architectural Identity
 
-**ImageViewer** is Rayquaza's lightweight, distraction-free, dark-canvas desktop viewer for raster **PNG** images and native **GVEC v1** (`.gvec` / `.gvecb`) vector graphics. It captures the speed, directness, and visual restraint of elementary OS 8 Photos' **direct-viewer mode** while deliberately refusing photo-library database sprawl (no SQLite library database, no camera import queue, no cloud publishing plugins, no destructive photo-retouching suite, and no EXIF/XMP metadata database).
+**ImageViewer** is Emerald's lightweight, distraction-free, dark-canvas desktop viewer for raster **PNG** images and native **VEX v1** (`.vex` / `.vexb`) vector graphics. It captures the speed, directness, and visual restraint of elementary OS 8 Photos' **direct-viewer mode** while deliberately refusing photo-library database sprawl (no SQLite library database, no camera import queue, no cloud publishing plugins, no destructive photo-retouching suite, and no EXIF/XMP metadata database).
 
-### 1.1 Upstream vs. Groudon / Rayquaza Component Mapping
+### 1.1 Upstream vs. Ruby / Emerald Component Mapping
 
-| Concern | Upstream elementary OS 8 Photos (Direct Mode) | Groudon / Rayquaza `ImageViewer.app` |
+| Concern | Upstream elementary OS 8 Photos (Direct Mode) | Ruby / Emerald `ImageViewer.app` |
 | :--- | :--- | :--- |
-| **Bundle / Runtime** | Monolithic Vala/GTK binary (`io.elementary.photos <file>`) sharing code with full Library app | Standalone `/apps/ImageViewer.app` (`app.toml`, `icon.gvec`, `view.uiml`, `style.css`, `main.lua`) hosted on shared read-only `milotic.gex` |
-| **Process Isolation** | Single-instance desktop app (direct mode exits/panics on invalid file) | Every `ImageViewer.app` window runs in its own isolated `Proc`, `VmSpace`, `Job` quota, Kahlua heap, and handle table; shares only immutable RO `milotic.gex` code pages |
-| **Supported Formats** | JPEG, PNG, TIFF, BMP, GIF, WebP, RAW via GdkPixbuf/libraw | **PNG** (via audited `std/gfx/png.asm` + `std/compress/deflate.asm`), **GVEC v1** text (`.gvec`) and binary (`.gvecb`) via `user/lib/gfx/vector*.asm`, plus `.app` bundle icon inspection (`<bundle>.app/icon.gvec`) |
+| **Bundle / Runtime** | Monolithic Vala/GTK binary (`io.elementary.photos <file>`) sharing code with full Library app | Standalone `/apps/ImageViewer.app` (`app.toml`, `icon.vex`, `view.uiml`, `style.css`, `main.lua`) hosted on shared read-only `milotic.exe` |
+| **Process Isolation** | Single-instance desktop app (direct mode exits/panics on invalid file) | Every `ImageViewer.app` window runs in its own isolated `Proc`, `VmSpace`, `Job` quota, Kahlua heap, and handle table; shares only immutable RO `milotic.exe` code pages |
+| **Supported Formats** | JPEG, PNG, TIFF, BMP, GIF, WebP, RAW via GdkPixbuf/libraw | **PNG** (via audited `std/gfx/png.asm` + `std/compress/deflate.asm`), **VEX v1** text (`.vex`) and binary (`.vexb`) via `user/lib/gfx/vector*.asm`, plus `.app` bundle icon inspection (`<bundle>.app/icon.vex`) |
 | **Directory Navigation** | `DirectPhotoSourceCollection` non-recursive `DirectoryMonitor` + `DirectViewCollection` filename collation | Scoped non-recursive directory scan of the opened file's parent folder over granted `storage_folder` (`OBJ_DIR`), filtered to supported formats and sorted with natural filename collation |
-| **Zoom & Pan Engine** | `ZoomState` (`min_factor = min(fit, 1.0)` .. `max_factor = 10.0`), `SliderAssembly`, pointer-anchored `Ctrl+Scroll`, click-drag pan | Identical logarithmic zoom & pointer-anchored cursor zoom model (`Fit` .. `1000%`), crisp **live vector re-rasterization** for `.gvec`/`.gvecb` at any scale + Q16.16 Retina scaling |
-| **Wallpaper Integration** | `org.freedesktop.portal.Wallpaper` (`Set as Wallpaper`) | Native Rayquaza wallpaper action: validates `.png`, installs/updates `/settings/desktop.toml` via granted `system_settings` capability, broadcasts live update to Porygon/Wingull/Klink |
-| **Source Editing Handoff** | None (raster-only) | **"Open in Code"** action for `.gvec` files, launching `/apps/Code.app` with the vector source file |
+| **Zoom & Pan Engine** | `ZoomState` (`min_factor = min(fit, 1.0)` .. `max_factor = 10.0`), `SliderAssembly`, pointer-anchored `Ctrl+Scroll`, click-drag pan | Identical logarithmic zoom & pointer-anchored cursor zoom model (`Fit` .. `1000%`), crisp **live vector re-rasterization** for `.vex`/`.vexb` at any scale + Q16.16 Retina scaling |
+| **Wallpaper Integration** | `org.freedesktop.portal.Wallpaper` (`Set as Wallpaper`) | Native Emerald wallpaper action: validates `.png`, installs/updates `/settings/desktop.toml` via granted `system_settings` capability, broadcasts live update to Porygon/Wingull/Klink |
+| **Source Editing Handoff** | None (raster-only) | **"Open in Code"** action for `.vex` files, launching `/apps/Code.app` with the vector source file |
 | **Metadata / Info** | Library-only `BasicProperties` sidebar (omitted from upstream `DirectWindow`) | Dedicated **Image Properties Popover** + compact HeaderBar format/dimension readout directly available in viewer mode |
 | **Capabilities** | Ambient filesystem + D-Bus portals | Base Slots 3–6 (`H_APP_WINDOW`, `H_APP_FONTS` RO, `H_APP_ICONS` RO, `H_APP_BUNDLE` RO) + explicit `app.toml` permissions: `storage_folder` (required for browsing/opening files) and `system_settings` (optional; enables `"Set as Desktop Wallpaper"`) |
 
@@ -31,7 +31,7 @@ Upstream elementary OS 8 Photos exhibits several direct-mode limitations that `I
 1. **Standalone Empty / Welcome Launch:** Upstream only enters `DirectWindow` when passed a file path on the command line (otherwise it launches the heavy library database). `ImageViewer.app` launches cleanly with **no arguments** into a welcoming empty state with `"Open Image…"` (`Ctrl+O`) and drag-and-drop support.
 2. **Graceful Inline Error States (Never Panic):** Upstream calls `panic()` and terminates the process if the initial file is missing, unreadable, or unsupported. `ImageViewer.app` keeps the window open and renders a clear, recoverable inline error state.
 3. **Always-Available Properties & Transparency Inspection:** Upstream hides the metadata sidebar in `DirectWindow` and forces a permanent CSS checkerboard behind all canvases. `ImageViewer.app` exposes a dedicated **Properties Popover** (`Ctrl+I`) and a user-controllable **Checkerboard** background toggle (`T`).
-4. **Vector-Native Sharpness:** When zooming into a `.gvec` / `.gvecb` graphic beyond `100%`, `ImageViewer.app` re-rasterizes the vector directly at the effective physical pixel scale instead of magnifying a blurry bitmap.
+4. **Vector-Native Sharpness:** When zooming into a `.vex` / `.vexb` graphic beyond `100%`, `ImageViewer.app` re-rasterizes the vector directly at the effective physical pixel scale instead of magnifying a blurry bitmap.
 5. **Non-Destructive Viewer Semantics:** In-viewer rotations and flips are strictly non-destructive view transforms—never silently overwriting source files or triggering unexpected `"Lose changes?"` prompts when simply browsing a folder.
 
 ---
@@ -40,20 +40,20 @@ Upstream elementary OS 8 Photos exhibits several direct-mode limitations that `I
 
 ### 2.1 Launch Modes & Startup Pipeline
 
-`ImageViewer.app` supports two primary entry modes and accepts optional launch arguments passed by Rayquaza, `Files.app`, Wingull, or the shell:
+`ImageViewer.app` supports two primary entry modes and accepts optional launch arguments passed by Emerald, `Files.app`, Wingull, or the shell:
 
 | Launch Mode | Invocation Source | Initial Window State |
 | :--- | :--- | :--- |
-| **Standalone (No File)** | Clicked in Wingull Applications menu, Pelipper dock, or launched without arguments | Opens in **Empty / Welcome State** centered in the dark canvas: symbolic image emblem, plain-English title (`"No Image Open"`), hint (`"Open a PNG or GVEC image, or drop a file here"`), and primary suggested button **`Open Image…`** (`Ctrl+O`). If a recent/accessible folder exists (e.g., `/wallpapers` or user's Pictures folder), an optional secondary quick action **`Browse Wallpapers`** may open the File Chooser directly to `/wallpapers`. |
-| **Direct File Path** | Double-clicked `.png`, `.gvec`, or `.gvecb` in `Files.app`, launched with path argument, or dropped onto `ImageViewer.app` icon | Resolves and validates the target file immediately, displays the image scaled to **Fit to Window**, and asynchronously enumerates sibling supported image files in the file's parent directory for Previous/Next navigation. |
-| **`.app` Bundle Icon Inspection** | Opened with a `.app` bundle directory path (e.g., `/apps/Calculator.app`) or its `icon.gvec` | If the target path is a `.app` bundle directory containing `icon.gvec` (or the `icon` field declared in `app.toml`), `ImageViewer.app` resolves and opens `<bundle>/icon.gvec` automatically, tagging the Properties popover with the source bundle name (e.g., `Calculator.app → icon.gvec`). Sibling navigation scans sibling `.app` icons only if opened from inside the bundle directory; otherwise navigation stays scoped to the target file's actual parent directory. |
+| **Standalone (No File)** | Clicked in Wingull Applications menu, Pelipper dock, or launched without arguments | Opens in **Empty / Welcome State** centered in the dark canvas: symbolic image emblem, plain-English title (`"No Image Open"`), hint (`"Open a PNG or VEX image, or drop a file here"`), and primary suggested button **`Open Image…`** (`Ctrl+O`). If a recent/accessible folder exists (e.g., `/wallpapers` or user's Pictures folder), an optional secondary quick action **`Browse Wallpapers`** may open the File Chooser directly to `/wallpapers`. |
+| **Direct File Path** | Double-clicked `.png`, `.vex`, or `.vexb` in `Files.app`, launched with path argument, or dropped onto `ImageViewer.app` icon | Resolves and validates the target file immediately, displays the image scaled to **Fit to Window**, and asynchronously enumerates sibling supported image files in the file's parent directory for Previous/Next navigation. |
+| **`.app` Bundle Icon Inspection** | Opened with a `.app` bundle directory path (e.g., `/apps/Calculator.app`) or its `icon.vex` | If the target path is a `.app` bundle directory containing `icon.vex` (or the `icon` field declared in `app.toml`), `ImageViewer.app` resolves and opens `<bundle>/icon.vex` automatically, tagging the Properties popover with the source bundle name (e.g., `Calculator.app → icon.vex`). Sibling navigation scans sibling `.app` icons only if opened from inside the bundle directory; otherwise navigation stays scoped to the target file's actual parent directory. |
 
 ### 2.2 Opening Files via File Chooser (`Ctrl+O`) & Drag-and-Drop
 
 - **`Open…` (`Ctrl+O` or HeaderBar `Open` button):**
   - Opens Milotic's shared **File Chooser** dialog (reusing the same directory list component as `Files.app`).
   - **Default folder:** Opens in the parent directory of the currently viewed image; when in the Empty state, opens in the last-opened directory (persisted in viewer state) or the default media folder (`/wallpapers` or user Home).
-  - **Default filter:** `"Supported Images (*.png, *.gvec, *.gvecb)"`, with an `"All Files (*)"` secondary filter so users can inspect misnamed files and receive clean format feedback.
+  - **Default filter:** `"Supported Images (*.png, *.vex, *.vexb)"`, with an `"All Files (*)"` secondary filter so users can inspect misnamed files and receive clean format feedback.
   - **Single-file selection:** Selecting a file and clicking **Open** loads it into the current window, rebuilds the sibling folder list for the new parent directory, resets zoom to `Fit` and view orientation to `0°`, and updates the window title.
   - **Cancel / `Escape`:** Closes the File Chooser with zero state changes to the currently viewed image.
 - **Drag-and-Drop onto Window:**
@@ -64,14 +64,14 @@ Upstream elementary OS 8 Photos exhibits several direct-mode limitations that `I
 ### 2.3 Window Geometry, Chrome & Multi-Window Behavior
 
 - **Multi-Window Isolation:** Launching `ImageViewer.app` on another file spawns an independent process/window (`SingleMainWindow = false`) so users can compare two images or icons side-by-side without sharing failure domains.
-- **Dark-Canvas Chrome:** Defaults to Rayquaza's **Dark** surface polarity for both the CSD `HeaderBar` and the viewport backdrop so image colors and contrast are judged accurately without bright glare (respecting system accent color for focus rings and suggested controls).
+- **Dark-Canvas Chrome:** Defaults to Emerald's **Dark** surface polarity for both the CSD `HeaderBar` and the viewport backdrop so image colors and contrast are judged accurately without bright glare (respecting system accent color for focus rings and suggested controls).
 - **Geometry & Persistence:**
   - **Minimum size:** `480 × 360 pt`.
   - **Default size (first launch):** `900 × 620 pt` (matching elementary OS direct-viewer proportions; scaled via Porygon's Q16.16 Retina factor).
   - **Persistence:** On clean window close, persists `window_width`, `window_height`, `window_maximized`, and `checkerboard_default` under `[viewer]` in `/settings/desktop.toml` (or per-app viewer preferences when `system_settings` is granted; otherwise falls back cleanly to defaults without error). Fullscreen state is never persisted across launches—closing from fullscreen saves the prior normal/maximized geometry.
 - **Window Title & HeaderBar Readout:**
   - **Empty state:** Title `"Image Viewer"`, subtitle empty.
-  - **Loaded image:** Primary title shows `<filename>` (e.g., `sunset.png` or `icon.gvec`); compact secondary badge/subtitle shows `<format> · <W> × <H> · <zoom%>` (e.g., `PNG · 1920 × 1080 · 48%`, or `GVEC v1 · 128 × 128 · 100%`). When viewing a `.app` bundle icon, displays `<BundleName>.app — icon.gvec`.
+  - **Loaded image:** Primary title shows `<filename>` (e.g., `sunset.png` or `icon.vex`); compact secondary badge/subtitle shows `<format> · <W> × <H> · <zoom%>` (e.g., `PNG · 1920 × 1080 · 48%`, or `VEX v1 · 128 × 128 · 100%`). When viewing a `.app` bundle icon, displays `<BundleName>.app — icon.vex`.
   - **Tooltip / Accessibility Title:** `<filename> (<parent_folder>) — Image Viewer` (matching upstream `DirectWindow.update_title` format).
   - **Error state:** Primary title shows `<filename>` (or `"Image Viewer"` if path is missing); badge shows `"Unable to Open"`.
 - **Closing the Window:**
@@ -88,12 +88,12 @@ Upstream elementary OS 8 Photos exhibits several direct-mode limitations that `I
   1. `F` is decoded and displayed immediately (zero waiting for directory scan).
   2. Directory `D` is enumerated **non-recursively** (top-level entries only, matching upstream `DirectPhotoSourceCollection`).
   3. Hidden dotfiles (leading `.`) are skipped unless `F` itself is a dotfile.
-  4. Entries are filtered by supported extensions (case-insensitive `.png`, `.gvec`, `.gvecb`).
+  4. Entries are filtered by supported extensions (case-insensitive `.png`, `.vex`, `.vexb`).
   5. Siblings are ordered deterministically using **natural filename collation** (case-insensitive alphabetical with numeric run comparison, e.g., `img2.png` before `img10.png`, matching upstream `collate_key_for_filename()`).
   6. The current index `i` (1-based) and total count `N` update live in the navigation state (`i / N`).
 - **External Deletion / Modification:**
   - If the user navigates to a sibling file that was deleted or modified since enumeration, the viewer attempts to reload it on demand. If the file no longer exists, it removes the missing entry from the in-memory sibling list or shows the inline Missing File error state with working Previous/Next buttons to move to surviving siblings.
-  - Pressing **`F5` / `Ctrl+Shift+R`** *(wait — avoid shortcut clash with Rotate CCW! Use **`F5`** for Reload)* reloads the current file from disk and re-scans its parent directory (especially useful while editing a `.gvec` in `Code.app`).
+  - Pressing **`F5` / `Ctrl+Shift+R`** *(wait — avoid shortcut clash with Rotate CCW! Use **`F5`** for Reload)* reloads the current file from disk and re-scans its parent directory (especially useful while editing a `.vex` in `Code.app`).
 
 ---
 
@@ -106,10 +106,10 @@ Upstream elementary OS 8 Photos exhibits several direct-mode limitations that `I
   - Respects PNG `pHYs` metadata only as informational properties; display scaling uses exact pixel dimensions (`W × H`).
   - **Downscaling (zoom < 100%):** High-quality bilinear/box filtering in linear light (fast nearest-neighbor fallback permitted only during live interactive window resize, followed immediately by a high-quality repaint on resize settle, matching upstream `SinglePhotoPage.internal_repaint` + `on_resize_finished`).
   - **Upscaling (zoom > 100%):** Bilinear smoothing up to `200%`; crisp nearest-neighbor pixel-grid rendering at `>= 400%` (or selectable crisp pixel inspection) so pixel art and icons remain sharp when inspected closely.
-- **Native Vector Graphics (`.gvec` / `.gvecb`):**
-  - Parsed and validated strictly against `docs/spec/13-gvec-vector-format.md` (`gvec 1` header, `canvas W H`, bounded resources, Q32.16 coordinates, linear-light analytic rasterizer).
-  - **Resolution-Independent Zoom:** Because GVEC is vector-authoritative, every static zoom change re-rasterizes the GVEC command list directly at `round(canvas_w * zoom_factor * display_scale) × round(canvas_h * zoom_factor * display_scale)` (clamped to the viewport clip rectangle when zoomed beyond viewport size so memory remains strictly bounded!). During continuous slider drag or rapid wheel zoom, a fast preview blit of the last cached raster MAY be shown until the pointer settles (`~60 ms`), then replaced with the crisp re-rasterized vector tile.
-  - **Atomicity:** Per GVEC v1 spec, rendering occurs into a staging surface; partial or failed renders are never published.
+- **Native Vector Graphics (`.vex` / `.vexb`):**
+  - Parsed and validated strictly against `docs/spec/13-vex-vector-format.md` (`vex 1` header, `canvas W H`, bounded resources, Q32.16 coordinates, linear-light analytic rasterizer).
+  - **Resolution-Independent Zoom:** Because VEX is vector-authoritative, every static zoom change re-rasterizes the VEX command list directly at `round(canvas_w * zoom_factor * display_scale) × round(canvas_h * zoom_factor * display_scale)` (clamped to the viewport clip rectangle when zoomed beyond viewport size so memory remains strictly bounded!). During continuous slider drag or rapid wheel zoom, a fast preview blit of the last cached raster MAY be shown until the pointer settles (`~60 ms`), then replaced with the crisp re-rasterized vector tile.
+  - **Atomicity:** Per VEX v1 spec, rendering occurs into a staging surface; partial or failed renders are never published.
 - **Viewport Centering:** Whenever the scaled image width is less than the viewport width, it is centered horizontally; whenever scaled height is less than viewport height, it is centered vertically.
 
 ### 3.2 Zoom State Machine & Mathematical Model
@@ -121,16 +121,16 @@ Upstream elementary OS 8 Photos exhibits several direct-mode limitations that `I
   1. **`Fit to Window` (Default on open / image switch):**
      - Computes `fit_scale = min(V_w / W, V_h / H)`.
      - **Raster PNG rule (matching upstream `ZoomState.compute_zoom_factors`):** `min_factor = min(fit_scale, 1.0)`. Large images shrink proportionally to fit inside the viewport with zero clipping; small raster images (e.g., a `64 × 64` icon PNG) display at `100%` (`1.0`) centered in the viewport rather than blowing up into blurry blocks.
-     - **Vector GVEC rule (clean-room enhancement):** Because `.gvec` graphics are infinitely crisp and typically authored at compact icon sizes (`16×16` to `128×128`), `Fit to Window` scales `.gvec` up cleanly to a comfortable presentation size (up to `min(fit_scale, 4.0)` or viewport fit with `32 pt` breathing margin) while keeping `100% Actual Size` (`Ctrl+1`) available at one click/keystroke for true `1:1` icon inspection.
+     - **Vector VEX rule (clean-room enhancement):** Because `.vex` graphics are infinitely crisp and typically authored at compact icon sizes (`16×16` to `128×128`), `Fit to Window` scales `.vex` up cleanly to a comfortable presentation size (up to `min(fit_scale, 4.0)` or viewport fit with `32 pt` breathing margin) while keeping `100% Actual Size` (`Ctrl+1`) available at one click/keystroke for true `1:1` icon inspection.
      - While in `Fit` mode, resizing the window dynamically recomputes `fit_scale` and keeps the image fitted automatically.
   2. **`100% Actual Size` (`Ctrl+1`, `/` / `KP_Divide`):**
-     - Sets `zoom_factor = 1.0` (1 image pixel = 1 logical point, or 1:1 physical pixel at `1×` scale; for `.gvec`, renders at exact declared `canvas W × H` logical points at full Retina DPI).
+     - Sets `zoom_factor = 1.0` (1 image pixel = 1 logical point, or 1:1 physical pixel at `1×` scale; for `.vex`, renders at exact declared `canvas W × H` logical points at full Retina DPI).
      - Preserves the current viewport center ratio (clamped to image bounds).
   3. **`200%` Quick Zoom (`Ctrl+2`):**
      - Snaps directly to `zoom_factor = 2.0` (useful for HiDPI / icon pixel verification; replaces upstream's `Ctrl+2` which misleadingly bound `"Zoom200"` to `max_factor = 1000%`!).
 - **Zoom Bounds:**
   - **Minimum zoom:** `min(fit_scale, 0.10)` (never below `10%`, and `Fit` is the canonical floor of the zoom slider when `fit_scale <= 1.0`).
-  - **Maximum zoom:** `10.0` (`1000%`, matching upstream `ZoomState.max_factor = 10.0`). For `.gvec` vectors, viewport-clipped rasterization allows crisp `1000%` inspection without allocating giant offscreen surfaces.
+  - **Maximum zoom:** `10.0` (`1000%`, matching upstream `ZoomState.max_factor = 10.0`). For `.vex` vectors, viewport-clipped rasterization allows crisp `1000%` inspection without allocating giant offscreen surfaces.
 - **Exponential Interpolation & Step Progression:**
   - Matching upstream `ZoomState`, the zoom slider parameter `t ∈ [0.0, 1.0]` maps exponentially:
     ```
@@ -173,7 +173,7 @@ Upstream elementary OS 8 Photos exhibits several direct-mode limitations that `I
     - If `zoomed_w > viewport_w`: `center.x ∈ [viewport_w / 2, zoomed_w - viewport_w / 2]`.
     - Else: `center.x = zoomed_w / 2` (remains centered; horizontal drag has zero wobble).
     - Analogously for Y.
-  - Releasing `Button 1` commits the final `viewport_center`, triggers a crisp high-quality repaint (and full-resolution GVEC tile rasterization if applicable), and restores fullscreen cursor auto-hide.
+  - Releasing `Button 1` commits the final `viewport_center`, triggers a crisp high-quality repaint (and full-resolution VEX tile rasterization if applicable), and restores fullscreen cursor auto-hide.
 - **Double-Click on Canvas:**
   - Double-clicking with `Button 1` toggles **Fullscreen** mode (matching upstream `DirectPhotoPage.on_double_click`), preserving the active image and closing any open popover.
 
@@ -202,13 +202,13 @@ Upstream elementary OS 8 Photos exhibits several direct-mode limitations that `I
   - **Reset View Transform:** `Ctrl+Shift+0` or menu item (enabled only when orientation != identity).
 - **Non-Destructive Guarantee:**
   - Transforms alter only the **in-memory display matrix** of the active viewer session (composed in `D4` dihedral group: 4 rotations × 2 flip states = 8 canonical orientations).
-  - Source `.png` and `.gvec` files on disk are **never** silently overwritten.
+  - Source `.png` and `.vex` files on disk are **never** silently overwritten.
   - Dimensions shown in the HeaderBar and Properties popover reflect the rotated aspect (`W × H` swaps on `90°`/`270°` with an optional orientation tag such as `90° CW`), and `Fit to Window` immediately recomputes to fit the newly oriented bounding box cleanly.
   - **Clipboard & Wallpaper consistency:** `Copy Image` (`Ctrl+C`) copies the pixels **as currently viewed** (including active rotation/flip); `"Set as Desktop Wallpaper"` always uses the original `.png` file on disk (displaying a brief note if rotated, or warning that wallpaper uses original file orientation).
 
 ### 3.7 Fullscreen Presentation Mode (`F11`)
 
-Matching upstream `FullScreenWindow` with clean-room Rayquaza polish:
+Matching upstream `FullScreenWindow` with clean-room Emerald polish:
 - **Entering Fullscreen:** Triggered via `F11`, double-clicking the canvas, or HeaderBar Fullscreen button (`view-fullscreen-symbolic`).
   - Records the current normal/maximized window geometry before expanding to fill the active display monitor borderlessly (via Porygon fullscreen surface state).
   - Hides the standard CSD HeaderBar; fills the entire screen with pure dark canvas (`#000000` or `@canvas-fullscreen-bg`) behind the image.
@@ -236,7 +236,7 @@ Matching upstream `FullScreenWindow` with clean-room Rayquaza polish:
 
 When an image is loaded, the HeaderBar displays minimal, glanceable metadata without cluttering the canvas:
 - **Title:** `<filename>` (middle-ellipsized if long; full path in tooltip).
-- **Compact Metadata Pill / Subtitle:** `<Format> · <W> × <H> · <Zoom%>` (e.g., `PNG · 1920 × 1080 · Fit (45%)` or `GVEC v1 · 128 × 128 · 200%`).
+- **Compact Metadata Pill / Subtitle:** `<Format> · <W> × <H> · <Zoom%>` (e.g., `PNG · 1920 × 1080 · Fit (45%)` or `VEX v1 · 128 × 128 · 200%`).
 - **Folder Counter (when `N > 1`):** `3 / 14` beside the Previous/Next controls so the user always knows their place in the folder.
 
 ### 4.2 Image Properties Popover (`Ctrl+I`)
@@ -245,26 +245,26 @@ Triggered by the HeaderBar **Info / Properties** button (`dialog-information-sym
 
 #### Fields Displayed
 
-| Section | Field | PNG (`.png`) Value | GVEC v1 (`.gvec` / `.gvecb`) Value |
+| Section | Field | PNG (`.png`) Value | VEX v1 (`.vex` / `.vexb`) Value |
 | :--- | :--- | :--- | :--- |
-| **File** | **Name** | Basename (e.g., `wallpaper-day.png`) | Basename (e.g., `icon.gvec`, or `Calculator.app / icon.gvec`) |
+| **File** | **Name** | Basename (e.g., `wallpaper-day.png`) | Basename (e.g., `icon.vex`, or `Calculator.app / icon.vex`) |
 | | **Location** | Parent directory path (middle-ellipsized, selectable/copyable) | Parent directory path |
 | | **File Size** | Human-readable + exact bytes (e.g., `1.42 MiB (1,488,920 bytes)`) | Human-readable + exact bytes (e.g., `1.8 KiB (1,842 bytes)`) |
-| | **Format** | `PNG` (with color type & bit depth, e.g., `PNG (RGBA, 8-bit)`) | `GVEC v1 (Text)` or `GVEC v1 (Binary)` |
+| | **Format** | `PNG` (with color type & bit depth, e.g., `PNG (RGBA, 8-bit)`) | `VEX v1 (Text)` or `VEX v1 (Binary)` |
 | **Geometry** | **Dimensions** | Exact pixel dimensions `<W> × <H> px` + aspect ratio (e.g., `1920 × 1080 px (16:9)`) | Declared canvas `<W> × <H>` + rendered physical size at current zoom/DPI |
 | | **Transparency** | `Yes (Alpha Channel)` or `No (Opaque)` | `Transparent Canvas` (plus `Symbolic Tintable` if `current` paint is used) |
-| | **Vector Summary** | *(omitted)* | Primitive / operation count, gradient count, line count (for `.gvec` text) |
+| | **Vector Summary** | *(omitted)* | Primitive / operation count, gradient count, line count (for `.vex` text) |
 | **View** | **Zoom** | Current percentage & mode (e.g., `47% (Fit)` or `100% (Actual Size)`) | Current percentage & mode (e.g., `400% (Vector Crisp)`) |
 | | **Orientation** | Shown only if transformed in viewer (e.g., `Rotated 90° CW`, `Flipped H`) | Shown only if transformed in viewer |
 | **Backdrop** | **Transparency Grid** | Toggle switch: **`Show Transparency Checkerboard`** (`T`) | Toggle switch: **`Show Transparency Checkerboard`** (`T`) |
-| | **Symbolic Tint** *(GVEC only)* | *(omitted)* | Shown only when the `.gvec` uses `current` paint: segmented selector `Light` / `Dark` / `Accent` to preview symbolic icon tinting live |
+| | **Symbolic Tint** *(VEX only)* | *(omitted)* | Shown only when the `.vex` uses `current` paint: segmented selector `Light` / `Dark` / `Accent` to preview symbolic icon tinting live |
 
 ### 4.3 Transparency Checkerboard Backdrop (`T`)
 
 - **Behavior:** Toggles a crisp `8 × 8 pt` alternating neutral checkerboard pattern (`#2A2A2A` / `#383838` in dark canvas mode) drawn strictly behind the image's bounding rectangle (never bleeding into the surrounding window gutter, so the image's exact boundary remains unmistakable).
 - **Default Policy:**
   - **Opaque PNGs** (RGB / grayscale without `tRNS`/alpha): checkerboard is visually inert; toggle remains available (or subtle indicator notes image is opaque).
-  - **Transparent PNGs & GVEC v1 graphics:** Defaults to **off** (clean dark canvas) or **on** based on the user's persisted `checkerboard_default` preference; pressing **`T`** or flipping the toggle in the Properties popover / toolbar switches immediately with a damage-only redraw.
+  - **Transparent PNGs & VEX v1 graphics:** Defaults to **off** (clean dark canvas) or **on** based on the user's persisted `checkerboard_default` preference; pressing **`T`** or flipping the toggle in the Properties popover / toolbar switches immediately with a damage-only redraw.
 
 ---
 
@@ -274,10 +274,10 @@ Triggered by the HeaderBar **Info / Properties** button (`dialog-information-sym
 
 - **Availability:**
   - **Enabled** only when:
-    1. A valid **raster `.png`** image is currently loaded (not empty, not error state, not `.gvec`/`.gvecb`), AND
+    1. A valid **raster `.png`** image is currently loaded (not empty, not error state, not `.vex`/`.vexb`), AND
     2. `ImageViewer.app` holds the `system_settings` capability grant (declared in `app.toml`).
   - **Disabled states (with plain-English tooltips):**
-    - Viewing a `.gvec` / `.gvecb`: disabled — tooltip `"Desktop wallpapers must be PNG images"`.
+    - Viewing a `.vex` / `.vexb`: disabled — tooltip `"Desktop wallpapers must be PNG images"`.
     - Missing `system_settings` permission: hidden or disabled — tooltip `"Requires system settings permission"`.
     - Empty / Error state: disabled.
 - **Execution Flow:**
@@ -293,9 +293,9 @@ Triggered by the HeaderBar **Info / Properties** button (`dialog-information-sym
 
 | Action | Trigger | Availability | Behavior |
 | :--- | :--- | :--- | :--- |
-| **Copy Image** | `Ctrl+C` or Action menu → *Copy Image* | Any loaded `.png` or `.gvec`/`.gvecb` | Places the currently rendered image (reflecting any active viewer rotation/flip; for `.gvec`, rasterized at `100%` or current Retina resolution, plus UTF-8 text source when copying `.gvec`) onto Rayquaza's clipboard and shows brief toast `"Image copied"`. |
+| **Copy Image** | `Ctrl+C` or Action menu → *Copy Image* | Any loaded `.png` or `.vex`/`.vexb` | Places the currently rendered image (reflecting any active viewer rotation/flip; for `.vex`, rasterized at `100%` or current Retina resolution, plus UTF-8 text source when copying `.vex`) onto Emerald's clipboard and shows brief toast `"Image copied"`. |
 | **Copy Metadata / Path** | `Ctrl+Shift+C` or Properties popover button | Any loaded file | Copies a clean plain-text summary (filename, path, format, dimensions, file size) to the clipboard and shows toast `"Image details copied"`. |
-| **Open in Code** | `Ctrl+E` or HeaderBar / Action menu → *Open in Code* | Visible & enabled **only for `.gvec` text files** (including when a `.gvec` fails syntax validation!) | Launches `/apps/Code.app` with the active `.gvec` file path so the user can edit the `gvec 1` vector source directly. Also offers `F5` reload in `ImageViewer.app` to refresh after saving in Code. |
+| **Open in Code** | `Ctrl+E` or HeaderBar / Action menu → *Open in Code* | Visible & enabled **only for `.vex` text files** (including when a `.vex` fails syntax validation!) | Launches `/apps/Code.app` with the active `.vex` file path so the user can edit the `vex 1` vector source directly. Also offers `F5` reload in `ImageViewer.app` to refresh after saving in Code. |
 | **Show in Files** | `Ctrl+Shift+F` or Action menu → *Show in Files* | Any loaded or errored file with a valid parent path | Launches `/apps/Files.app` navigated to the file's parent directory with the file pre-selected (matching upstream `Show in Files`). |
 
 ### 5.3 Error States & Recovery
@@ -307,10 +307,10 @@ Triggered by the HeaderBar **Info / Properties** button (`dialog-information-sym
 | **File Not Found** | `"File Not Found"` | `"<path> does not exist or was moved."` | `Open Another Image…` (`Ctrl+O`); `Previous` / `Next` if sibling list has other files |
 | **Permission Denied / Unscoped Path** | `"Cannot Access File"` | `"ImageViewer does not have permission to read <filename>."` | `Open Another Image…` (`Ctrl+O`) |
 | **Directory Passed (Non-`.app`)** | `"Folder Selected"` | `"<name> is a folder, not an image file."` | If folder contains supported images: automatically opens the **first** image in that folder! If folder has zero supported images: shows `"No Supported Images in Folder"` + `Open Another Image…` |
-| **Unsupported File Format** | `"Unsupported Image Format"` | `"<filename> is not a supported PNG or GVEC v1 file."` | `Open Another Image…` (`Ctrl+O`), `Show in Files` |
+| **Unsupported File Format** | `"Unsupported Image Format"` | `"<filename> is not a supported PNG or VEX v1 file."` | `Open Another Image…` (`Ctrl+O`), `Show in Files` |
 | **Corrupted / Truncated PNG** | `"Unable to Decode PNG"` | `"<filename> appears damaged or truncated (<specific decoder reason>)."` | `Open Another Image…`, `Retry` (`F5`), `Previous` / `Next` |
-| **Invalid GVEC v1 Syntax / Limit Exceeded** | `"Invalid GVEC v1 Graphic"` | `"<filename> could not be rendered: <line number / validation error, e.g., missing 'gvec 1' header or out-of-domain coordinate>."` | **`Open in Code`** (`Ctrl+E`, primary suggested action to fix the syntax!), `Reload` (`F5`), `Open Another Image…` |
-| **Empty / Zero-Byte File** | `"Empty File"` | `"<filename> contains no image data (0 bytes)."` | `Open Another Image…`, `Open in Code` (if `.gvec`) |
+| **Invalid VEX v1 Syntax / Limit Exceeded** | `"Invalid VEX v1 Graphic"` | `"<filename> could not be rendered: <line number / validation error, e.g., missing 'vex 1' header or out-of-domain coordinate>."` | **`Open in Code`** (`Ctrl+E`, primary suggested action to fix the syntax!), `Reload` (`F5`), `Open Another Image…` |
+| **Empty / Zero-Byte File** | `"Empty File"` | `"<filename> contains no image data (0 bytes)."` | `Open Another Image…`, `Open in Code` (if `.vex`) |
 
 - **Resource-Safety Gate:** Images exceeding safe decoded memory bounds (e.g., decompression bombs or dimensions exceeding the `Job` memory budget) are rejected cleanly during header validation before pixel allocation, displaying `"Image Too Large to Open"` with exact declared dimensions rather than triggering OOM termination.
 
@@ -342,10 +342,10 @@ Triggered by the HeaderBar **Info / Properties** button (`dialog-information-sym
   9. *Separator*
   10. `Copy Image` (`Ctrl+C`), `Copy Image Details` (`Ctrl+Shift+C`)
   11. `Set as Desktop Wallpaper` *(enabled for `.png` with `system_settings`)*
-  12. `Open in Code` (`Ctrl+E`) *(shown for `.gvec`)*
+  12. `Open in Code` (`Ctrl+E`) *(shown for `.vex`)*
   13. `Show in Files` (`Ctrl+Shift+F`)
 - **Canvas Right-Click Context Menu:**
-  - Concise subset tailored to direct manipulation: `Zoom to Fit`, `Actual Size (100%)`, `Fullscreen` \| `Rotate Right`, `Rotate Left`, `Flip Horizontally` \| `Show Transparency Grid` \| `Copy Image`, `Set as Desktop Wallpaper` *(when `.png`)*, `Open in Code` *(when `.gvec`)*, `Show in Files`, `Image Properties`.
+  - Concise subset tailored to direct manipulation: `Zoom to Fit`, `Actual Size (100%)`, `Fullscreen` \| `Rotate Right`, `Rotate Left`, `Flip Horizontally` \| `Show Transparency Grid` \| `Copy Image`, `Set as Desktop Wallpaper` *(when `.png`)*, `Open in Code` *(when `.vex`)*, `Show in Files`, `Image Properties`.
   - In Fullscreen mode, omits external-window-spawning actions (`Show in Files`, `Open in Code`) or exits fullscreen cleanly before invoking them.
 
 ---
@@ -357,7 +357,7 @@ All shortcuts are active whenever the canvas has focus (default on launch and af
 | Category | Action | Primary Shortcut | Alternate Shortcut(s) | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **File** | Open Image… | `Ctrl+O` | — | Opens Milotic File Chooser |
-| | Reload Current Image & Folder | `F5` | — | Re-reads file from disk (great for live `.gvec` editing) |
+| | Reload Current Image & Folder | `F5` | — | Re-reads file from disk (great for live `.vex` editing) |
 | | Close Window | `Ctrl+W` | `Ctrl+Q` | Closes active `ImageViewer.app` window |
 | **Navigation** | Previous Image in Folder | `Left` *(when at Fit)* | `Page_Up`, `BackSpace`, `Alt+Left` | Disabled on first image or when `N <= 1` |
 | | Next Image in Folder | `Right` *(when at Fit)* | `Page_Down`, `Space`, `Alt+Right` | Disabled on last image or when `N <= 1` |
@@ -367,7 +367,7 @@ All shortcuts are active whenever the canvas has focus (default on launch and af
 | | Zoom Out | `Ctrl+-` | `-`, `KP_Subtract`, `Ctrl+Scroll Down` | Steps down through perceptual zoom stops; `Ctrl+Scroll` anchors at cursor |
 | | Fine Zoom (Pointer-Anchored) | `Ctrl+Alt+Scroll` | — | `5×` finer zoom increments (`Δt = 0.02`) |
 | | Fit to Window | `Ctrl+0` | `0`, `*`, `KP_Multiply`, `Escape` *(when zoomed)* | Resets pan and re-enables dynamic window-fit |
-| | Actual Size (`100%`) | `Ctrl+1` | `1`, `/`, `KP_Divide` | `1:1` pixel / GVEC logical canvas size |
+| | Actual Size (`100%`) | `Ctrl+1` | `1`, `/`, `KP_Divide` | `1:1` pixel / VEX logical canvas size |
 | | Zoom to `200%` | `Ctrl+2` | `2` | Quick HiDPI / icon detail inspection |
 | **Panning** | Pan Zoomed Image | `Click + Drag` | `Left`/`Right`/`Up`/`Down` *(when zoomed > Fit)*, `Scroll` / `Shift+Scroll` | Active only when zoomed image exceeds viewport |
 | **Transforms** | Rotate Clockwise (`+90°`) | `Ctrl+R` | `]` | Non-destructive in-viewer rotation |
@@ -381,7 +381,7 @@ All shortcuts are active whenever the canvas has focus (default on launch and af
 | | Dismiss Popover / Exit Fullscreen / Fit | `Escape` | — | Hierarchical forgiving escape (never quits app) |
 | **Actions** | Copy Image to Clipboard | `Ctrl+C` | — | Copies rendered view (including orientation) |
 | | Copy Image Details / Path | `Ctrl+Shift+C` | — | Copies plain-text metadata summary |
-| | Open `.gvec` in `Code.app` | `Ctrl+E` | — | Enabled only for `.gvec` text files |
+| | Open `.vex` in `Code.app` | `Ctrl+E` | — | Enabled only for `.vex` text files |
 | | Show in `Files.app` | `Ctrl+Shift+F` | — | Opens parent folder with file selected |
 | | Set as Desktop Wallpaper | — *(Menu / Toolbar)* | — | Enabled for `.png` when `system_settings` is granted; shows Undo toast |
 
@@ -391,12 +391,12 @@ All shortcuts are active whenever the canvas has focus (default on launch and af
 
 An implementation of `ImageViewer.app` satisfies this specification when all of the following hold:
 
-1. **Zero-Crash Standalone & Error Handling:** Launching with no arguments opens the Empty/Welcome state; launching with a missing, unsupported, truncated PNG, or syntax-invalid `.gvec` renders a clear inline error state with working recovery actions (including `Open in Code` for invalid `.gvec`) and never crashes or panics.
-2. **Dual Format Fidelity:** Renders both `.png` (including alpha transparency and 12-bit linear-light compositing) and `.gvec` / `.gvecb` (authoritative GVEC v1, including `.app` bundle `icon.gvec` inspection) with crisp live vector re-rasterization at any zoom level up to `1000%`.
+1. **Zero-Crash Standalone & Error Handling:** Launching with no arguments opens the Empty/Welcome state; launching with a missing, unsupported, truncated PNG, or syntax-invalid `.vex` renders a clear inline error state with working recovery actions (including `Open in Code` for invalid `.vex`) and never crashes or panics.
+2. **Dual Format Fidelity:** Renders both `.png` (including alpha transparency and 12-bit linear-light compositing) and `.vex` / `.vexb` (authoritative VEX v1, including `.app` bundle `icon.vex` inspection) with crisp live vector re-rasterization at any zoom level up to `1000%`.
 3. **Accurate Zoom & Pan:** `Fit`, `100%`, `200%`, `+`, `−`, and pointer-anchored `Ctrl+Scroll` stay within `[min_zoom, 1000%]`; click-drag panning engages only when zoomed > Fit and strictly clamps edges to the viewport without overscroll void.
 4. **Reliable Folder Navigation:** Opening any file discovers supported siblings non-recursively in natural filename order, updates `i / N`, resets zoom/orientation on switch, disables endpoints cleanly, and throttles rapid key-repeat without stale decode flicker.
 5. **Non-Destructive Transforms:** Rotating (`Ctrl+R`, `Ctrl+Shift+R`) and flipping (`H`, `V`) never modify disk files, update displayed dimensions and Fit bounds accurately, and reset cleanly on image switch.
 6. **Fullscreen Polish:** `F11` / double-click enters borderless fullscreen with an auto-hiding (`2 s`) pinnable bottom overlay toolbar and `2 s` cursor auto-hide; `Escape` / `F11` cleanly restores prior window geometry.
 7. **Live Properties & Checkerboard:** Properties popover (`Ctrl+I`) accurately reports filename, path, format, exact pixel/canvas dimensions, file size, zoom percentage, and checkerboard toggle (`T`) with immediate live updates across navigation and zoom changes.
-8. **Safe Wallpaper & App Integration:** `"Set as Desktop Wallpaper"` works for `.png` (updating `/settings/desktop.toml` live with an `Undo` toast) and disables cleanly for `.gvec` or missing permissions; `"Open in Code"` (`Ctrl+E`) hands `.gvec` source directly to `Code.app`; `"Show in Files"` (`Ctrl+Shift+F`) reveals the file in `Files.app`.
+8. **Safe Wallpaper & App Integration:** `"Set as Desktop Wallpaper"` works for `.png` (updating `/settings/desktop.toml` live with an `Undo` toast) and disables cleanly for `.vex` or missing permissions; `"Open in Code"` (`Ctrl+E`) hands `.vex` source directly to `Code.app`; `"Show in Files"` (`Ctrl+Shift+F`) reveals the file in `Files.app`.
 9. **Resource & Capability Discipline:** Idles at `0%` CPU (Port-blocked event loop), performs damage-only redraws, operates strictly within Slots 3–6 + declared `app.toml` permissions (`storage_folder`, optional `system_settings`), and maintains full process isolation per open viewer window.

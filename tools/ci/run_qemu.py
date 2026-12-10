@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic QEMU runner & exit-code normalizer for Groudon CI.
+"""Deterministic QEMU runner & exit-code normalizer for Ruby CI.
 Supports both fast direct-boot (PVH / ARM64 Image) and M2 UEFI firmware boot (OVMF / AAVMF + VVFAT ESP).
 - x86_64: isa-debug-exit at 0xF4 (raw 33 = PASS -> 0, raw 35 = FAIL -> 1, raw 37 = PANIC -> 2)
 - aarch64: [KTEST-RESULT] PASS + PSCI SYSTEM_OFF -> 0
@@ -67,7 +67,7 @@ def main() -> int:
             if not ovmf_code or not ovmf_code.exists():
                 print(f"[QEMU FAIL] missing firmware code image: {ovmf_code or args.ovmf_code}", file=sys.stderr)
                 return 1
-            tmp_dir = Path(tempfile.mkdtemp(prefix="groudon-uefi-"))
+            tmp_dir = Path(tempfile.mkdtemp(prefix="ruby-uefi-"))
             vars_copy = tmp_dir / "VARS.fd"
             if ovmf_vars and ovmf_vars.exists():
                 shutil.copyfile(ovmf_vars, vars_copy)

@@ -1,11 +1,11 @@
-// src/l0_abi/syspage.asm — L0 ABI: GroudonSysPage read-only clock & platform page (0 bytes emitted)
+// src/l0_abi/syspage.asm — L0 ABI: RubySysPage read-only clock & platform page (0 bytes emitted)
 // Spec: docs/spec/05-syscall-abi-ports-and-ipc.md §4
 
-SYSPAGE_MAGIC                = 0x47524f5553595331
+SYSPAGE_MAGIC                = 0x3130505359425552   // "RUBYSP01" (LE)
 SYSPAGE_ABI_VERSION          = 1
 SYSPAGE_CLOCK_USERSPACE_SAFE = 1 << 0
 
-struct GroudonSysPage
+struct RubySysPage
     // Cache Line 0 (0x00..0x3F): Immutable boot & topology metadata
     magic:           u64
     abi_version:     u32
@@ -26,18 +26,18 @@ struct GroudonSysPage
     clock_shift:     u32
     reserved1:       u8[32]
 end
-assert GroudonSysPage.SIZE == 128
-assert GroudonSysPage.magic == 0x00
-assert GroudonSysPage.abi_version == 0x08
-assert GroudonSysPage.arch_id == 0x0c
-assert GroudonSysPage.page_size == 0x10
-assert GroudonSysPage.page_shift == 0x14
-assert GroudonSysPage.cpu_count == 0x18
-assert GroudonSysPage.cpu_features == 0x20
-assert GroudonSysPage.mem_total_bytes == 0x28
-assert GroudonSysPage.clock_seq == 0x40
-assert GroudonSysPage.clock_flags == 0x44
-assert GroudonSysPage.tsc_or_cnt_base == 0x48
-assert GroudonSysPage.mono_base_ns == 0x50
-assert GroudonSysPage.clock_mult == 0x58
-assert GroudonSysPage.clock_shift == 0x5c
+assert RubySysPage.SIZE == 128
+assert RubySysPage.magic == 0x00
+assert RubySysPage.abi_version == 0x08
+assert RubySysPage.arch_id == 0x0c
+assert RubySysPage.page_size == 0x10
+assert RubySysPage.page_shift == 0x14
+assert RubySysPage.cpu_count == 0x18
+assert RubySysPage.cpu_features == 0x20
+assert RubySysPage.mem_total_bytes == 0x28
+assert RubySysPage.clock_seq == 0x40
+assert RubySysPage.clock_flags == 0x44
+assert RubySysPage.tsc_or_cnt_base == 0x48
+assert RubySysPage.mono_base_ns == 0x50
+assert RubySysPage.clock_mult == 0x58
+assert RubySysPage.clock_shift == 0x5c

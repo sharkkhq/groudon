@@ -1,6 +1,6 @@
 # Onboarding ("Welcome") — Clean-Room Functionality Specification
 
-**Target Ecosystem:** Groudon OS / Rayquaza Desktop (Milotic + Kahlua)  
+**Target Ecosystem:** Ruby OS / Emerald Desktop (Milotic + Kahlua)  
 **Reference Baseline:** elementary OS 8 Onboarding (`v8.1.0`)  
 **Status:** Authoritative Functional Specification
 
@@ -10,17 +10,17 @@
 
 Onboarding (user-facing name: **Welcome**) is the first-run and post-upgrade guided setup assistant for the desktop session. Its purpose is to introduce the operating system, expose high-impact personal preferences with **immediate live preview**, surface important session notices (such as pre-release or ephemeral sessions), and orient the user toward System Settings and installed applications—without acting as an OS installer, user-account creator, or heavy tutorial.
 
-### 1.1 Upstream vs. Groudon / Rayquaza Component Mapping
+### 1.1 Upstream vs. Ruby / Emerald Component Mapping
 
-| Concern | Upstream elementary OS 8 (`v8.1.0`) | Groudon / Rayquaza Architecture |
+| Concern | Upstream elementary OS 8 (`v8.1.0`) | Ruby / Emerald Architecture |
 | :--- | :--- | :--- |
-| **Bundle / Artifact** | `/usr/bin/io.elementary.onboarding` + `.desktop` (`NoDisplay=true`) | `/apps/Welcome.app` (`app.toml` with `hidden = true`, `icon.gvec`, `view.uiml`, `style.css`, `main.lua`) hosted on shared `milotic.gex` |
-| **Auto-Launch Trigger** | `/etc/xdg/autostart/io.elementary.onboarding.desktop` (`OnlyShowIn=Pantheon`) | **Rayquaza** (`rayquaza.gex`) session startup sequence checks `/settings/desktop.toml` or spawns `/apps/Welcome.app` once per session |
+| **Bundle / Artifact** | `/usr/bin/io.elementary.onboarding` + `.desktop` (`NoDisplay=true`) | `/apps/Welcome.app` (`app.toml` with `hidden = true`, `icon.vex`, `view.uiml`, `style.css`, `main.lua`) hosted on shared `milotic.exe` |
+| **Auto-Launch Trigger** | `/etc/xdg/autostart/io.elementary.onboarding.desktop` (`OnlyShowIn=Pantheon`) | **Emerald** (`emerald.exe`) session startup sequence checks `/settings/desktop.toml` or spawns `/apps/Welcome.app` once per session |
 | **Completion State** | GSettings `io.elementary.onboarding` key `viewed` (`string[]`) | `/settings/desktop.toml` `[onboarding]` table (`viewed = [...]`) parsed/written via `std/toml.asm` |
-| **Live Settings Backend** | GSettings + `elementary-settings-daemon` + `gnome-settings-daemon` | Rayquaza settings service persisting `/settings/desktop.toml` and broadcasting live updates to **Porygon**, **Wingull**, **Pelipper**, and active **Milotic** clients |
+| **Live Settings Backend** | GSettings + `elementary-settings-daemon` + `gnome-settings-daemon` | Emerald settings service persisting `/settings/desktop.toml` and broadcasting live updates to **Porygon**, **Wingull**, **Pelipper**, and active **Milotic** clients |
 | **Settings App Deep-Links** | `settings://display/night-light`, `settings://accounts/online` | Scoped launch of **Klink** (`/apps/Settings.app`) with target pane argument (e.g., `displays/night-light`) |
 | **Apps Discovery** | AppCenter (`io.elementary.appcenter`) + Flathub sideloading | `/apps/*.app` drag-and-drop bundle workflow + **Showcase** (`/apps/Showcase.app`) / **Files** (`/apps/Files.app` at `/apps/`) |
-| **Vector Assets** | SVG overlays (`appearance-*.svg`, symbolic icons) | **GVEC v1** (`.gvec`) thumbnails and icons from shared `icons.gvp` |
+| **Vector Assets** | SVG overlays (`appearance-*.svg`, symbolic icons) | **VEX v1** (`.vex`) thumbnails and icons from shared `icons.vpk` |
 | **Window Placement** | Pantheon Wayland extended behavior (`make_centered()`) | **Porygon** compositor centered dialog placement on the active output |
 | **Capabilities** | Ambient user session + D-Bus | Least-privilege Slots 3–6 (`H_APP_WINDOW`, `H_APP_FONTS` RO, `H_APP_ICONS` RO, `H_APP_BUNDLE` RO) + explicit `system_settings` and scoped `shell_control` grants in `app.toml` |
 
@@ -33,9 +33,9 @@ Onboarding (user-facing name: **Welcome**) is the first-run and post-upgrade gui
   - Inner content column is horizontally clamped to `275 pt` maximum width, centered inside the window with generous breathing room (`16 pt` side/bottom padding, `32 pt` top padding).
 - **Window Chrome & Framing:**
   - Dialog-style presentation centered on the primary display upon realization.
-  - Accessible window title: `"Set up <OS Name>"` (sourced from OS metadata, e.g., `"Set up Groudon"`).
+  - Accessible window title: `"Set up <OS Name>"` (sourced from OS metadata, e.g., `"Set up Ruby"`).
   - Upstream elementary OS 8 hides the titlebar completely and sets `deletable = false` (no close `×` button in the chrome) to prevent accidental dismissal before choosing `Skip All` or completing the wizard.
-  - Groudon/Rayquaza adopts the same uncluttered frameless dialog surface (`HeaderBar` chrome hidden or borderless drag surface with optional CSD close `×` governed by Section 2.5). Users may drag the window by empty header background space.
+  - Ruby/Emerald adopts the same uncluttered frameless dialog surface (`HeaderBar` chrome hidden or borderless drag surface with optional CSD close `×` governed by Section 2.5). Users may drag the window by empty header background space.
 
 ---
 
@@ -57,7 +57,7 @@ viewed = ["welcome", "style", "night-light", "display-dock", "apps", "finish"]
 
 ### 2.2 Startup Eligibility & Auto-Launch Decision Flow
 
-On every graphical session login, Rayquaza invokes `/apps/Welcome.app` in **standard (non-interactive) mode**. Onboarding executes the following deterministic eligibility pipeline before presenting any window:
+On every graphical session login, Emerald invokes `/apps/Welcome.app` in **standard (non-interactive) mode**. Onboarding executes the following deterministic eligibility pipeline before presenting any window:
 
 ```
 Session Login / Launch
@@ -69,7 +69,7 @@ Session Login / Launch
   │
   ├─► [2] Launch Mode Detection
   │       Is this a manual / diagnostic preview launch (upstream: stdin is a TTY;
-  │       Groudon: `--preview` / `--reset-view` flag or interactive Terminal launch)?
+  │       Ruby: `--preview` / `--reset-view` flag or interactive Terminal launch)?
   │       ├─ YES ──► Preview Mode:
   │       │            • Ignore persisted `viewed` list (treat as `[]`).
   │       │            • Include conditional session preview views (e.g., Guest).
@@ -126,37 +126,37 @@ Session Login / Launch
 | :--- | :--- | :--- | :--- | :--- |
 | **`Skip All`** button | `Welcome` page (left button) | Marks **every** page in the current `pages` list as viewed, then immediately jumps (pushes) directly to `Finish` ("Ready to Go"). | **All** active page IDs (including skipped intermediate pages and `"finish"`) are persisted to `viewed`. | Will **not** auto-launch again unless a future OS update adds a brand-new step ID. |
 | **`Get Started`** button | `Finish` page (right primary button) | Calls `next`; since no next page exists, cleanly closes the window and exits the process. | Every visited page (including `"finish"`, recorded on `shown`) is already persisted. | Will **not** auto-launch again (assuming all steps were visited or skipped via `Skip All`). |
-| **Window Close (`×` / `Alt+F4` / compositor close)** | Upstream: `×` button hidden (`deletable = false`); `Alt+F4` or external close closes window. Groudon: optional CSD `×` or `Alt+F4`. | Closes the window and exits cleanly without altering any already-applied live settings. | **Only** pages that already reached `shown` are persisted; unvisited pages remain **absent** from `viewed`. | **Resumes** on next login, presenting `Welcome` + remaining unviewed step(s) + `Finish`. |
-| **`Esc` key** | Any page (Groudon keyboard enhancement; see Section 3.5) | On `Finish`: equivalent to `Get Started` (closes cleanly). On earlier pages: defers/closes cleanly (same as Window Close) so accidental `Esc` never silently loses unconfigured steps. | Preserves only pages already `shown`; does **not** mark unvisited pages as viewed. | On `Finish`: complete (no re-launch). On earlier pages: resumes remaining unviewed steps on next login. |
+| **Window Close (`×` / `Alt+F4` / compositor close)** | Upstream: `×` button hidden (`deletable = false`); `Alt+F4` or external close closes window. Ruby: optional CSD `×` or `Alt+F4`. | Closes the window and exits cleanly without altering any already-applied live settings. | **Only** pages that already reached `shown` are persisted; unvisited pages remain **absent** from `viewed`. | **Resumes** on next login, presenting `Welcome` + remaining unviewed step(s) + `Finish`. |
+| **`Esc` key** | Any page (Ruby keyboard enhancement; see Section 3.5) | On `Finish`: equivalent to `Get Started` (closes cleanly). On earlier pages: defers/closes cleanly (same as Window Close) so accidental `Esc` never silently loses unconfigured steps. | Preserves only pages already `shown`; does **not** mark unvisited pages as viewed. | On `Finish`: complete (no re-launch). On earlier pages: resumes remaining unviewed steps on next login. |
 | **Process crash / power loss** | Any time | Session continues normally; Onboarding is an isolated process (`Proc`/`VmSpace`). | Atomic TOML writes ensure already-viewed pages and any toggled live settings are preserved without corruption. | Resumes unviewed steps on next login. |
 
-> **Design Rationale on `Skip All` → `Finish`:** Clicking `Skip All` intentionally transitions to `Finish` rather than abruptly vanishing. This fulfills two HIG goals: (1) the user still sees where to find System Settings later, and (2) the user has a forgiving one-click undo (`Back` returns to `Welcome` before closing, although in upstream `mark_viewed()` already ran—in Groudon, if the user clicks `Back` from `Finish` after `Skip All` and steps forward through pages, all controls still work normally).
+> **Design Rationale on `Skip All` → `Finish`:** Clicking `Skip All` intentionally transitions to `Finish` rather than abruptly vanishing. This fulfills two HIG goals: (1) the user still sees where to find System Settings later, and (2) the user has a forgiving one-click undo (`Back` returns to `Welcome` before closing, although in upstream `mark_viewed()` already ran—in Ruby, if the user clicks `Back` from `Finish` after `Skip All` and steps forward through pages, all controls still work normally).
 
 ---
 
 ## 3. Wizard Page Flow & Navigation State Machine
 
-### 3.1 Complete Upstream elementary OS 8 Step Catalog & Groudon Mapping
+### 3.1 Complete Upstream elementary OS 8 Step Catalog & Ruby Mapping
 
-Pages are assembled in the **exact order** below. Each step has a stable machine identifier (`view_name`), an inclusion predicate, and a Groudon/Rayquaza disposition.
+Pages are assembled in the **exact order** below. Each step has a stable machine identifier (`view_name`), an inclusion predicate, and a Ruby/Emerald disposition.
 
-| # | Upstream View (`view_name`) | Upstream Inclusion Predicate | Purpose in elementary OS 8 | Groudon / Rayquaza Disposition |
+| # | Upstream View (`view_name`) | Upstream Inclusion Predicate | Purpose in elementary OS 8 | Ruby / Emerald Disposition |
 | :-: | :--- | :--- | :--- | :--- |
-| 1 | **Welcome / What's New** (`welcome`) | Always added first (suppressed only if `early_access && "welcome" ∈ viewed && pages_before_finish == 2`) | Brand greeting or upgrade notice + 4 documentation/community link rows | **Adopt** (adapted links to Groudon docs/help or local Getting Started guide) |
+| 1 | **Welcome / What's New** (`welcome`) | Always added first (suppressed only if `early_access && "welcome" ∈ viewed && pages_before_finish == 2`) | Brand greeting or upgrade notice + 4 documentation/community link rows | **Adopt** (adapted links to Ruby docs/help or local Getting Started guide) |
 | 2 | **Guest Session** (`guest`) | `username.starts_with("guest-")` OR TTY preview | Warns that temporary session files & settings reset on logout | **Adapt (Conditional)** — show only in live/ephemeral boot mode or `--preview` |
 | 3 | **Early Access Build** (`early-access`) | Pre-release repo detected (`daily` in APT sources); **never** suppressed by `viewed` | Warns pre-release users about missing features, non-upgradability, and Feedback app | **Adapt (Conditional)** — driven by OS build channel (`dev` / `nightly` in boot/OS metadata); omitted on stable builds |
 | 4 | **Choose Your Look** (`style`) | `"style" ∉ viewed` AND system uses elementary stylesheet | Live Light / Dark / Sunset-to-Sunrise cards (with live wallpaper) + Accent color swatch row | **Adopt (Core)** — Light / Dark / Sunset-to-Sunrise + 8 canonical **Aqua** accents (`Blue`, `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite`, optional `Automatic`) |
 | 5 | **Night Light** (`night-light`) | `"night-light" ∉ viewed` | Live Night Light toggle + deep-link to Displays → Night Light settings | **Adopt (Core)** — live Porygon display color-temperature toggle + deep-link to Klink Displays pane |
-| — | **Display & Dock** (`display-dock`) | *(Groudon / Rayquaza addition)* `"display-dock" ∉ viewed` | *(Not a separate step in upstream OS 8)* | **Extend (Core)** — live Retina **Display Scale** selector (`100%` / `125%` / `150%` / `200%` Q16.16) + **Pelipper Dock** visibility mode (`Always Visible` / `Intellihide` / `Auto-hide`) |
-| 6 | **Housekeeping** (`housekeeping`) | `"housekeeping" ∉ viewed` AND NOT `guest_session` | 4 checkboxes for auto-deleting old Downloads, Temp, Screenshots, Trash after `N` days | **Defer / Conditional** — include once Rayquaza housekeeping policy is active; omit until then (automatically surfaces via "What's New" once added) |
-| 7 | **Online Accounts** (`onlineaccounts`) | `"onlineaccounts" ∉ viewed` AND NOT `guest_session` | Deep-link to `settings://accounts/online` for Mail/Calendar/Tasks sync | **Defer / Omit** — no GNOME Online Accounts daemon in bare-metal Groudon |
+| — | **Display & Dock** (`display-dock`) | *(Ruby / Emerald addition)* `"display-dock" ∉ viewed` | *(Not a separate step in upstream OS 8)* | **Extend (Core)** — live Retina **Display Scale** selector (`100%` / `125%` / `150%` / `200%` Q16.16) + **Pelipper Dock** visibility mode (`Always Visible` / `Intellihide` / `Auto-hide`) |
+| 6 | **Housekeeping** (`housekeeping`) | `"housekeeping" ∉ viewed` AND NOT `guest_session` | 4 checkboxes for auto-deleting old Downloads, Temp, Screenshots, Trash after `N` days | **Defer / Conditional** — include once Emerald housekeeping policy is active; omit until then (automatically surfaces via "What's New" once added) |
+| 7 | **Online Accounts** (`onlineaccounts`) | `"onlineaccounts" ∉ viewed` AND NOT `guest_session` | Deep-link to `settings://accounts/online` for Mail/Calendar/Tasks sync | **Defer / Omit** — no GNOME Online Accounts daemon in bare-metal Ruby |
 | 8 | **Get Some Apps** (`appcenter`) | `io.elementary.appcenter` in `PATH` AND `"appcenter" ∉ viewed` | Launch AppCenter or open Flathub for Flatpak sideloading | **Adapt (`apps`)** — explain drag-and-drop `/apps/*.app` bundles; quick-launch **Showcase** (`/apps/Showcase.app`) or **Files** (`/apps/`) |
-| 9 | **Automatic Updates** (`updates`) | `"updates" ∉ viewed` AND NOT `guest_session` | 2 checkboxes: automatic updates for AppCenter apps & Operating System | **Defer / Conditional** — gate on presence of a Groudon OTA update service |
+| 9 | **Automatic Updates** (`updates`) | `"updates" ∉ viewed` AND NOT `guest_session` | 2 checkboxes: automatic updates for AppCenter apps & Operating System | **Defer / Conditional** — gate on presence of a Ruby OTA update service |
 | 10 | **Ready to Go** (`finish`) | Always appended last (if wizard did not bail out at 0 feature views) | Completion message + 3 System Settings discovery tips + `Get Started` button | **Adopt + Enhance** — keep 3 Settings discovery tips + add direct quick actions (Open **Settings**, Open **Showcase**, or **`Get Started`** straight to desktop) |
 
-### 3.2 Canonical Groudon / Rayquaza First-Run Sequence (Default Stable Boot)
+### 3.2 Canonical Ruby / Emerald First-Run Sequence (Default Stable Boot)
 
-On a fresh stable Groudon desktop boot, the active wizard sequence is a crisp, zero-bloat **6-step flow**:
+On a fresh stable Ruby desktop boot, the active wizard sequence is a crisp, zero-bloat **6-step flow**:
 
 1. **`welcome`** — Welcome! (Overview & Getting Started links)
 2. **`style`** — Choose Your Look (Light / Dark / Sunset to Sunrise + Aqua Accent Color)
@@ -213,7 +213,7 @@ Onboarding models its flow as an ordered page list `P = [p_0, p_1, ..., p_{n-1}]
 | `p_k` (`1 <= k <= n-2`) | `win.next` (`Next`) | Always | Push `p_{k+1}` (slide left) | Focus `p_{k+1}.next_button` on `showing`; `mark_viewed(p_{k+1})` on `shown` |
 | `p_k` (`1 <= k <= n-1`) | `win.back` (`Back`) | `S.length > 1` | Pop top of `S` (slide right to previous top) | Focus restored page's primary action button on `showing` |
 | `p_{n-1}` (`Finish`) | `win.next` (`Get Started`) | `next_page == null` | **Terminal (Close)** | Close window cleanly; process exits with code `0` |
-| Any `p_k` | Direct Step-Dot Click (`target = j`) | `j != k` (Groudon interactive dots; see §3.4) | Jump to `p_j` (slide left if `j > k`, slide right if `j < k`) | Synchronize stack `S` to `[p_0, ..., p_j]`; call `mark_viewed(p_j)` on `shown` (intermediate skipped pages `k < i < j` are **not** marked viewed unless visited or `Skip All` was pressed) |
+| Any `p_k` | Direct Step-Dot Click (`target = j`) | `j != k` (Ruby interactive dots; see §3.4) | Jump to `p_j` (slide left if `j > k`, slide right if `j < k`) | Synchronize stack `S` to `[p_0, ..., p_j]`; call `mark_viewed(p_j)` on `shown` (intermediate skipped pages `k < i < j` are **not** marked viewed unless visited or `Skip All` was pressed) |
 | Any `p_k` | Trackpad / Touch Horizontal Swipe | Back swipe (`S.length > 1`) or Forward swipe (`k < n-1`) | Pop `S` (back) or Push `p_{k+1}` (forward) | Matches `win.back` / `win.next` |
 | Any `p_k` | Window Close / `Esc` | `k == n-1` vs `k < n-1` | **Terminal (Close)** | Keep only already-`shown` pages in `viewed`; exit code `0` |
 
@@ -256,8 +256,8 @@ Every page inherits one uniform layout structure so the window never jumps or sh
   - Current value: `pos + 1` (1-based index of the current page, so `Welcome` fills `1/N` and `Finish` fills `N/N`).
   - Styling offsets: `HIGH` at `N - 1`, `FULL` at `N` (allows final-step accent/completion tint).
   - Clicking the bar does nothing in upstream 8.1.0.
-- **Groudon / Rayquaza Specification (Interactive Pagination Dots / Segmented Stepper):**
-  - Groudon may render either upstream's clean continuous progress bar OR a row of **clickable pagination dots** (one dot per page `0..N-1`, active dot rendered as a wider Aqua-accented pill or filled circle, visited dots subtly tinted, unvisited dots muted neutral, hover ring on pointer focus).
+- **Ruby / Emerald Specification (Interactive Pagination Dots / Segmented Stepper):**
+  - Ruby may render either upstream's clean continuous progress bar OR a row of **clickable pagination dots** (one dot per page `0..N-1`, active dot rendered as a wider Aqua-accented pill or filled circle, visited dots subtly tinted, unvisited dots muted neutral, hover ring on pointer focus).
   - **When clickable pagination dots are enabled, clicking dot `j` MUST obey these exact semantics:**
     1. **No-op on current step:** Clicking `j == current_index` does nothing.
     2. **Directional animation:** If `j > current_index`, slide forward (right-to-left); if `j < current_index`, slide backward (left-to-right).
@@ -267,7 +267,7 @@ Every page inherits one uniform layout structure so the window never jumps or sh
 
 ### 3.5 Keyboard Navigation & Focus Arbitration
 
-Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `Enter`/`Space` activating focused `Next`, `Alt+Left` back navigation, and radio-group arrow keys) without custom top-level `Left`/`Right`/`Esc` bindings. Groudon/Rayquaza defines a complete, conflict-free keyboard contract:
+Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `Enter`/`Space` activating focused `Next`, `Alt+Left` back navigation, and radio-group arrow keys) without custom top-level `Left`/`Right`/`Esc` bindings. Ruby/Emerald defines a complete, conflict-free keyboard contract:
 
 | Key / Chord | Focus Context | Required Behavior |
 | :--- | :--- | :--- |
@@ -303,10 +303,10 @@ Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `En
     - Badge: `"system-software-update"` (`32×32` overlay at bottom-right of hero icon).
 - **Description:** `"Continue to set up some useful features. Visit the links below for more help with getting started."`
 - **Dynamic Brand Hero Icon:**
-  - Base icon: OS logo (`distributor-logo` / Groudon emblem).
+  - Base icon: OS logo (`distributor-logo` / Ruby emblem).
   - When a monochrome symbolic OS logo (`<logo>-symbolic`) and the default desktop wallpaper exist, Onboarding composites a `56×56 pt` rounded-square app-icon badge (`12 pt` / `0.75rem` radius, crisp `1 px` chromatic border, subtle elevation shadow + inner highlight) layering: (1) the default wallpaper, (2) a vertical Aqua-accent tint gradient, and (3) the centered `48×48 pt` white symbolic OS logo. The border tint adapts automatically between Light and Dark styles.
 - **Content Area:** A rounded card list (`show_separators = true`, non-selectable rows) of 4 external/help link rows. Each row has a `16×16` color-accented icon on the left, a left-aligned label, and a trailing external-link indicator (`external-link-symbolic`), with accessible role `LINK`.
-  1. **Basics Guide** (`Green` icon `text-x-generic-symbolic`) → OS documentation URL (or local Groudon Basics guide).
+  1. **Basics Guide** (`Green` icon `text-x-generic-symbolic`) → OS documentation URL (or local Ruby Basics guide).
   2. **Get Help** (`Blue` icon `help-contents-symbolic`) → OS support URL / help hub.
   3. **Our Website** (`Graphite` icon `view-reader-symbolic`) → OS homepage URL.
   4. **Get Involved** (`Pink` icon `face-heart-symbolic`) → Community / contribution URL.
@@ -334,7 +334,7 @@ Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `En
 - **Content Area:** Three icon-prefixed informational rows:
   1. `software-update-available-symbolic` (`Orange`): `"You will not be able to upgrade to a stable release"`
   2. `dialog-warning-symbolic` (`Yellow`): `"Some features may be missing or incomplete"`
-  3. `bug-symbolic` (`Green`): `"Report issues using the Feedback app"` (or Groudon issue tracker notice).
+  3. `bug-symbolic` (`Green`): `"Report issues using the Feedback app"` (or Ruby issue tracker notice).
 
 ### 4.4 Step 4 — Choose Your Look (`style`)
 
@@ -351,7 +351,7 @@ Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `En
      - Selecting any card **immediately** updates the live desktop color scheme and Onboarding's own theme (see Section 5.2).
   2. **Accent Color Swatch Row** (horizontal centered row of circular radio buttons, accessible role `RADIO`, tooltip = color name):
      - **Upstream OS 8 palette (12 swatches):** Blue, Mint (`teal`), Green, Yellow, Orange, Red, Pink, Purple, Brown, Gray, Latte, plus Automatic (`"Automatic based on wallpaper"`).
-     - **Groudon / Rayquaza canonical palette (8 Aqua accents + optional Automatic):**
+     - **Ruby / Emerald canonical palette (8 Aqua accents + optional Automatic):**
        `Blue`, `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite` (and optionally `Automatic` when wallpaper color extraction is active).
      - Clicking any swatch **immediately** updates the system accent color across Onboarding's own `Next` button, active progress indicator, hero logo tint, Porygon focus accents, Wingull, Pelipper, and all running Milotic apps.
 
@@ -366,7 +366,7 @@ Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `En
   - Centered deep-link button below: `"Adjust schedule and temperature…"` → launches **Klink** (`/apps/Settings.app`) directly to the **Displays → Night Light** pane (upstream: `settings://display/night-light`). Onboarding remains open in the background so the user can return and finish.
 - **Live Binding:** Bidirectional sync with `night_light_enabled`. Toggling immediately enables/disables the warm display color-temperature pipeline in Porygon.
 
-### 4.6 Step 6 — Display & Dock (`display-dock`, Groudon / Rayquaza Live Ergonomics Step)
+### 4.6 Step 6 — Display & Dock (`display-dock`, Ruby / Emerald Live Ergonomics Step)
 
 - **Inclusion:** `"display-dock" ∉ viewed`.
 - **Icon:** `preferences-desktop-display` (or `preferences-desktop-workspace`).
@@ -385,9 +385,9 @@ Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `En
      - Selecting a mode **immediately** notifies Pelipper so the user sees the dock animate live behind/below the wizard.
   - Deep-link below: `"More display and desktop settings…"` → launches **Klink** (`/apps/Settings.app`) to the **Displays** or **Desktop** pane.
 
-### 4.7 Step 7 — Housekeeping (`housekeeping`, Upstream / Conditional in Groudon)
+### 4.7 Step 7 — Housekeeping (`housekeeping`, Upstream / Conditional in Ruby)
 
-- **Inclusion:** `"housekeeping" ∉ viewed` AND NOT `guest_session` (in Groudon: also gated on housekeeping service availability).
+- **Inclusion:** `"housekeeping" ∉ viewed` AND NOT `guest_session` (in Ruby: also gated on housekeeping service availability).
 - **Icon:** `preferences-system-privacy-housekeeping`.
 - **Title:** `"Housekeeping"`.
 - **Dynamic Description:** Bound live (read-only) to `old_files_age` (days), pluralized properly:
@@ -399,33 +399,33 @@ Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `En
   3. `folder-screenshots-icon` — `"Screenshot files"` ↔ `cleanup_screenshots_folder`
   4. `user-trash-full` — `"Trashed files"` ↔ `cleanup_trash_folder`
 
-### 4.8 Step 8 — Online Accounts (`onlineaccounts`, Upstream / Deferred in Groudon)
+### 4.8 Step 8 — Online Accounts (`onlineaccounts`, Upstream / Deferred in Ruby)
 
 - **Inclusion (Upstream):** `"onlineaccounts" ∉ viewed` AND NOT `guest_session`.
 - **Icon:** `io.elementary.settings.onlineaccounts`.
 - **Title:** `"Online Accounts"`.
 - **Description:** `"Use Mail, Calendar, and Tasks with an existing online account to sync emails, events, and tasks with this device."`
 - **Content Area:** Single deep-link button `"Connect Online Accounts…"` → `settings://accounts/online`.
-- **Groudon Status:** Omitted until an online-account sync service exists.
+- **Ruby Status:** Omitted until an online-account sync service exists.
 
 ### 4.9 Step 9 — Get Some Apps (`apps` / Upstream `appcenter`)
 
 - **Inclusion:**
   - Upstream: `io.elementary.appcenter` executable present in `PATH` AND `"appcenter" ∉ viewed`.
-  - Groudon: `"apps" ∉ viewed`.
+  - Ruby: `"apps" ∉ viewed`.
 - **Icon:** `system-software-install` (or `/apps/` bundle icon).
-- **Title:** `"Get Some Apps"` (Groudon: `"Apps & Bundles"` or `"Explore Apps"`).
+- **Title:** `"Get Some Apps"` (Ruby: `"Apps & Bundles"` or `"Explore Apps"`).
 - **Upstream Content Area:** Two large horizontal icon+text launch buttons:
   1. AppCenter icon + `"Get apps made for elementary OS and reviewed by elementary on AppCenter"` → launches AppCenter.
   2. Sideload icon + `"Sideload apps from alternative app stores like Flathub"` → opens `https://flathub.org`.
-- **Groudon / Rayquaza Adapted Content Area:**
+- **Ruby / Emerald Adapted Content Area:**
   - Description: `"Apps are self-contained .app bundles. Drop any .app into your Apps folder to install it, or drag it onto the dock to pin it."`
   - Two large horizontal icon+text action buttons:
     1. **Showcase** (`/apps/Showcase.app` icon) + `"Explore built-in apps and UI components in Showcase"` → launches `/apps/Showcase.app`.
     2. **Apps Folder** (`system-file-manager` icon) + `"Browse installed .app bundles in Files"` → launches `/apps/Files.app` opened at `/apps/`.
   - Clicking either action launches the target app in its own isolated `Proc` without prematurely closing Onboarding.
 
-### 4.10 Step 10 — Automatic Updates (`updates`, Upstream / Deferred in Groudon)
+### 4.10 Step 10 — Automatic Updates (`updates`, Upstream / Deferred in Ruby)
 
 - **Inclusion (Upstream):** `"updates" ∉ viewed` AND NOT `guest_session`.
 - **Icon:** `system-software-update`.
@@ -434,7 +434,7 @@ Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `En
 - **Content Area:** Two rich checkboxes (large icon + bold title + muted secondary description, bidirectionally bound):
   1. AppCenter icon — `"Free & Purchased Apps"` / `"Apps being tried for free will not update automatically"` ↔ `appcenter.automatic_updates`.
   2. Settings icon — `"Operating System"` / `"Will be installed when you choose to restart this device"` ↔ `system_update.automatic_updates`.
-- **Groudon Status:** Conditionally gated on the presence of an OTA update service; omitted until implemented.
+- **Ruby Status:** Conditionally gated on the presence of an OTA update service; omitted until implemented.
 
 ### 4.11 Step 11 — Ready to Go (`finish`)
 
@@ -442,39 +442,39 @@ Upstream elementary OS 8 relies on GTK4/Adwaita defaults (`Tab` focus chain, `En
 - **Icon:** `process-completed`.
 - **Title:** `"Ready to Go"`.
 - **Description:** `"Enjoy using <OS Name>! You can always visit System Settings to set up hardware or change your preferences."`
-- **Content Area:** See Section 6 (combines upstream's 3 Settings-discovery tips with Groudon's interactive quick actions).
+- **Content Area:** See Section 6 (combines upstream's 3 Settings-discovery tips with Ruby's interactive quick actions).
 - **Action Bar:** Left = `"Back"` (`win.back`), Right = `"Get Started"` (`win.next`, primary accent button).
 
 ---
 
 ## 5. Real-Time System Integration & Live Preview Specification
 
-A defining principle of elementary OS Onboarding—carried directly into Groudon/Rayquaza—is **instantaneous direct manipulation**: there is **no "Apply" or "Save" button**. Every setting control reflects the live system state on open and persists/applies changes immediately on user interaction.
+A defining principle of elementary OS Onboarding—carried directly into Ruby/Emerald—is **instantaneous direct manipulation**: there is **no "Apply" or "Save" button**. Every setting control reflects the live system state on open and persists/applies changes immediately on user interaction.
 
 ### 5.1 Read-On-Open Hydration & Bidirectional Sync
 
-1. **Initial Hydration:** When each view initializes (before first paint), it queries the current live values from `/settings/desktop.toml` (via Rayquaza's settings interface) and initializes every radio card, accent swatch, switch, scale chip, and checkbox to match reality.
+1. **Initial Hydration:** When each view initializes (before first paint), it queries the current live values from `/settings/desktop.toml` (via Emerald's settings interface) and initializes every radio card, accent swatch, switch, scale chip, and checkbox to match reality.
    - Example: If the user previously enabled Dark style or Night Light via Wingull Quick Settings before launching Onboarding, `StyleView` opens with `"Dark"` selected and `NightLightView` opens with the switch ON.
-2. **External Change Reflection:** While Onboarding is open, if the user toggles Dark mode, Night Light, or Dock Auto-hide externally (e.g., via Wingull Quick Settings or Klink), Onboarding subscribes to Rayquaza's settings-change notifications and updates its own controls in real time without triggering a write loop.
+2. **External Change Reflection:** While Onboarding is open, if the user toggles Dark mode, Night Light, or Dock Auto-hide externally (e.g., via Wingull Quick Settings or Klink), Onboarding subscribes to Emerald's settings-change notifications and updates its own controls in real time without triggering a write loop.
 3. **Radio-Group Write Guard (Bug Prevention):** When switching between mutually exclusive radio buttons (Style cards, Accent swatches, Display Scale, Dock mode), handlers MUST fire writes **only** when `button.active == true` (and when the new value differs from the current persisted value). This prevents double-writes during deselection of the previously active radio button.
 
 ### 5.2 Live Settings Binding Contract
 
 | Control | Canonical `/settings/desktop.toml` Key(s) | Allowed Values | Immediate Live Effect |
 | :--- | :--- | :--- | :--- |
-| **Visual Style — Default (Light)** | `[appearance]` `color_scheme`, `dark_schedule` | `color_scheme = "light"`, `dark_schedule = "disabled"` | Rayquaza broadcasts theme change; Porygon, Wingull, Pelipper, and Onboarding switch immediately to Light palette. |
+| **Visual Style — Default (Light)** | `[appearance]` `color_scheme`, `dark_schedule` | `color_scheme = "light"`, `dark_schedule = "disabled"` | Emerald broadcasts theme change; Porygon, Wingull, Pelipper, and Onboarding switch immediately to Light palette. |
 | **Visual Style — Dark** | `[appearance]` `color_scheme`, `dark_schedule` | `color_scheme = "dark"`, `dark_schedule = "disabled"` | Immediate switch to Dark palette across entire desktop and Onboarding itself. |
-| **Visual Style — Sunset to Sunrise** | `[appearance]` `color_scheme`, `dark_schedule` | `color_scheme = "auto"`, `dark_schedule = "sunset-to-sunrise"` | Rayquaza evaluates local solar schedule immediately and applies Light or Dark accordingly; schedules next transition. |
+| **Visual Style — Sunset to Sunrise** | `[appearance]` `color_scheme`, `dark_schedule` | `color_scheme = "auto"`, `dark_schedule = "sunset-to-sunrise"` | Emerald evaluates local solar schedule immediately and applies Light or Dark accordingly; schedules next transition. |
 | **Aqua Accent Color** | `[appearance]` `accent_color` | `"blue"`, `"purple"`, `"pink"`, `"red"`, `"orange"`, `"yellow"`, `"green"`, `"graphite"` (optional `"automatic"`) | Immediate broadcast of calibrated `100/300/500/700/900` Light/Dark ramp; Onboarding's `Next` button, active progress pill/bar, focus rings, and hero logo gradient re-tint live. |
 | **Desktop Preview Wallpaper** | `[appearance]` `wallpaper` (read-only in Onboarding) | File path to active wallpaper | `StyleView` cards composite the active wallpaper dynamically behind the Light, Dark (45% black scrim), and Scheduled (120° split scrim) miniature desktop overlays. Falls back cleanly to accent-tinted solid surfaces if no wallpaper file exists. |
 | **Night Light Toggle** | `[display]` `night_light_enabled` | `true` / `false` | Porygon immediately applies or smoothly crossfades the warm color-temperature LUT/matrix on active outputs. |
 | **Display Scale** | `[display]` `scale_q16` (or `scale_percent`) | Q16.16 fixed-point factor (`1.0`, `1.25`, `1.5`, `2.0` within display bounds) | Porygon updates output scale immediately; Milotic re-rasterizes vector/text buffers sharply at the new DPI; Onboarding stays centered and legible. |
 | **Dock Auto-Hide / Intellihide** | `[dock]` `hide_mode` | `"always"`, `"intellihide"`, `"autohide"` | Pelipper immediately updates its hide policy and plays its slide animation if triggered. |
-| **Housekeeping Toggles** *(conditional)* | `[housekeeping]` `cleanup_downloads`, `cleanup_temp`, `cleanup_screenshots`, `cleanup_trash`, `old_files_age_days` | Booleans + positive integer days | Immediately persisted for Rayquaza housekeeping schedule; `old_files_age_days` dynamically updates the step's subtitle. |
+| **Housekeeping Toggles** *(conditional)* | `[housekeeping]` `cleanup_downloads`, `cleanup_temp`, `cleanup_screenshots`, `cleanup_trash`, `old_files_age_days` | Booleans + positive integer days | Immediately persisted for Emerald housekeeping schedule; `old_files_age_days` dynamically updates the step's subtitle. |
 
 ### 5.3 Persistence Atomicity & Performance Budgets
 
-- Every setting mutation writes to a temporary file and atomically renames over `/settings/desktop.toml` (via Rayquaza's settings service so concurrent writers never corrupt TOML).
+- Every setting mutation writes to a temporary file and atomically renames over `/settings/desktop.toml` (via Emerald's settings service so concurrent writers never corrupt TOML).
 - Onboarding runs an event-driven `Port`-blocked loop consuming **0% idle CPU**, using damage-only redraws during page slide transitions and live theme switches.
 
 ---
@@ -490,9 +490,9 @@ In upstream `v8.1.0`, `FinishView` ("Ready to Go") renders a rounded card list w
 
 Its action bar provides `Back` on the left and `Get Started` (primary accent) on the right, which closes Onboarding straight to the desktop.
 
-### 6.2 Groudon / Rayquaza Quick Actions & Discovery Card
+### 6.2 Ruby / Emerald Quick Actions & Discovery Card
 
-Groudon retains the clear desktop-orientation tips (mapped cleanly to **Wingull** Applications menu/search, **Wingull** Quick Settings, and wallpaper secondary-click) **and** makes the Finish screen immediately actionable with optional quick-launch handoff actions:
+Ruby retains the clear desktop-orientation tips (mapped cleanly to **Wingull** Applications menu/search, **Wingull** Quick Settings, and wallpaper secondary-click) **and** makes the Finish screen immediately actionable with optional quick-launch handoff actions:
 
 1. **System Settings Discovery Tips Card** (concise 3-row reference card):
    - Wingull Applications menu & search (`start-here-symbolic`)
@@ -502,21 +502,21 @@ Groudon retains the clear desktop-orientation tips (mapped cleanly to **Wingull*
    - **Open System Settings** (`preferences-system-symbolic`) → Launches **Klink** (`/apps/Settings.app`) and closes Onboarding cleanly (handoff to Settings).
    - **Explore Apps / Showcase** (`system-software-install` / `Showcase.app` icon) → Launches **Showcase** (`/apps/Showcase.app`, or AppCenter if installed) and closes Onboarding cleanly (handoff to App Discovery).
 3. **Primary Completion Button — `Get Started`** (bottom-right suggested button):
-   - Dismisses Onboarding cleanly and returns focus directly to the **Rayquaza** desktop (wallpaper, **Wingull** top bar, and **Pelipper** dock).
+   - Dismisses Onboarding cleanly and returns focus directly to the **Emerald** desktop (wallpaper, **Wingull** top bar, and **Pelipper** dock).
 
 ### 6.3 Launch-Handoff Window Rules (Intermediate vs. Final Step)
 
 | Action Location | Example Action | Does Onboarding Close Automatically? | Rationale |
 | :--- | :--- | :--- | :--- |
 | **Intermediate Steps** (`Welcome`, `Night Light`, `Display & Dock`, `Apps`) | Opening a documentation URL, clicking `"Adjust schedule and temperature…"`, launching `Showcase.app` from `Apps` | **No** — Onboarding stays open (yields focus to launched app). | The user is mid-wizard and still has remaining setup steps to complete or skip. |
-| **Final Step** (`Finish`) — Quick Actions | Clicking `"Open System Settings"` or `"Explore Showcase"` on `Ready to Go` | **Yes** — launches target app via Rayquaza, then cleanly closes Onboarding (`finish` is already marked viewed on `shown`). | The user has finished the wizard and explicitly chosen their next destination. |
+| **Final Step** (`Finish`) — Quick Actions | Clicking `"Open System Settings"` or `"Explore Showcase"` on `Ready to Go` | **Yes** — launches target app via Emerald, then cleanly closes Onboarding (`finish` is already marked viewed on `shown`). | The user has finished the wizard and explicitly chosen their next destination. |
 | **Final Step** (`Finish`) — `Get Started` | Clicking `"Get Started"` or pressing `Enter` / `Esc` | **Yes** — closes Onboarding cleanly, leaving the user on the desktop. | Standard completion exit. |
 
 ---
 
 ## 7. Verification & Acceptance Criteria
 
-An implementation of Onboarding for Groudon/Rayquaza satisfies this specification when all of the following behaviors are verified:
+An implementation of Onboarding for Ruby/Emerald satisfies this specification when all of the following behaviors are verified:
 
 1. **First-Run Auto-Launch & Silent Re-Login Skip:**
    - With `viewed = []`, session startup centers and presents Onboarding starting at `"Welcome!"`.

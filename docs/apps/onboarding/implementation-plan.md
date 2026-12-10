@@ -1,7 +1,7 @@
-# Onboarding (`Welcome`) — Idiomatic Groudon / Rayquaza Implementation Plan
+# Onboarding (`Welcome`) — Idiomatic Ruby / Emerald Implementation Plan
 
-**Target Bundle:** `user/apps/onboarding/` (`/apps/Onboarding.app`, display name `Welcome`, id `groudon.onboarding`)  
-**Runtime Stack:** Shared immutable `milotic.gex` (UIML + Scoped CSS v1 + Kahlua Lua 5.5) in an isolated `Proc` / `VmSpace` / `Job`, reading shared RO `fonts.gfnt` and `icons.gvp`, with `permissions = ["system_settings"]`  
+**Target Bundle:** `user/apps/onboarding/` (`/apps/Onboarding.app`, display name `Welcome`, id `ruby.onboarding`)  
+**Runtime Stack:** Shared immutable `milotic.exe` (UIML + Scoped CSS v1 + Kahlua Lua 5.5) in an isolated `Proc` / `VmSpace` / `Job`, reading shared RO `fonts.glyf` and `icons.vpk`, with `permissions = ["system_settings"]`  
 **Authoritative References:**
 - `docs/apps/onboarding/functionality-spec.md`
 - `docs/apps/onboarding/design-spec.md`
@@ -12,16 +12,16 @@
 
 ## 1. Executive Summary & Architectural Alignment
 
-The existing `user/apps/onboarding/` bundle already integrates cleanly with Rayquaza's live desktop stack (`ui_sys_info`, `ui_set_appearance`, `ui_set_prefs`, `ui_launch_app`, `on_appearance_changed`, `on_prefs_changed`, and `/settings/desktop.toml` via `session_core.hydro`).
+The existing `user/apps/onboarding/` bundle already integrates cleanly with Emerald's live desktop stack (`ui_sys_info`, `ui_set_appearance`, `ui_set_prefs`, `ui_launch_app`, `on_appearance_changed`, `on_prefs_changed`, and `/settings/desktop.toml` via `session_core.hydro`).
 
-This plan specifies a **delta-focused upgrade** that brings Onboarding up to the visual craft and UX ergonomics of `design-spec.md` and `functionality-spec.md` while keeping **100% E2E determinism** in `tools/ci/test_rayquaza_e2e.py` (Check 0 & Check 9) and strict compliance with Spec 15 (zero browser creep, zero new UIML tags, zero unsupported CSS properties).
+This plan specifies a **delta-focused upgrade** that brings Onboarding up to the visual craft and UX ergonomics of `design-spec.md` and `functionality-spec.md` while keeping **100% E2E determinism** in `tools/ci/test_emerald_e2e.py` (Check 0 & Check 9) and strict compliance with Spec 15 (zero browser creep, zero new UIML tags, zero unsupported CSS properties).
 
 ### High-Impact Upgrades Over Both Current Code and Upstream elementary OS 8
 1. **Centered Hero Proportions & Flat `36pt` Chrome:** Tighten the flat borderless CSD HeaderBar to `36pt` (close-left only, no title/maximize chrome), standardize feature hero icons to `64pt`, keep copy to calm 2-line blocks, and upgrade the completion hero to an **`80pt` celebratory Green medallion** (`#9BDB4D` → `#68B723`).
 2. **Tactile Light/Dark Miniature Desktop Cards & `24pt` Aqua Swatches with True Outer Ring:** Add rich 5-layer miniature desktop scenes inside the Light/Dark cards (`2pt` active Aqua outline) and upgrade the 8 swatches to calibrated **`24pt` circular discs** inside `32pt` ring frames (`2pt` outer selection ring + `2pt` gap) — while preserving the exact `40pt` horizontal pitch used by E2E Check 0.
 3. **System-Wide Yellow (`#F9C440`) Dark-Ink Contrast (`#2B1F00`):** Fix the real contrast defect in Milotic (`css.hydro`, `system.css`, `render.hydro`) so selecting Aqua **Yellow** switches `.suggested` button text, checked `CheckBox` checkmarks, checked `RadioButton` dots, swatch inner dots, and Light-mode active outlines/pagination pills to WCAG-compliant dark ink (`#2B1F00` / `#C98800`) instead of unreadable white-on-yellow.
 4. **Forgiving `Skip All`, `18×6pt` Pagination Pill & Complete Keyboard Arbitration:** `Skip All` persists completion and jumps smoothly to `Ready to Go` (with stack-aware `Previous` back to Page 1), pagination upgrades to `18×6pt` active pill vs `6×6pt` dots, and `on_key` arbitrates `Alt+Left`, `Alt+Right`, `Left`/`Right`, `Backspace`, `Enter`, and `Esc` (defer-without-completing on Pages 1–4 vs complete-and-close on Page 5).
-5. **Actionable `Ready to Go` Page 5:** Combine elementary OS 8's **3-row Settings discovery card** (Applications menu/search, Wingull Quick Settings, secondary-click wallpaper) with Rayquaza's direct **quick-launch cards** (`Open System Settings` → `/apps/Settings.app`, `Explore Showcase` → `/apps/Showcase.app`).
+5. **Actionable `Ready to Go` Page 5:** Combine elementary OS 8's **3-row Settings discovery card** (Applications menu/search, Wingull Quick Settings, secondary-click wallpaper) with Emerald's direct **quick-launch cards** (`Open System Settings` → `/apps/Settings.app`, `Explore Showcase` → `/apps/Showcase.app`).
 
 ---
 
@@ -31,10 +31,10 @@ This plan specifies a **delta-focused upgrade** that brings Onboarding up to the
 | :--- | :--- | :--- | :--- |
 | **Window Size** | `640×500`, `resizable="false"` (`onb_x0=264, onb_y0=182` on `1024×768`) | **Keep `640×500`, `resizable="false"`** so all Porygon placement & E2E Check 0 click targets remain 100% deterministic (§3). | `view.uiml` (unchanged size) |
 | **HeaderBar** | `<header-bar class="flat">` inherits `42pt` height from `system.css` | Override `header-bar.flat { height: 36pt; min-height: 36pt; }` locally (close-left only via `resizable="false"`, empty center box suppresses title). | `style.css` |
-| **Hero Artwork** | Page 1: `84pt` `icon.gvec`; Pages 3–4: `56pt` icons; Page 5: `72pt` `@accent` circle | Page 1: **`64pt`** `icon.gvec`; Pages 3–4: **`64pt`** icons; Page 5: **`80pt`** celebratory Green medallion (`#9BDB4D` → `#68B723`, white `38pt` checkmark). | `view.uiml`, `style.css` |
+| **Hero Artwork** | Page 1: `84pt` `icon.vex`; Pages 3–4: `56pt` icons; Page 5: `72pt` `@accent` circle | Page 1: **`64pt`** `icon.vex`; Pages 3–4: **`64pt`** icons; Page 5: **`80pt`** celebratory Green medallion (`#9BDB4D` → `#68B723`, white `38pt` checkmark). | `view.uiml`, `style.css` |
 | **Page 2 Style Cards** | Light/Dark cards (`210pt` wide, `gap: 20pt`), simple single-window thumb | Enrich thumb with subtle background window + foreground window + top-right indicator/popover hint + frosted Pelipper dock; `2pt @accent` active outline (`#C98800` Light Yellow override). | `view.uiml`, `style.css`, `main.lua` |
 | **Page 2 Aqua Swatches** | `28pt` flat discs (`gap: 12pt`, pitch `40pt`) with `2pt @text-primary` border directly on disc | **`24pt` circular discs** with calibrated `300→500` vertical Aqua gradients inside `32pt` `.swatch-ring` wrappers (`2pt` gap + `2pt` active outer ring, `gap: 8pt` → **identical `40pt` pitch**!). | `view.uiml`, `style.css`, `main.lua` |
-| **Yellow (`idx == 5`) Dark-Ink Contrast** | Swatch dot `#262626` on Page 2 only; **`button.suggested` (`system.css:249`), `CheckBox` (`render.hydro:970`), and `RadioButton` (`render.hydro:1038`) hardcode `#FFFFFF`!** | Add `@accent-on-fill` (`TOK_ACCENT_ON_FILL`) in `css.hydro` (`#2B1F00` on `ACCENT_YELLOW`, `#FFFFFF` otherwise); wire `button.suggested` in `system.css`; fix `CheckBox` & `RadioButton` foreground in `render.hydro`; use `#2B1F00` swatch dot & `#C98800` Light pill/outline in Onboarding. | `user/lib/milotic/css.hydro`, `user/lib/milotic/render.hydro`, `assets/rayquaza/styles/system.css`, `style.css`, `main.lua` |
+| **Yellow (`idx == 5`) Dark-Ink Contrast** | Swatch dot `#262626` on Page 2 only; **`button.suggested` (`system.css:249`), `CheckBox` (`render.hydro:970`), and `RadioButton` (`render.hydro:1038`) hardcode `#FFFFFF`!** | Add `@accent-on-fill` (`TOK_ACCENT_ON_FILL`) in `css.hydro` (`#2B1F00` on `ACCENT_YELLOW`, `#FFFFFF` otherwise); wire `button.suggested` in `system.css`; fix `CheckBox` & `RadioButton` foreground in `render.hydro`; use `#2B1F00` swatch dot & `#C98800` Light pill/outline in Onboarding. | `user/lib/milotic/css.hydro`, `user/lib/milotic/render.hydro`, `assets/emerald/styles/system.css`, `style.css`, `main.lua` |
 | **Page 4 Live Toggles** | `sw-dock` (Pelipper Auto-hide) & `sw-night` (Night Light) already live-bound via `ui_set_prefs` & `on_prefs_changed` | Keep live bidirectional binding; refine card rhythm, crisp `1pt` divider, and `64pt` hero icon; guard redundant writes on no-op syncs. | `view.uiml`, `style.css`, `main.lua` |
 | **Page 5 Ready to Go** | Title `"You're All Set"`, 2-line copy, 2 quick-launch buttons; **missing 3-row Settings discovery card** | Rename to **`"Ready to Go"`**, `80pt` Green medallion, add **3-row Settings discovery card** (`view-grid-symbolic`, `preferences-system-symbolic`, `input-mouse-symbolic`), keep **2 quick-launch cards** (`Settings.app`, `Showcase.app`). | `view.uiml`, `style.css` |
 | **Bottom Action Bar & Pagination** | `62pt` bar, `dot-active` `16×6pt`, `Skip All` closes immediately | `60pt` bar (`padding: 0pt 18pt`), symmetric `min-width: 108pt` buttons (`min-height: 34pt`), **`18×6pt`** active pill vs **`6×6pt`** dots (`gap: 6pt`), Yellow Light pill `#C98800`. | `style.css`, `main.lua` |
@@ -43,14 +43,14 @@ This plan specifies a **delta-focused upgrade** that brings Onboarding up to the
 
 ---
 
-## 3. E2E Determinism & Exact Coordinate Contract (`tools/ci/test_rayquaza_e2e.py`)
+## 3. E2E Determinism & Exact Coordinate Contract (`tools/ci/test_emerald_e2e.py`)
 
-`tools/ci/test_rayquaza_e2e.py` Check 0 boots a fresh GFS disk at `1024×768` (`work_y = 28`, `dock_clearance = 76`), waits for `Welcome` (`640×500`, `surface_id = 4`, cascade `((4-1)&3)*24 = 72`), and clicks exact window-relative offsets from **`onb_x0 = 264, onb_y0 = 182`** (derived in `user/rayquaza/porygon/porygon.asm:1367-1398`).
+`tools/ci/test_emerald_e2e.py` Check 0 boots a fresh GFS disk at `1024×768` (`work_y = 28`, `dock_clearance = 76`), waits for `Welcome` (`640×500`, `surface_id = 4`, cascade `((4-1)&3)*24 = 72`), and clicks exact window-relative offsets from **`onb_x0 = 264, onb_y0 = 182`** (derived in `user/emerald/porygon/porygon.asm:1367-1398`).
 
 ### Strategy: Preserve `640×500` and Keep Every Check 0 Click Dead-Center
-By keeping `width="640" height="500"` and maintaining the vertical/horizontal geometry below, **zero changes to `test_rayquaza_e2e.py` are required** and Check 0 + Check 9 remain 100% deterministic:
+By keeping `width="640" height="500"` and maintaining the vertical/horizontal geometry below, **zero changes to `test_emerald_e2e.py` are required** and Check 0 + Check 9 remain 100% deterministic:
 
-| Check 0 Action (`test_rayquaza_e2e.py`) | Window-Local Click `(x, y)` | Upgraded Target Element & Exact Bounding Box (`640×500`) | Margin to Edge |
+| Check 0 Action (`test_emerald_e2e.py`) | Window-Local Click `(x, y)` | Upgraded Target Element & Exact Bounding Box (`640×500`) | Margin to Edge |
 | :--- | :---: | :--- | :---: |
 | Page 1 → Page 2 (`send_keys(["right"])`) | Key `"right"` (`mods=0`) | `on_key("right", 0)` advances `page-1` → `page-2` | N/A |
 | Page 2 Dark style card (line 280) | `(435, 225)` | `#card-dark`: `x = 330..540` (w=`210pt`), `y ≈ 164..310` (h=`146pt`) | `±105pt` X, `≥61pt` Y |
@@ -69,7 +69,7 @@ By keeping `width="640" height="500"` and maintaining the vertical/horizontal ge
   - Swatch rings occupy `y = 326..358` (**contains `y = 345`**)
 - *Coordinate-drift rule:* Do **not** add a `64pt` icon above Page 2's heading without shifting Check 0's `y = 345` swatch clicks down by `+28pt`. Page 2's dual miniature desktop cards serve as the visual hero directly (preserving both optical balance and zero E2E drift).
 
-**Check 9 Persistence Invariant (`test_rayquaza_e2e.py:508-549`):**
+**Check 9 Persistence Invariant (`test_emerald_e2e.py:508-549`):**
 - Clicking `Get Started` invokes `ui_set_prefs(night_light, -1, dock_intellihide, 1, -1, -1)` → `SHELL_SET_PREFS` → `session_core.hydro` persists `onboarding_complete = true` to `/settings/desktop.toml`. Second boot verifies `Onboarding.app` does **not** re-launch.
 
 ---
@@ -77,7 +77,7 @@ By keeping `width="640" height="500"` and maintaining the vertical/horizontal ge
 ## 4. Concrete File-by-File Implementation Plan
 
 ### Step 1 — Milotic Core Yellow-Accent Dark-Ink Contrast (Global Fix)
-Fixing Yellow contrast in Milotic rather than hacking around it in Lua keeps Onboarding idiomatic and upgrades every Rayquaza app (`Settings.app`, `Files.app`, `Showcase.app`, `Onboarding.app`) simultaneously.
+Fixing Yellow contrast in Milotic rather than hacking around it in Lua keeps Onboarding idiomatic and upgrades every Emerald app (`Settings.app`, `Files.app`, `Showcase.app`, `Onboarding.app`) simultaneously.
 
 1. **`user/lib/milotic/css.hydro`:**
    - Add semantic token constant `const TOK_ACCENT_ON_FILL: u8 = 41`.
@@ -90,7 +90,7 @@ Fixing Yellow contrast in Milotic rather than hacking around it in Lua keeps Onb
          end
          return 0xFFFFFFFF
      ```
-2. **`assets/rayquaza/styles/system.css`:**
+2. **`assets/emerald/styles/system.css`:**
    - Declare `@color accent-on-fill #FFFFFF;` in the semantic token header.
    - Update `button.suggested`, `button.suggested:hover`, and `button.suggested:active` (lines `247–266`) from `color: #FFFFFF;` to **`color: @accent-on-fill;`**.
 3. **`user/lib/milotic/render.hydro`:**
@@ -112,8 +112,8 @@ Fixing Yellow contrast in Milotic rather than hacking around it in Lua keeps Onb
 Keep `<window title="Welcome" width="640" height="500" resizable="false">` and `<header-bar class="flat"><box slot="center"/></header-bar>`. Strictly use Spec 15's 24 tags:
 
 1. **Page 1 (`id="page-1"` — Welcome):**
-   - Resize `<vector src="icon.gvec" width="64" height="64"/>` (down from `84×84` for calmer hero balance).
-   - Keep `<label class="title-1 centered">Welcome to Groudon OS</label>` + calm 2-line `.copy-block`.
+   - Resize `<vector src="icon.vex" width="64" height="64"/>` (down from `84×84` for calmer hero balance).
+   - Keep `<label class="title-1 centered">Welcome to Ruby OS</label>` + calm 2-line `.copy-block`.
    - Keep the 3-column `.feature-row` (`Wingull`, `Pelipper`, `.app Bundles`) sized cleanly inside `512pt` (`3 × 156pt + 2 × 12pt = 492pt`).
 
 2. **Page 2 (`id="page-2"` — Choose Your Look):**
@@ -136,7 +136,7 @@ Keep `<window title="Welcome" width="640" height="500" resizable="false">` and `
    - Upgrade `#done-medallion` to `80×80pt` celebratory green medallion containing `<icon name="object-select-symbolic" size="38"/>`.
    - Heading: `<label class="title-1 centered">Ready to Go</label>`.
    - Concise subtitle: `<label class="subtitle centered">Preferences saved to /settings/desktop.toml. Revisit them anytime in System Settings:</label>`.
-   - **Add 3-row Settings discovery card (`.discovery-card`):** using verified `icons.gvp` icons (`assets/rayquaza/icons/src/symbolic/`):
+   - **Add 3-row Settings discovery card (`.discovery-card`):** using verified `icons.vpk` icons (`assets/emerald/icons/src/symbolic/`):
      1. `<icon name="view-grid-symbolic" size="16"/>` — `"From the Applications menu or by searching for settings"`
      2. `<icon name="preferences-system-symbolic" size="16"/>` — `"From Quick Settings in the top Wingull bar"`
      3. `<icon name="input-mouse-symbolic" size="16"/>` — `"By secondary-clicking anywhere on the desktop wallpaper"`
@@ -246,7 +246,7 @@ Keep the controller lean, deterministic, and free of redundant IPC writes:
 
 4. **Radio / Toggle Write Guard (Zero Feedback Loops):**
    - In `select_theme(t)`, `select_accent(idx)`, `select_scale(idx)`: return early if the requested value already matches `current_theme` / `current_accent` / `current_scale_idx` (prevents redundant `SHELL_SET_APPEARANCE` IPC and write loops on external `on_appearance_changed` broadcasts).
-   - Keep `on_appearance_changed` and `on_prefs_changed` updating UI state only (never emitting writes back to Rayquaza).
+   - Keep `on_appearance_changed` and `on_prefs_changed` updating UI state only (never emitting writes back to Emerald).
 
 5. **Manifest (`user/apps/onboarding/app.toml`):**
    - **No changes required:** `permissions = ["system_settings"]` already grants live appearance/prefs persistence and `ui_launch_app("/apps/Settings.app")` / `ui_launch_app("/apps/Showcase.app")`.
@@ -255,9 +255,9 @@ Keep the controller lean, deterministic, and free of redundant IPC writes:
 
 ### Step 5 — Explicit Phase 2 Deferrals (Out of Scope for Immediate Wave)
 Keeping these cleanly separated prevents scope creep and preserves kernel/session simplicity:
-- **Per-Screen `[onboarding] viewed = [...]` Ledger & "What's New" Mode:** Requires adding a string-array key to `user/rayquaza/session/session_core.hydro` and exposing it to `runner_core.hydro` (while keeping `onboarding_complete` backward-compatible with Check 9).
-- **3rd Style Card (`Sunset to Sunrise`):** Defer until Porygon/Rayquaza supports scheduled solar Light/Dark switching (when added, update Check 0's Page 2 card X-coordinates to 3-column centers).
-- **Conditional `guest` / `early-access` / `housekeeping` / `updates` Steps:** Defer until Groudon ships guest sessions, build-channel metadata, housekeeping retention policy, or OTA update service.
+- **Per-Screen `[onboarding] viewed = [...]` Ledger & "What's New" Mode:** Requires adding a string-array key to `user/emerald/session/session_core.hydro` and exposing it to `runner_core.hydro` (while keeping `onboarding_complete` backward-compatible with Check 9).
+- **3rd Style Card (`Sunset to Sunrise`):** Defer until Porygon/Emerald supports scheduled solar Light/Dark switching (when added, update Check 0's Page 2 card X-coordinates to 3-column centers).
+- **Conditional `guest` / `early-access` / `housekeeping` / `updates` Steps:** Defer until Ruby ships guest sessions, build-channel metadata, housekeeping retention policy, or OTA update service.
 
 ---
 
@@ -268,11 +268,11 @@ Run every check below before declaring the wave complete (never claim green with
 ### A. Build, Static Gates & Spec 15 Compliance
 - [ ] Regenerate `user/lib/milotic/{css,render}.asm` with `hydroc` after editing `css.hydro` / `render.hydro`.
 - [ ] Run `make check` — verify Kyogre contract checks (`sysv_x64,aapcs64`) and kernel `G0`–`G5` gates (`<= 30,000 LOC`, `stack_max <= 12 KiB`, `--no-simd`, `0` RWX pages, acyclic `L0`–`L5` DAG) pass cleanly.
-- [ ] Run `make all` (both **`x86_64`** and **`aarch64`**) — verify clean builds of `milotic.gex`, `Onboarding.app` GFS packaging, and full bootable images with zero UIML/CSS parse errors.
+- [ ] Run `make all` (both **`x86_64`** and **`aarch64`**) — verify clean builds of `milotic.exe`, `Onboarding.app` GFS packaging, and full bootable images with zero UIML/CSS parse errors.
 - [ ] Confirm `user/apps/onboarding/{view.uiml,style.css}` uses strictly Spec 15 v1 tags, single-compound/`>` selectors, and allowlisted properties.
 
-### B. Automated QEMU E2E Verification (`tools/ci/test_rayquaza_e2e.py`)
-- [ ] Run `tools/ci/test_rayquaza_e2e.py` (with screenshot capture enabled) and verify **Check 0** passes end-to-end:
+### B. Automated QEMU E2E Verification (`tools/ci/test_emerald_e2e.py`)
+- [ ] Run `tools/ci/test_emerald_e2e.py` (with screenshot capture enabled) and verify **Check 0** passes end-to-end:
   - Auto-launches `Welcome` (`640×500`) on fresh GFS boot.
   - `Right` key steps Page 1 → Page 2 (`00a_onboarding_p1.png`, `00b_onboarding_p2_light.png`).
   - Clicking Dark style card `(onb_x0+435, onb_y0+225)` emits `[porygon] appearance theme=1`.
@@ -298,4 +298,4 @@ Run every check below before declaring the wave complete (never claim green with
   - `Alt+Right` / `Alt+Left`, `Right` / `Left`, `Backspace`, and `Enter` step cleanly (`Right` is a no-op on Page 5; `Enter` completes on Page 5).
   - `Esc` on Page 2 closes without setting `onboarding_complete = true`; `Esc` on Page 5 persists & closes cleanly.
   - Clicking pagination dots `1..5` jumps directly to the selected step.
-- [ ] **Submodule Hygiene (`AGENTS.md §6`):** Commit & push modified submodules (`user/lib/milotic`, `user/apps/onboarding`, etc.) first, then commit & push updated submodule pointers + `assets/rayquaza/styles/system.css` in the root repo.
+- [ ] **Submodule Hygiene (`AGENTS.md §6`):** Commit & push modified submodules (`user/lib/milotic`, `user/apps/onboarding`, etc.) first, then commit & push updated submodule pointers + `assets/emerald/styles/system.css` in the root repo.

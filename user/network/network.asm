@@ -1,4 +1,4 @@
-// user/network/network.asm — Groudon Restartable Userspace Network Service (GEX_KIND_USER, 100% PIC)
+// user/network/network.asm — Ruby Restartable Userspace Network Service (GEX_KIND_USER, 100% PIC)
 // Spec: docs/spec/07-storage-fs-and-networking.md §3
 // Pre-wired handles from overseer:
 //   Slot 0 = Self Proc, Slot 1 = Self VmSpace, Slot 2 = Owning Job,
@@ -67,8 +67,8 @@ end
 assert UdpSlot.SIZE == 40
 
 region rodata, alloc, align=8
-    msg_pkt1: byte "GROUDON-NETD-1!", 0
-    msg_pkt2: byte "GROUDON-NETD-2!", 0
+    msg_pkt1: byte "RUBY-OS-NETD-1!", 0
+    msg_pkt2: byte "RUBY-OS-NETD-2!", 0
 end
 
 region bss, write, nobits, align=16
@@ -2474,7 +2474,7 @@ _start:
         invoke post_rx
         goto .cli_arp_wait
 
-        // Phase 2: Round-Trip #1 (IPv4 UDP "GROUDON-NETD-1!" -> expect "EGROUDON-NETD-1!")
+        // Phase 2: Round-Trip #1 (IPv4 UDP "RUBY-OS-NETD-1!" -> expect "ERUBY-OS-NETD-1!")
     .cli_rt1:
         retries = 0
     .cli_rt1_send:
@@ -2521,7 +2521,7 @@ _start:
         end
         t0 = mem8[rx + 42]
         if t0 == 'E' then
-            t0 = mem8[rx + 56]                          // '1' in "EGROUDON-NETD-1!" -> index 43+13 = 56!
+            t0 = mem8[rx + 56]                          // '1' in "ERUBY-OS-NETD-1!" -> index 43+13 = 56!
             if t0 == '1' then
                 invoke post_rx
                 goto .cli_rt2
@@ -2530,7 +2530,7 @@ _start:
         invoke post_rx
         goto .cli_rt1_wait
 
-        // Phase 3: Wait 150 ms for Guest A to proc_kill & respawn netd, then Round-Trip #2 (TCP "GROUDON-NETD-2!")!
+        // Phase 3: Wait 150 ms for Guest A to proc_kill & respawn netd, then Round-Trip #2 (TCP "RUBY-OS-NETD-2!")!
     .cli_rt2:
         a0 = sc.SYS_CLOCK_MONOTONIC
         invoke usys.u_syscall5
@@ -2606,7 +2606,7 @@ _start:
         end
         t0 = mem8[rx + 42]
         if t0 == 'E' then
-            t0 = mem8[rx + 56]                          // '2' in "EGROUDON-NETD-2!"
+            t0 = mem8[rx + 56]                          // '2' in "ERUBY-OS-NETD-2!"
             if t0 == '2' then
                 a0 = sc.SYS_PROC_EXIT
                 a1 = 0

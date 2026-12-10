@@ -36,7 +36,7 @@ region text
                 goto .inval
             end
 
-            movi @va, typ.GROUDON_HHDM_BASE
+            movi @va, typ.RUBY_HHDM_BASE
             va += pa
 
             t0:32 = mem32[va + st.Grd1Header.magic]

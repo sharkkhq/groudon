@@ -1,20 +1,20 @@
-# Rayquaza Onboarding — Visual & UX Design Specification
+# Emerald Onboarding — Visual & UX Design Specification
 
 **Status:** Authoritative Design Spec (Clean-Room)  
-**Target Stack:** Rayquaza Desktop / Porygon CSD / Milotic (UIML + Scoped CSS) / GVEC v1  
-**Visual Standard:** 1:1 Pantheon / elementary OS 8 visual craft with Apple HIG ergonomics and Rayquaza Aqua accent ramps  
+**Target Stack:** Emerald Desktop / Porygon CSD / Milotic (UIML + Scoped CSS) / VEX v1  
+**Visual Standard:** 1:1 Pantheon / elementary OS 8 visual craft with Apple HIG ergonomics and Emerald Aqua accent ramps  
 
 ---
 
 ## 1. Design Goals & Architectural Principles
 
-Onboarding is the first graphical window a user meets on a fresh Rayquaza desktop session (and optionally in a concise *"What's New"* mode after major system upgrades when unseen feature steps exist). Its visual demeanor must feel **calm, welcoming, unhurried, and unmistakably native**:
+Onboarding is the first graphical window a user meets on a fresh Emerald desktop session (and optionally in a concise *"What's New"* mode after major system upgrades when unseen feature steps exist). Its visual demeanor must feel **calm, welcoming, unhurried, and unmistakably native**:
 
 - **Focused Single-Task Card:** One clear decision per step, centered on the desktop with generous whitespace so the user is never confronted by dense forms or technical jargon.
 - **Live Direct Manipulation:** Choosing a visual style (`Default` / `Dark` / `Sunset to Sunrise`) or an Aqua accent color updates the Onboarding window and desktop shell immediately—no "Apply" button required.
 - **Forgiving, Reversible Navigation:** Every step can be revisited via `Previous`, skipped safely from the welcome screen via `Skip All`, or revisited later in System Settings (`Klink`).
 - **Fixed Card Geometry:** All pages share an identical window footprint so transitioning between steps never causes jarring window resizes or jumping button positions.
-- **Crisp Vector Precision:** All hero artwork, miniature desktop previews, medallions, and symbolic glyphs are rendered via GVEC v1 at live Q16.16 Retina scale factors.
+- **Crisp Vector Precision:** All hero artwork, miniature desktop previews, medallions, and symbolic glyphs are rendered via VEX v1 at live Q16.16 Retina scale factors.
 
 ---
 
@@ -31,7 +31,7 @@ Onboarding is the first graphical window a user meets on a fresh Rayquaza deskto
 | **Perimeter Border** | `1px` crisp stroke | Light: `rgba(0, 0, 0, 0.14)` · Dark: `rgba(255, 255, 255, 0.12)` outer + `1px` top specular inset. |
 | **Window Shadow** | Layered ambient + contact shadow | Focused: `0 18pt 42pt rgba(0,0,0,0.22), 0 4pt 10pt rgba(0,0,0,0.14)` (deepened in Dark mode). |
 | **Resizable / Maximizable** | `false` / `false` | No resize edges, no maximize button, no fullscreen toggle. |
-| **Accessible Title** | `"Set up Rayquaza"` (or `"Welcome"`) | Exposed to Porygon, Pelipper dock tooltip, and assistive tech; not drawn visibly inside the HeaderBar. |
+| **Accessible Title** | `"Set up Emerald"` (or `"Welcome"`) | Exposed to Porygon, Pelipper dock tooltip, and assistive tech; not drawn visibly inside the HeaderBar. |
 
 ### 2.2 Flat Borderless CSD HeaderBar
 
@@ -101,8 +101,8 @@ Every Onboarding page opens with the exact same centered three-part hero stack (
 
 | Variant | Outer Footprint | Artwork Spec | Usage |
 | :--- | :--- | :--- | :--- |
-| **Standard Feature Icon** | **`64pt × 64pt`** | Full-color GVEC v1 vector illustration centered horizontally. | Style (`preferences-desktop-theme`), Night Light (`night-light`), Housekeeping (`preferences-system-privacy-housekeeping`), Updates (`system-software-update`), Guest/Advisory pages. |
-| **Badged Hero Icon** | **`64pt × 64pt`** base + **`32pt × 32pt`** overlay badge | Secondary `32pt` full-color GVEC badge anchored to the bottom-right corner (`align: end / end`) over the `64pt` base emblem. | Returning *"What's New"* Welcome mode (OS emblem + update badge). |
+| **Standard Feature Icon** | **`64pt × 64pt`** | Full-color VEX v1 vector illustration centered horizontally. | Style (`preferences-desktop-theme`), Night Light (`night-light`), Housekeeping (`preferences-system-privacy-housekeeping`), Updates (`system-software-update`), Guest/Advisory pages. |
+| **Badged Hero Icon** | **`64pt × 64pt`** base + **`32pt × 32pt`** overlay badge | Secondary `32pt` full-color VEX badge anchored to the bottom-right corner (`align: end / end`) over the `64pt` base emblem. | Returning *"What's New"* Welcome mode (OS emblem + update badge). |
 | **Welcome OS Wallpaper Tile** | **`64pt × 64pt`** outer (`56pt × 56pt` tile + `4pt` halo margin; optional **`72pt`** hero variant) | Rounded squircle (`12pt` corner radius) displaying the active default wallpaper behind a translucent vertical Aqua accent tint (`25%` light tint top → `50%` mid accent bottom), framed by a `1px` chromatic-dark border (`HSL(accent_h, 5%, 45%)` Light / `15%` Dark), 4-side specular glass inner bevel (`30%` top, `7%` sides, `20%` bottom), layered soft drop shadow, and a centered **`48pt`** crisp white symbolic OS mark with a subtle 2-stop icon drop shadow. | First-run `Welcome!` page. Live-updates its tint and chromatic shadow as the user changes accent color! |
 | **Completion Medallion** | **`80pt × 80pt`** (permitted range `72pt`–`96pt`) | Celebratory circular green completion badge with soft ambient halo (fully specified in §4.5). | Final `Ready to Go` page. |
 
@@ -179,7 +179,7 @@ Every miniature desktop preview composites **five exact proportional layers** in
 Positioned `24pt` below the Style preview cards, centered horizontally inside the `368pt` clamp.
 
 #### Swatch Geometry & Spacing
-- **Canonical Palette (8 Rayquaza Aqua Accents):** Ordered chromatically left-to-right:
+- **Canonical Palette (8 Emerald Aqua Accents):** Ordered chromatically left-to-right:
   1. `Blue` (Default)
   2. `Purple`
   3. `Pink`
@@ -216,7 +216,7 @@ Positioned inside the interactive stage on the opening `Welcome!` page (`width: 
 - **Card Container:** `--surface-card`, `border-radius: 8pt`, `1px solid var(--border-subtle)`, subtle `0 1pt 2pt rgba(0,0,0,0.04)` shadow, `overflow: hidden`.
 - **Internal Dividers:** `1px solid var(--divider-hairline)` spanning full width (or inset `40pt` from left edge aligned to label start) between adjacent rows.
 - **Row Anatomy (`4 rows`, `min-height: 42pt`, `padding: 10pt 14pt`, `gap: 12pt`):**
-  1. **Leading Icon:** `16pt × 16pt` symbolic GVEC icon tinted with a semantic Aqua color (`Green` for *Basics Guide*, `Blue` for *Get Help*, `Graphite` for *System Overview*, `Pink` for *Community & Feedback*).
+  1. **Leading Icon:** `16pt × 16pt` symbolic VEX icon tinted with a semantic Aqua color (`Green` for *Basics Guide*, `Blue` for *Get Help*, `Graphite` for *System Overview*, `Pink` for *Community & Feedback*).
   2. **Label:** `13pt` `Inter` Medium (`500`), `--text-primary`, left-aligned, `flex: 1`.
   3. **Trailing Affordance:** `14pt × 14pt` muted external-link or chevron symbolic glyph (`--text-tertiary`).
 - **Interaction:** Whole row is clickable (`role="link"`). Hover applies `--row-hover`; press applies `--row-active`.
@@ -243,7 +243,7 @@ Positioned inside the interactive stage on the opening `Welcome!` page (`width: 
     1. **Checkbox Control:** `18pt × 18pt` rounded square (`border-radius: 4pt`).
        - Unchecked: `--surface-input`, `1px solid var(--border-control)`.
        - Checked: `--accent-500` fill, `1px solid var(--accent-700)`, centered `11pt` bold checkmark glyph (`#FFFFFF`; **`#2B1F00` on Yellow**!).
-    2. **Category Icon:** `24pt × 24pt` full-color GVEC icon (`Downloaded files`, `Old temporary files`, `Screenshot files`, `Trashed files`).
+    2. **Category Icon:** `24pt × 24pt` full-color VEX icon (`Downloaded files`, `Old temporary files`, `Screenshot files`, `Trashed files`).
     3. **Label:** `13pt` Regular (`400`), `--text-primary`, `flex: 1`.
 - **Dynamic Description:** Hero secondary copy binds directly to the configured retention age (e.g., *"Old files can be automatically deleted after 30 days to save space and help protect your privacy."*).
 
@@ -251,13 +251,13 @@ Positioned inside the interactive stage on the opening `Welcome!` page (`width: 
 - Two stacked cards (`width: 368pt`, `gap: 10pt`, `border-radius: 8pt`, `padding: 12pt 14pt`, `--surface-card`, `1px solid var(--border-subtle)`):
   - **Horizontal layout (`gap: 12pt`, vertically centered):**
     1. `18pt × 18pt` Checkbox (or right-aligned `44pt × 24pt` Switch).
-    2. `32pt × 32pt` full-color GVEC icon (Apps / Operating System).
+    2. `32pt × 32pt` full-color VEX icon (Apps / Operating System).
     3. Vertical text stack (`gap: 2pt`): `13pt` SemiBold (`600`) primary title + `11.5pt` Regular (`400`) `--text-secondary` explanation wrapping cleanly up to 2 lines.
 
 #### D. Advisory Bullet List (`Guest Session` / `Early Access` — Conditional Pages)
 - Shown only in temporary guest sessions or pre-release development builds.
 - 3 stacked informational rows (`width: 348pt`, `gap: 12pt` vertical, `10pt` horizontal gap):
-  - `16pt × 16pt` symbolic GVEC icon tinted semantically (`Orange`, `Yellow` darkened for Light contrast, `Green`), aligned to top of first text line.
+  - `16pt × 16pt` symbolic VEX icon tinted semantically (`Orange`, `Yellow` darkened for Light contrast, `Green`), aligned to top of first text line.
   - `13pt` Regular (`400`) wrapping text (`--text-primary`).
 
 ---
@@ -279,7 +279,7 @@ The final page rewards completion with a serene, crisp visual crescendo:
 
 #### Settings Discovery Card (`Ready to Go` Body)
 - Grouped informational card (`width: 368pt`, `border-radius: 8pt`, `--surface-card`, `1px solid var(--border-subtle)`, `1px` internal hairlines, non-clickable `selection-mode: none`):
-  - 3 orientation rows (`padding: 10pt 14pt`, `gap: 12pt`, `16pt` `--text-secondary` symbolic GVEC icon + `12.5pt` wrapping `--text-primary` text):
+  - 3 orientation rows (`padding: 10pt 14pt`, `gap: 12pt`, `16pt` `--text-secondary` symbolic VEX icon + `12.5pt` wrapping `--text-primary` text):
     1. *Applications menu icon:* `"From the Applications menu or by searching for specific settings"`
     2. *Quick Settings icon:* `"From the Quick Settings menu in the top bar"`
     3. *Pointer click icon:* `"By secondary-clicking on the desktop wallpaper"`
@@ -368,7 +368,7 @@ The footer remains pinned to the bottom `60pt` of the `480pt × 504pt` window ac
 
 ### 6.2 Calibrated Aqua Accent Matrix (`100 / 300 / 500 / 700 / 900`)
 
-All 8 canonical Rayquaza Aqua accents expose calibrated shade stops plus explicit Light/Dark foreground and UI-contrast overrides:
+All 8 canonical Emerald Aqua accents expose calibrated shade stops plus explicit Light/Dark foreground and UI-contrast overrides:
 
 | Aqua Accent | `100` (Tint) | `300` (Light Stop) | `500` (Primary Fill) | `700` (Border / Deep) | `900` (Ink) | `.suggested` Text & Contrast | Swatch Active Dot | Light Link Text (`>= 4.5:1` on `#FAFAFA`) | Dark Link Text (`>= 4.5:1` on `#2B2D32`) | Light Pill / Ring (`>= 3:1`) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -414,7 +414,7 @@ All 8 canonical Rayquaza Aqua accents expose calibrated shade stops plus explici
 
 ---
 
-## 8. Flow Logic, Persistence & Rayquaza Integration
+## 8. Flow Logic, Persistence & Emerald Integration
 
 ### 8.1 Canonical Step Sequence
 Pages are assembled dynamically at startup from unseen step IDs recorded in `/settings/desktop.toml` (`[onboarding] viewed = [...]`):
@@ -431,6 +431,6 @@ Pages are assembled dynamically at startup from unseen step IDs recorded in `/se
 If no unseen feature steps remain (only `welcome` + `finish` would exist), Onboarding exits silently before mapping a window so returning users are never nagged.
 
 ### 8.2 Persistence & Least-Privilege Scope
-- **Live Persistence:** Every control writes immediately to Rayquaza's `/settings/desktop.toml` (via granted `system_settings` capability declared in `app.toml`).
+- **Live Persistence:** Every control writes immediately to Emerald's `/settings/desktop.toml` (via granted `system_settings` capability declared in `app.toml`).
 - **Viewed Tracking:** A step ID is appended to `[onboarding].viewed` as soon as the page is shown (or for all remaining steps when `Skip All` is activated).
-- **Zero Duplication:** All icons load from the shared read-only `icons.gvp` (`H_APP_ICONS`), typography (`Inter`) loads from shared `fonts.gfnt` (`H_APP_FONTS`), and Onboarding runs as an isolated Milotic Kahlua `.app` bundle (`/apps/Welcome.app`) sharing only the immutable `milotic.gex` runtime image.
+- **Zero Duplication:** All icons load from the shared read-only `icons.vpk` (`H_APP_ICONS`), typography (`Inter`) loads from shared `fonts.glyf` (`H_APP_FONTS`), and Onboarding runs as an isolated Milotic Kahlua `.app` bundle (`/apps/Welcome.app`) sharing only the immutable `milotic.exe` runtime image.

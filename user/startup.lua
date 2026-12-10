@@ -1,4 +1,4 @@
--- user/startup.lua — Default Groudon workspace startup script
+-- user/startup.lua — Default Ruby workspace startup script
 -- Loaded at shell boot from disk startup.lua (if present) or built-in fallback.
 
 print("[startup.lua] Lua workspace ready")
@@ -11,6 +11,6 @@ global function info()
 end
 
 global function banner()
-    print("Groudon Workspace")
+    print("Ruby Workspace")
     info()
 end

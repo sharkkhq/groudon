@@ -1790,12 +1790,14 @@ sse_step:
             r_s2 := t0
             t0 := r_s0
             t0 = mem32[t0]
-            mem64[stack + frame.e0] = t0
-            t0 = mem64[stack + frame.e0]
-            t1 = 0
-            if t0 ~= t1 then
-                goto .L31
+            match t0
+            when 0 goto .L30
+            when 1 goto .L31
+            when 2 goto .L32
+            when 3 goto .L33
+            else goto .L35
             end
+            .L30:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -1837,7 +1839,7 @@ sse_step:
                 t0 = 0
             end
             if t0 ~= 0 then
-                goto .L32
+                goto .L36
             end
             t0 = mem64[stack + frame.l8]
             t1 = 300
@@ -1846,7 +1848,7 @@ sse_step:
             else
                 t0 = 0
             end
-            .L32:
+            .L36:
             if t0 ~= 0 then
             t0 := r_s0
             mem64[stack + frame.e0] = t0
@@ -1914,13 +1916,8 @@ sse_step:
             end
             end
             end
-            goto .L30
+            goto .L34
             .L31:
-            t0 = mem64[stack + frame.e0]
-            t1 = 1
-            if t0 ~= t1 then
-                goto .L33
-            end
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2029,13 +2026,8 @@ sse_step:
             end
             end
             end
-            goto .L30
-            .L33:
-            t0 = mem64[stack + frame.e0]
-            t1 = 2
-            if t0 ~= t1 then
-                goto .L34
-            end
+            goto .L34
+            .L32:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2075,22 +2067,25 @@ sse_step:
             r0 := t0
             goto .ret
             end
-            goto .L30
-            .L34:
-            t0 = mem64[stack + frame.e0]
-            t1 = 3
-            if t0 ~= t1 then
-                goto .L35
-            end
+            goto .L34
+            .L33:
             t0 := r_s0
             t0 += 16
             t0 = mem32[t0]
-            mem64[stack + frame.e0] = t0
-            t0 = mem64[stack + frame.e0]
-            t1 = 0
-            if t0 ~= t1 then
-                goto .L37
+            match t0
+            when 0 goto .L37
+            when 1 goto .L38
+            when 2 goto .L39
+            when 3 goto .L40
+            when 4 goto .L41
+            when 5 goto .L42
+            when 6 goto .L43
+            when 7 goto .L44
+            when 8 goto .L45
+            when 9 goto .L46
+            else goto .L48
             end
+            .L37:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2261,13 +2256,8 @@ sse_step:
             end
             end
             end
-            goto .L36
-            .L37:
-            t0 = mem64[stack + frame.e0]
-            t1 = 1
-            if t0 ~= t1 then
-                goto .L38
-            end
+            goto .L47
+            .L38:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2305,13 +2295,8 @@ sse_step:
             end
             end
             end
-            goto .L36
-            .L38:
-            t0 = mem64[stack + frame.e0]
-            t1 = 2
-            if t0 ~= t1 then
-                goto .L39
-            end
+            goto .L47
+            .L39:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2356,13 +2341,8 @@ sse_step:
             t1 = mem64[stack + frame.e0]
             mem32[t1] = t0
             end
-            goto .L36
-            .L39:
-            t0 = mem64[stack + frame.e0]
-            t1 = 3
-            if t0 ~= t1 then
-                goto .L40
-            end
+            goto .L47
+            .L40:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2421,13 +2401,8 @@ sse_step:
             r0 := t0
             goto .ret
             end
-            goto .L36
-            .L40:
-            t0 = mem64[stack + frame.e0]
-            t1 = 4
-            if t0 ~= t1 then
-                goto .L41
-            end
+            goto .L47
+            .L41:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2483,13 +2458,8 @@ sse_step:
             goto .ret
             end
             end
-            goto .L36
-            .L41:
-            t0 = mem64[stack + frame.e0]
-            t1 = 5
-            if t0 ~= t1 then
-                goto .L42
-            end
+            goto .L47
+            .L42:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2533,13 +2503,8 @@ sse_step:
             t0 = 0
             t1 = mem64[stack + frame.e0]
             mem32[t1] = t0
-            goto .L36
-            .L42:
-            t0 = mem64[stack + frame.e0]
-            t1 = 6
-            if t0 ~= t1 then
-                goto .L43
-            end
+            goto .L47
+            .L43:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2637,13 +2602,8 @@ sse_step:
             mem32[t1] = t0
             end
             end
-            goto .L36
-            .L43:
-            t0 = mem64[stack + frame.e0]
-            t1 = 7
-            if t0 ~= t1 then
-                goto .L44
-            end
+            goto .L47
+            .L44:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2668,13 +2628,8 @@ sse_step:
             mem32[t1] = t0
             end
             end
-            goto .L36
-            .L44:
-            t0 = mem64[stack + frame.e0]
-            t1 = 8
-            if t0 ~= t1 then
-                goto .L45
-            end
+            goto .L47
+            .L45:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2706,13 +2661,8 @@ sse_step:
             t0 = 6
             t1 = mem64[stack + frame.e0]
             mem32[t1] = t0
-            goto .L36
-            .L45:
-            t0 = mem64[stack + frame.e0]
-            t1 = 9
-            if t0 ~= t1 then
-                goto .L46
-            end
+            goto .L47
+            .L46:
             t0 := r_s1
             t0 += 1
             r_s1 := t0
@@ -2810,8 +2760,8 @@ sse_step:
             movi @t0, 18446744073709551615
             r0 := t0
             goto .ret
-            goto .L36
-            .L46:
+            goto .L47
+            .L48:
             t0 := r_s0
             mem64[stack + frame.e0] = t0
             t0 = 5
@@ -2830,11 +2780,11 @@ sse_step:
             movi @t0, 18446744073709551615
             r0 := t0
             goto .ret
-            .L36:
-            goto .L30
+            .L47:
+            goto .L34
             .L35:
             goto .L29
-            .L30:
+            .L34:
             goto .L28
             .L29:
             t0 := r_s3

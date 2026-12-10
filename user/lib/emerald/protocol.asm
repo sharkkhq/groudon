@@ -1,5 +1,5 @@
-// user/lib/rayquaza/protocol.asm — Rayquaza Desktop Protocol v1 (0 bytes emitted on import)
-// Normative Spec: docs/spec/14-rayquaza-architecture.md §5–§6
+// user/lib/emerald/protocol.asm — Emerald Desktop Protocol v1 (0 bytes emitted on import)
+// Normative Spec: docs/spec/14-emerald-architecture.md §5–§6
 // Pure-CSD shared-memory RO-VMO surface protocol + Layer-Shell + Popovers + Drag-and-Drop + Shell Control.
 // Zero retained draw-list opcodes and zero server-side widget drawing.
 
@@ -16,9 +16,9 @@ MAX_WINDOW_LIST        = 24
 HANDLE_SELF_PROC       = (1 << 16) | 0
 HANDLE_SELF_SPACE      = (1 << 16) | 1
 HANDLE_SELF_JOB        = (1 << 16) | 2
-HANDLE_WINDOW          = (1 << 16) | 3          // Private ChannelEnd to porygon.gex
-HANDLE_FONTS           = (1 << 16) | 4          // Read-only VmObj of fonts.gfnt
-HANDLE_ICONS           = (1 << 16) | 5          // Read-only VmObj of icons.gvp
+HANDLE_WINDOW          = (1 << 16) | 3          // Private ChannelEnd to porygon.exe
+HANDLE_FONTS           = (1 << 16) | 4          // Read-only VmObj of fonts.glyf
+HANDLE_ICONS           = (1 << 16) | 5          // Read-only VmObj of icons.vpk
 HANDLE_BUNDLE          = (1 << 16) | 6          // Derived Storage Protocol ChannelEnd or RO VmObj of own .app bundle
 
 // ---- Surface Roles ----
@@ -94,7 +94,7 @@ MSG_CLIPBOARD_SET      = 13                     // Header + UTF-8 bytes (focused
 MSG_CLIPBOARD_GET      = 14                     // Header (focused surface ONLY -> EVENT_CLIPBOARD_DATA)
 MSG_SET_SIZE           = 15                     // Header (aux = (w_pt << 16) | h_pt; ROLE_WINDOW programmatic resize)
 
-// ---- Dynamic GVEC Cursor Kinds (MSG_SET_CURSOR header.aux) ----
+// ---- Dynamic VEX Cursor Kinds (MSG_SET_CURSOR header.aux) ----
 CURSOR_DEFAULT         = 0
 CURSOR_POINTER         = 1
 CURSOR_TEXT            = 2
@@ -130,10 +130,10 @@ EVENT_FRAME_SHOWN      = 106                    // FrameEvent (frame presented o
 EVENT_BUFFER_RELEASED  = 107                    // FrameEvent (buffer slot safe to reuse)
 EVENT_CLOSE_REQUESTED  = 108                    // Header (compositor/shell requests clean close)
 EVENT_CLIPBOARD_DATA   = 109                    // Header + UTF-8 clipboard bytes (focused surface ONLY)
-EVENT_FONT_CHANGED     = 110                    // Porygon -> Client: Header + duplicated RO GFNT VmObj handle
+EVENT_FONT_CHANGED     = 110                    // Porygon -> Client: Header + duplicated RO GLYF VmObj handle
 
-// ---- Privileged Shell-Control Messages (Rayquaza / Wingull / Pelipper / Klink ONLY) ----
-SHELL_ADD_CLIENT       = 201                    // Rayquaza -> Porygon: Header + ChannelEnd handle (aux = flags)
+// ---- Privileged Shell-Control Messages (Emerald / Wingull / Pelipper / Klink ONLY) ----
+SHELL_ADD_CLIENT       = 201                    // Emerald -> Porygon: Header + ChannelEnd handle (aux = flags)
 SHELL_WINDOW_LIST      = 202                    // Porygon -> Shell: WindowListHeader + WindowSummary[N]
 SHELL_ACTIVATE_WINDOW  = 203                    // Shell -> Porygon: Header (aux = surface_id)
 SHELL_MINIMIZE_WINDOW  = 204                    // Shell -> Porygon: Header (aux = surface_id)
@@ -141,18 +141,18 @@ SHELL_CLOSE_WINDOW     = 205                    // Shell -> Porygon: Header (aux
 SHELL_SWITCH_WORKSPACE = 206                    // Shell -> Porygon: Header (aux = workspace_index)
 SHELL_TOGGLE_OVERVIEW  = 207                    // Shell -> Porygon: Header (Multitasking View toggle)
 SHELL_SET_APPEARANCE   = 208                    // Shell -> Porygon: AppearanceRequest (theme, accent, scale)
-SHELL_LAUNCH_APP       = 209                    // Wingull/Pelipper -> Rayquaza: LaunchRequest
-SHELL_POWER_OFF        = 210                    // Wingull -> Rayquaza -> Overseer: clean shutdown
+SHELL_LAUNCH_APP       = 209                    // Wingull/Pelipper -> Emerald: LaunchRequest
+SHELL_POWER_OFF        = 210                    // Wingull -> Emerald -> Overseer: clean shutdown
 SHELL_SET_WALLPAPER    = 211                    // Shell -> Porygon: Header + RO PNG VmObj handle
-SHELL_NOTIFY           = 212                    // Any approved app -> Rayquaza -> Wingull: NotifyMessage
-SHELL_APP_CATALOG      = 213                    // Rayquaza -> Wingull/Pelipper: AppCatalogHeader + AppCatalogEntry[N]
-SHELL_SET_PREFS        = 214                    // Klink/Onboarding -> Rayquaza -> Porygon: PrefsRequest (night_light, hot_corners, onboarding_done, dock_mode)
+SHELL_NOTIFY           = 212                    // Any approved app -> Emerald -> Wingull: NotifyMessage
+SHELL_APP_CATALOG      = 213                    // Emerald -> Wingull/Pelipper: AppCatalogHeader + AppCatalogEntry[N]
+SHELL_SET_PREFS        = 214                    // Klink/Onboarding -> Emerald -> Porygon: PrefsRequest (night_light, hot_corners, onboarding_done, dock_mode)
 SHELL_DESKTOP_MENU     = 215                    // Porygon -> Wingull: Header (aux = (x << 16) | y on right-click empty desktop)
 SHELL_DOCK_SHORTCUT    = 216                    // Porygon -> Pelipper: Header (aux = 0..8 for Super+1..9)
-SHELL_TOGGLE_LAUNCHER  = 217                    // Porygon -> Rayquaza -> Wingull: Header (toggles Applications menu on bare Super / Super+Space)
-SHELL_REBOOT           = 218                    // Wingull -> Rayquaza -> Overseer: clean reboot via SYS_POWER_CONTROL
-SHELL_PIN_APP          = 219                    // Wingull -> Rayquaza -> Pelipper: LaunchRequest (pins app bundle path to dock)
-SHELL_SET_FONT         = 220                    // Klink -> Rayquaza: FontRequest (GFS path); Rayquaza -> Porygon: Header + RO GFNT VmObj handle
+SHELL_TOGGLE_LAUNCHER  = 217                    // Porygon -> Emerald -> Wingull: Header (toggles Applications menu on bare Super / Super+Space)
+SHELL_REBOOT           = 218                    // Wingull -> Emerald -> Overseer: clean reboot via SYS_POWER_CONTROL
+SHELL_PIN_APP          = 219                    // Wingull -> Emerald -> Pelipper: LaunchRequest (pins app bundle path to dock)
+SHELL_SET_FONT         = 220                    // Klink -> Emerald: FontRequest (GeodeFS path); Emerald -> Porygon: Header + RO GLYF VmObj handle
 
 // ---- Frozen Wire Structs ----
 
@@ -188,7 +188,7 @@ struct OpenRequest, layout=c
     app_id_len:        u32                      // +0x38 bytes in app_id (0..47)
     parent_id:         u32                      // +0x3C parent surface id (for ROLE_POPOVER / ROLE_DIALOG)
     title:             u8[48]                   // +0x40 UTF-8 title
-    app_id:            u8[48]                   // +0x70 UTF-8 app identifier (e.g. "groudon.showcase")
+    app_id:            u8[48]                   // +0x70 UTF-8 app identifier (e.g. "ruby.showcase")
 end
 assert OpenRequest.SIZE == 160
 
@@ -328,7 +328,7 @@ struct NotifyMessage, layout=c
     _pad:              u16                      // +0x1A 0
     title:             u8[48]                   // +0x1C UTF-8 title
     body:              u8[96]                   // +0x4C UTF-8 body
-    icon:              u8[48]                   // +0xAC icon name in icons.gvp
+    icon:              u8[48]                   // +0xAC icon name in icons.vpk
 end
 assert NotifyMessage.SIZE == 220
 
@@ -349,7 +349,7 @@ struct FontRequest, layout=c
     header:            Header                   // +0x00 (16 B)
     path_len:          u32                      // +0x10 0..127 (0 = restore bundled default system font)
     role_hint:         u32                      // +0x14 0xFF = auto-detect, 0 = sans, 2 = mono
-    path:              u8[128]                  // +0x18 UTF-8 GFS path (e.g. "Home/Fonts/Custom.ttf" or "Settings/Fonts/custom.gfnt")
+    path:              u8[128]                  // +0x18 UTF-8 GeodeFS path (e.g. "Home/Fonts/Custom.ttf" or "Settings/Fonts/custom.glyf")
 end
 assert FontRequest.SIZE == 152
 

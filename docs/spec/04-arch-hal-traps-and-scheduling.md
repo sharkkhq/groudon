@@ -155,7 +155,7 @@ assert TrapFrameArm64.SIZE % 16 == 0
 
 - **Job-Fairness Invariant (Work-Conserving on SMP):** CPU bandwidth is allocated **by `Job` weight before `Thread` count** (see `01-architecture-and-objects.md`), with entitlement bounded by each `Job`'s runnable parallelism so SMP cores are never left idle unnecessarily. On a single contended CPU, a 1-thread Rotom terminal `Job` and a 32-thread Regigigas render `Job` of equal weight split CPU time 50%/50% rather than suffering 32:1 starvation; on 4 cores, Rotom receives its full 1 core cleanly while Regigigas utilizes the remaining idle capacity without starving Rotom.
 - **Context Switch (`sched_switch_ctx`):** Saves callee-saved GPRs + eager FPU/SIMD state, switches `CR3`/`TTBR0_EL1` if `VmSpace` differs (updating `cpu.active_vmspace`), updates `cpu.kstack_top` (`tss.rsp0`), swaps user TLS (`IA32_FS_BASE`/`TPIDR_EL0`), and restores the next thread.
-- **Preemption, Pinning & Non-RT Scope:** Non-preemptible kernel critical sections increment `cpu.preempt_count` for strictly bounded durations and reschedule when dropping back to `0` if `cpu.need_resched != 0`. Optional thread CPU affinity masks are intersected with `job.cpu_mask`. Kernel background tasks execute in the reserved system `Job`; Groudon v1 provides **no hard real-time (EDF/RT) guarantees**.
+- **Preemption, Pinning & Non-RT Scope:** Non-preemptible kernel critical sections increment `cpu.preempt_count` for strictly bounded durations and reschedule when dropping back to `0` if `cpu.need_resched != 0`. Optional thread CPU affinity masks are intersected with `job.cpu_mask`. Kernel background tasks execute in the reserved system `Job`; Ruby v1 provides **no hard real-time (EDF/RT) guarantees**.
 
 ---
 
@@ -165,7 +165,7 @@ assert TrapFrameArm64.SIZE % 16 == 0
 - **`SpinLock`:** Fair 8-byte ticket lock (`next: u32, serving: u32`; MCS lock for high-contention global locks) always paired with `irq_save`/`irq_restore` and `preempt_count` increment. All acquisitions obey a strict global lock-ordering hierarchy to eliminate AB-BA deadlocks:
   `Job` -> `Proc` -> `VmSpace` -> `VmObj` -> `Port` -> `WaitQueue` -> `CpuLocal.runq_lock` -> `PhysAlloc`.
 - **`WaitQueue`:** Sleep queue protected by an internal `SpinLock`; waiters publish `THREAD_BLOCKED` and enqueue while holding `WaitQueue.lock`, acquire the `sched_switch_ctx` handoff (preventing wake-before-switch loss by pinning the context switch until `prev` is off CPU), and release `WaitQueue.lock` inside the switch handoff.
-- **`SeqLock`:** Single-writer, lock-free multi-reader sequence counter (odd = write active, even = consistent snapshot) used to update `GroudonSysPage` clocks (see `05-syscall-abi-ports-and-ipc.md`).
+- **`SeqLock`:** Single-writer, lock-free multi-reader sequence counter (odd = write active, even = consistent snapshot) used to update `RubySysPage` clocks (see `05-syscall-abi-ports-and-ipc.md`).
 
 ### 5.2 Userspace Futex (`futex_wait` / `futex_wake`)
 Uncontended locks stay 100% in userspace atomics; contended paths invoke `futex_wait(addr, expected, deadline_ns)` and `futex_wake(addr, max_count)` (see `05-syscall-abi-ports-and-ipc.md`).
@@ -177,7 +177,7 @@ Uncontended locks stay 100% in userspace atomics; contended paths invoke `futex_
 
 ## 6. Zero POSIX Signals — Explicit Faults, Exit Records & Cancellation
 
-Groudon eliminates POSIX signals entirely (no async user handlers, `sigaltstack`, or `EINTR`/`SA_RESTART` corruption).
+Ruby eliminates POSIX signals entirely (no async user handlers, `sigaltstack`, or `EINTR`/`SA_RESTART` corruption).
 
 - **Valid VM Faults:** Committed-but-unpopulated demand pages (see `03-memory-and-vmm.md`; COW is forbidden in v1) are resolved silently in-kernel and resume transparently.
 - **Unhandled Execution Faults:** Any fatal user fault immediately **halts all threads** of the faulting `Proc` via `PROC_HALT` IPIs (preventing sibling threads from mutating a corrupted heap), releases non-DMA resources, and atomically latches an immutable 64-byte `FaultRecord` on `Proc` (first fatal fault wins):

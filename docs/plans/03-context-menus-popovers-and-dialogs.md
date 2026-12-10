@@ -1,6 +1,6 @@
 # Plan 03 — Systemwide Context Menus, Dock Tooltips, Clipboard & Native Dialogs
 
-**Target:** `user/lib/rayquaza/protocol.asm`, `user/rayquaza/porygon/`, `user/rayquaza/pelipper/`, `user/lib/milotic/`, `user/milotic/`  
+**Target:** `user/lib/emerald/protocol.asm`, `user/emerald/porygon/`, `user/emerald/pelipper/`, `user/lib/milotic/`, `user/milotic/`  
 **Visual Reference:** elementary OS 8 GtkPopoverMenu / Granite.MessageDialog + Apple HIG menu ergonomics  
 **Dependencies:** Plan 06 (Porygon `ROLE_POPOVER` & `ROLE_DIALOG` support), Plan 08 (Milotic menu/dialog API).
 
@@ -20,7 +20,7 @@ Currently, dropdowns are drawn inside the parent surface's bounds. To support re
 
 ## 2. Systemwide Context Menus (Right-Click Everywhere)
 
-1. **Desktop Background Context Menu** (right-click empty wallpaper in Porygon → opens menu via Rayquaza/Wingull):
+1. **Desktop Background Context Menu** (right-click empty wallpaper in Porygon → opens menu via Emerald/Wingull):
    - *Change Wallpaper…* (opens `Settings.app → Desktop`)
    - *Display Settings…* (opens `Settings.app → Displays`)
    - separator
@@ -49,10 +49,10 @@ Currently, dropdowns are drawn inside the parent surface's bounds. To support re
 ## 3. Capability-Safe System Clipboard
 
 - **Design (Zero Ambient Snooping):**
-  - A small bounded clipboard buffer (`64 KiB` UTF-8 text) lives inside Porygon (or Rayquaza), strictly gated by **active input focus**:
+  - A small bounded clipboard buffer (`64 KiB` UTF-8 text) lives inside Porygon (or Emerald), strictly gated by **active input focus**:
   - `MSG_CLIPBOARD_SET` (`Header` + UTF-8 bytes) — accepted **only** from the currently focused surface!
   - `MSG_CLIPBOARD_GET` → `EVENT_CLIPBOARD_DATA` — delivered **only** to the currently focused surface on explicit user paste (`Ctrl+V` / context-menu Paste)! Background apps can NEVER read or sniff the clipboard.
-- Wired once into `user/lib/rayquaza/client.asm`, Milotic `<text-field>`/`<search-field>`, `Terminal.app` (`Ctrl+Shift+C`/`V`), and `Code.app` (`Ctrl+C`/`X`/`V`).
+- Wired once into `user/lib/emerald/client.asm`, Milotic `<text-field>`/`<search-field>`, `Terminal.app` (`Ctrl+Shift+C`/`V`), and `Code.app` (`Ctrl+C`/`X`/`V`).
 
 ---
 
@@ -60,7 +60,7 @@ Currently, dropdowns are drawn inside the parent surface's bounds. To support re
 
 - **`MessageDialog` (Granite HIG 1:1):**
   - Centered over parent window (`ROLE_DIALOG`, subtle dim backdrop scrim behind parent in Porygon).
-  - Left 48pt full-color GVEC icon (`dialog-warning`, `dialog-question`, `dialog-error`, `dialog-information`), right column with bold `title-2` primary question + regular secondary explanation.
+  - Left 48pt full-color VEX icon (`dialog-warning`, `dialog-question`, `dialog-error`, `dialog-information`), right column with bold `title-2` primary question + regular secondary explanation.
   - Bottom right-aligned button row (`6 pt` gap): secondary `Cancel` + primary `.suggested` or `.destructive` verb button (never vague `"OK"`/`"Yes"` — plain-English action verbs like `"Shut Down"`, `"Delete Folder"`, `"Save Changes"` per Apple & elementary HIG!).
 - **Reusable File Chooser Dialog (`Open File…` / `Save As…`):**
   - Uses the exact same Milotic directory list component as `Files.app` (zero duplication!) with a filename `<text-field>` and `Cancel` / `Open` (or `Save`) suggested button, returning an explicit file path/handle to `Code.app`, `Settings.app`, or `ImageViewer.app`.

@@ -57,7 +57,7 @@ struct GpackReply, layout=c
     magic:       u32                        // +0x00  GPACK_MAGIC ("GRD1")
     status:      u32                        // +0x04  0 (OK) or grd1.ERR_*
     out_len:     u64                        // +0x08  exact bytes in attached sealed RO out_vmo (or 0)
-    runtime:     u32                        // +0x10  0 (GRD/invalid), 1 (gex), 2 (kahlua)
+    runtime:     u32                        // +0x10  0 (GRD/invalid), 1 (exe), 2 (kahlua)
     entry_count: u32                        // +0x14  member count in verified/produced archive
     err_code:    u32                        // +0x18  detailed grd1.ERR_* code (0 on OK)
     diag_line:   u32                        // +0x1C  parse diagnostic line number (0 if none)

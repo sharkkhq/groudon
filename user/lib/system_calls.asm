@@ -1,4 +1,4 @@
-// user/lib/system_calls.asm — Dual-Arch Userspace Syscall Stubs & GroudonSysPage SeqLock Reader
+// user/lib/system_calls.asm — Dual-Arch Userspace Syscall Stubs & RubySysPage SeqLock Reader
 // Spec: docs/spec/05-syscall-abi-ports-and-ipc.md §1–§4 (zero-byte-on-import, 100% PIC)
 
 import "l0/types.asm" as typ
@@ -99,31 +99,31 @@ end
         ret
 
     // u_clock_monotonic() -> (ret0=ns, ret1=used_syspage_fastpath)
-    // Reads GroudonSysPage SeqLock clock at SYSPAGE_VA (0x0000_7FFF_FFFF_0000); falls back to SYS_CLOCK_MONOTONIC.
+    // Reads RubySysPage SeqLock clock at SYSPAGE_VA (0x0000_7FFF_FFFF_0000); falls back to SYS_CLOCK_MONOTONIC.
     align 4
     u_clock_monotonic:
 if_arch x86
         push rbx
         mov r9, typ.SYSPAGE_VA
         mov r10, spg.SYSPAGE_MAGIC
-        cmp qword [r9 + spg.GroudonSysPage.magic], r10
+        cmp qword [r9 + spg.RubySysPage.magic], r10
         jne .x64_fallback
-        test dword [r9 + spg.GroudonSysPage.clock_flags], spg.SYSPAGE_CLOCK_USERSPACE_SAFE
+        test dword [r9 + spg.RubySysPage.clock_flags], spg.SYSPAGE_CLOCK_USERSPACE_SAFE
         jz .x64_fallback
     .x64_seq_retry:
-        mov r8d, dword [r9 + spg.GroudonSysPage.clock_seq]
+        mov r8d, dword [r9 + spg.RubySysPage.clock_seq]
         test r8d, 1
         jnz .x64_seq_retry
         lfence
-        mov rsi, qword [r9 + spg.GroudonSysPage.tsc_or_cnt_base]
-        mov rdi, qword [r9 + spg.GroudonSysPage.mono_base_ns]
-        mov ebx, dword [r9 + spg.GroudonSysPage.clock_mult]
-        mov ecx, dword [r9 + spg.GroudonSysPage.clock_shift]
+        mov rsi, qword [r9 + spg.RubySysPage.tsc_or_cnt_base]
+        mov rdi, qword [r9 + spg.RubySysPage.mono_base_ns]
+        mov ebx, dword [r9 + spg.RubySysPage.clock_mult]
+        mov ecx, dword [r9 + spg.RubySysPage.clock_shift]
         rdtsc
         shl rdx, 32
         or rax, rdx
         lfence
-        cmp r8d, dword [r9 + spg.GroudonSysPage.clock_seq]
+        cmp r8d, dword [r9 + spg.RubySysPage.clock_seq]
         jne .x64_seq_retry
         // delta = max(0, tsc - tsc_base); ns = mono_base + ((delta * mult) >> shift)
         sub rax, rsi
@@ -144,20 +144,20 @@ if_arch x86
 elseif_arch aarch64
         mov x9, 0x00007fffffffffff
         and x9, x9, -65536                      // SYSPAGE_VA = 0x00007fffffff0000
-        ldr w10, [x9, spg.GroudonSysPage.clock_flags]
+        ldr w10, [x9, spg.RubySysPage.clock_flags]
         tst w10, spg.SYSPAGE_CLOCK_USERSPACE_SAFE
         b.eq .a64_fallback
     .a64_seq_retry:
-        add x10, x9, spg.GroudonSysPage.clock_seq
+        add x10, x9, spg.RubySysPage.clock_seq
         ldar w11, [x10]
         tst w11, 1
         b.ne .a64_seq_retry
-        ldp x2, x3, [x9, spg.GroudonSysPage.tsc_or_cnt_base]
-        ldp w4, w5, [x9, spg.GroudonSysPage.clock_mult]
+        ldp x2, x3, [x9, spg.RubySysPage.tsc_or_cnt_base]
+        ldp w4, w5, [x9, spg.RubySysPage.clock_mult]
         isb
         mrs x0, cntvct_el0
         dmb ishld
-        ldr w12, [x9, spg.GroudonSysPage.clock_seq]
+        ldr w12, [x9, spg.RubySysPage.clock_seq]
         cmp w11, w12
         b.ne .a64_seq_retry
         subs x0, x0, x2

@@ -1,7 +1,7 @@
-// user/lib/rayquaza/runtime.asm — Shared Dual-Arch Rayquaza Client Runtime Helpers (0 bytes emitted on import)
+// user/lib/emerald/runtime.asm — Shared Dual-Arch Emerald Client Runtime Helpers (0 bytes emitted on import)
 // Dual-Arch (`sysv_x64` + `aapcs64`), 100% PIC, `--no-simd`, `contract`-proven.
 //
-// Namespace-local plain-English API (`import "user/lib/rayquaza/runtime.asm" as rt`):
+// Namespace-local plain-English API (`import "user/lib/emerald/runtime.asm" as rt`):
 //   rt.SurfacePool (struct, 88 B)
 //   rt.free_vmo(vmo_h, vmo_va, vmo_bytes)
 //   rt.alloc_rw_vmo(size_bytes) -> (va, vmo_h)
@@ -19,16 +19,16 @@ import "l0/mm_types.asm" as mm
 import "l0/syscalls.asm" as sc
 import "l0/errors.asm" as err
 import "user/lib/system_calls.asm" as usys
-import "user/lib/rayquaza/protocol.asm" as proto
-import "user/lib/rayquaza/client.asm" as window
+import "user/lib/emerald/protocol.asm" as proto
+import "user/lib/emerald/client.asm" as window
 
 if_arch x86
     bits 64
 end
 
 // ---- Asset Pack Magic Constants & Sanity Limits ----
-MAGIC_GFNT        = 0x544E4647                  // "GFNT" LE (total_bytes: u32 at +12)
-MAGIC_GVP2        = 0x32505647                  // "GVP2" LE (total_bytes: u32 at +24)
+MAGIC_GLYF        = 0x46594C47                  // "GLYF" LE (total_bytes: u32 at +12)
+MAGIC_VPK2        = 0x324B5056                  // "VPK2" LE (total_bytes: u32 at +24)
 MAGIC_GRD1        = st.GRD1_MAGIC               // "GRD1" LE (total_bytes: u64 at +16)
 MAX_ASSET_BYTES   = 67108864                    // 64 MiB RO asset ceiling
 MAX_SURFACE_DIM   = 16384                       // 16384x16384 px overflow ceiling
@@ -226,7 +226,7 @@ region text, align=16
 
     // map_ro_vmo_ex(handle, expected_magic_u32, min_bytes, allow_len_prefix, out_map_va, out_map_len)
     //   -> (ret0=data_ptr, ret1=data_len) or (0, 0) on failure.
-    // Validates OBJ_VMOBJ, maps 1 probe page RO, verifies raw magic ("GFNT"/"GVP2"/"GRD1") at +0
+    // Validates OBJ_VMOBJ, maps 1 probe page RO, verifies raw magic ("GLYF"/"VPK2"/"GRD1") at +0
     // or optional 8-byte u64 length-prefixed payload at +8, remaps full page-aligned RO VmObj,
     // and optionally stores raw (mapped_va, map_len) for caller unmap tracking.
     align 4
@@ -297,11 +297,11 @@ region text, align=16
                         if emagic:32 == t1:32 then
                             dlen = mem64[pva + 16]
                         else
-                            movi @t1, MAGIC_GFNT
+                            movi @t1, MAGIC_GLYF
                             if emagic:32 == t1:32 then
                                 dlen:32 = mem32[pva + 12]
                             else
-                                movi @t1, MAGIC_GVP2
+                                movi @t1, MAGIC_VPK2
                                 if emagic:32 == t1:32 then
                                     dlen:32 = mem32[pva + 24]
                                 end
@@ -338,11 +338,11 @@ region text, align=16
                                 if emagic:32 == t1:32 then
                                     dlen = mem64[pva + 24]
                                 else
-                                    movi @t1, MAGIC_GFNT
+                                    movi @t1, MAGIC_GLYF
                                     if emagic:32 == t1:32 then
                                         dlen:32 = mem32[pva + 20]
                                     else
-                                        movi @t1, MAGIC_GVP2
+                                        movi @t1, MAGIC_VPK2
                                         if emagic:32 == t1:32 then
                                             dlen:32 = mem32[pva + 32]
                                         end

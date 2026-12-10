@@ -6,7 +6,7 @@
 
 ## 1. Display Architecture — One Producer ABI, Two Destinations
 
-Groudon splits display ownership into two orthogonal capabilities built strictly on the 12 public object types (`01-architecture-and-objects.md`):
+Ruby splits display ownership into two orthogonal capabilities built strictly on the 12 public object types (`01-architecture-and-objects.md`):
 
 - **`DisplayLease`** (scoped display `Device` handle requiring `RIGHT_MODESET`): grants revocable ownership of physical connectors, CRTCs, planes, and scanout modes. Mode changes use an explicit two-phase atomic contract via `dev_control` (`05-syscall-abi-ports-and-ipc.md`): `dev_control(dev, DEV_OP_MODESET_TEST, ...)` validates timings, formats, and plane constraints without touching hardware, and `dev_control(dev, DEV_OP_MODESET_COMMIT, ...)` applies atomically or leaves active scanout untouched on error (`ERR_INVAL` / `ERR_UNSUPPORTED` / `ERR_BUSY`). A privileged recovery supervisor holding `RIGHT_CONTROL` on the display `Device` can revoke a wedged `DisplayLease` at any time via `dev_lease_revoke` — advancing the lease epoch (failing stale operations with `ERR_DEVICE_LOST`), quiescing scanout DMA (`03-memory-and-vmm.md`), and blanking or restoring a known-good fallback console mode.
 - **`PresentEndpoint`** (producer ABI): either a direct-scanout `Device` endpoint or a userspace-compositor `ChannelEnd` + `Port` endpoint speaking the **exact same** `Surface`, `PresentReq`, `PresentationFeedback`, `BufferRelease`, and `InputEvent` wire structs. Fullscreen bare-metal apps (Rotom, Regigigas) may hold both a `DisplayLease` and direct `PresentEndpoint`; on a desktop, the compositor holds the `DisplayLease` and issues `PresentEndpoint`s to clients with zero Wayland/X11 pixel protocol tax (any window control channel handles only placement, focus, and resize).
@@ -166,14 +166,14 @@ GPU acceleration keeps shader compilation and packet encoding in Kyogre userspac
 
 | Layer | Owns | Explicitly Does NOT Own |
 | :--- | :--- | :--- |
-| **Groudon Kernel** | PCIe/MMIO & firmware bring-up, GPUVM/IOMMU page tables (`03-memory-and-vmm.md`), VRAM residency & `DmaBuf` (`GpuBuf`) leases, `Device` context creation (`RIGHT_DMA`), queue admission, fence completion on `Port`, fault attribution, hang detection, GPU reset & page quarantine | Shader compilers, IR validation as a security boundary, pipeline/descriptor layout, `shader_ir` resource caps |
+| **Ruby Kernel** | PCIe/MMIO & firmware bring-up, GPUVM/IOMMU page tables (`03-memory-and-vmm.md`), VRAM residency & `DmaBuf` (`GpuBuf`) leases, `Device` context creation (`RIGHT_DMA`), queue admission, fence completion on `Port`, fault attribution, hang detection, GPU reset & page quarantine | Shader compilers, IR validation as a security boundary, pipeline/descriptor layout, `shader_ir` resource caps |
 | **Kyogre Userspace (`std/gpu/*`)** | `shader_ir` compilation (`amd_rdna2`, `amd_rdna3`, `adreno_a7xx`, `spirv10`), pipeline/descriptor layout, packet encoding, cooperative dispatch subdivision (`08-kyogre-toolchain-and-gaps.md`). `BUF_MAX=4`, `TEX_MAX=4`, `UNIF_MAX=64` are strictly library/compiler constraints, **not** kernel ABI limits | Direct MMIO registers, GPUVM page-table mutation, global ring arbitration, hardware reset |
 
 ### 3.1 Security Gate — *"GPUVM Is Necessary, Not Sufficient"*
 
 GPUVM/SMMU confines ordinary shader memory loads/stores routed through a context's page tables, but does **not** neutralize privileged command-processor packets, global MMIO/config register writes, cross-engine VMID/context mismatches, or infinite shader hangs.
 
-**Hard Per-Target Admission Gate:** Before Groudon exposes raw userspace packet submission for any `(GPU generation, firmware revision, engine)` tuple, that exact tuple MUST pass three mandatory gates:
+**Hard Per-Target Admission Gate:** Before Ruby exposes raw userspace packet submission for any `(GPU generation, firmware revision, engine)` tuple, that exact tuple MUST pass three mandatory gates:
 1. **Unprivileged-Queue Confinement Proof:** verified hardware filtering of privileged opcodes and global register writes on user-facing queues (CP/MEC/MES).
 2. **Fixed Translation Identity:** hardware-enforced, kernel-bound VMID/PASID/ASID per context so userspace packets cannot retarget GPUVM domains.
 3. **Adversarial Fault & Reset Suite:** passing automated fault-containment tests (infinite loops, invalid GPUVA faults, malformed packets, illegal opcodes) proving deterministic hang recovery without peer corruption (`09-bringup-milestones-and-verification.md`).

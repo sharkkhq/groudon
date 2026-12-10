@@ -1,11 +1,11 @@
 // user/milotic/runner_core.hydro — Milotic Kahlua App Runner Core
 // Freestanding portable Hydro (zero raw syscalls, zero hidden heap allocations, dual-arch sysv_x64 & aapcs64).
 // Owns:
-//   - GRD1 `.app` bundle & GFNT1/GVP2 asset header probing (raw + 8-byte u64 len-prefixed)
+//   - GRD1 `.app` bundle & GLYF1/VPK2 asset header probing (raw + 8-byte u64 len-prefixed)
 //   - `app.toml` metadata parsing via shared `std/toml.asm`
 //   - Milotic Tree / Stylesheet / FontCache / VectorScratch arena partitioning
 //   - Safe fuel-metered Kahlua event callback formatting
-//   - Plain-English Kahlua host bindings (`ui_*`) including `GroudonSysPage` hardware summary & Storage Protocol v1 marshalling
+//   - Plain-English Kahlua host bindings (`ui_*`) including `RubySysPage` hardware summary & Storage Protocol v1 marshalling
 //   - Granite/Milotic overlay toast pill management and ScrollView wheel handling
 
 import "src/l0_abi/types.asm" as typ
@@ -22,7 +22,7 @@ import "user/lib/gfx/blur_shadow.asm" as effects
 import "user/lib/gfx/font.asm" as font
 import "user/lib/gfx/jpeg.asm" as jpeg
 import "user/lib/grd1.asm" as grd1
-import "user/lib/rayquaza/protocol.asm" as proto
+import "user/lib/emerald/protocol.asm" as proto
 import "user/lib/milotic/types.hydro" as mtypes
 import "user/lib/milotic/milotic.hydro" as milotic
 import "user/kahlua/kahlua/kahlua_rt.asm" as krt
@@ -36,7 +36,7 @@ export const HANDLE_EXTRA: u64         = (1 << 16) | 7   // Optional Slot 7 capa
 export const HANDLE_STORAGE: u64       = (1 << 16) | 8   // Optional Slot 8 capability (Storage Protocol v1 ChannelEnd)
 export const EXTRA_NONE: u32           = 0
 export const EXTRA_SETTINGS: u32       = 1               // ChannelEnd (system_settings)
-export const EXTRA_STORAGE: u32        = 2               // ChannelEnd (storage.gex Storage Protocol v1)
+export const EXTRA_STORAGE: u32        = 2               // ChannelEnd (storage.exe Storage Protocol v1)
 
 export const ARENA_TOTAL_BYTES: u64    = 2621440         // 2.5 MiB Milotic arenas
 export const KAHLUA_HEAP_BYTES: u64    = 1048576         // 1 MiB isolated Kahlua heap
@@ -52,10 +52,10 @@ export const FONT_CACHE_CAP: u64       = 524288          // 512 KiB (>= MIN_CACH
 export const MEDIA_PIXELS_CAP: u64     = 12582912        // 12 MiB (up to 1920x1600 / 2560x1200 ARGB8888; auto-scaled JPEG for 4K/5K)
 export const MEDIA_SCRATCH_CAP: u64    = 16777216        // 16 MiB PNG/progressive-JPEG decode scratch
 export const MEDIA_VMO_BYTES: u64      = 29360128        // 28 MiB on-demand media VMO (allocated only when ui_load_media is called)
-export const MEDIA_GVEC_MAX: u64       = 65536           // 64 KiB max GVEC media source
+export const MEDIA_VEX_MAX: u64        = 65536           // 64 KiB max VEX media source
 
-export const MAGIC_GFNT: u32           = 0x544E4647      // "GFNT" LE
-export const MAGIC_GVP2: u32           = 0x32505647      // "GVP2" LE
+export const MAGIC_GLYF: u32           = 0x46594C47      // "GLYF" LE
+export const MAGIC_VPK2: u32           = 0x324B5056      // "VPK2" LE
 export const MAGIC_GRD1: u32           = 0x31445247      // "GRD1" LE
 
 export const NAT_UI_SET_TEXT: u32        = 100
@@ -188,8 +188,8 @@ export struct RunnerState
     font_cache_ptr:  u64
     vec_scratch_ptr: u64
     vec_scratch_len: u64
-    icon_gvec_ptr:   u64
-    icon_gvec_len:   u64
+    icon_vex_ptr:    u64
+    icon_vex_len:    u64
     toast_box_id:    i32
     toast_label_id:  i32
     toast_visible:   u32
@@ -383,8 +383,8 @@ region text
         out_names.style_len = 9
         copy_bytes(&out_names.script[0], "main.lua", 8)
         out_names.script_len = 8
-        copy_bytes(&out_names.icon[0], "icon.gvec", 9)
-        out_names.icon_len = 9
+        copy_bytes(&out_names.icon[0], "icon.vex", 8)
+        out_names.icon_len = 8
 
         if (toml_ptr as u64) == 0 or toml_len == 0 then
             return
@@ -475,8 +475,8 @@ region text
     export function init(runner: *RunnerState, arena_base: u64, syspage_ptr: u64, extra_kind: u32): u32
         runner.syspage_ptr = syspage_ptr
         runner.arena_base = arena_base
-        runner.icon_gvec_ptr = 0
-        runner.icon_gvec_len = 0
+        runner.icon_vex_ptr = 0
+        runner.icon_vex_len = 0
         runner.toast_box_id = -1
         runner.toast_label_id = -1
         runner.toast_visible = 0
@@ -606,8 +606,8 @@ region text
         // Built-in .hidden utility rule appended AFTER app style.css so it always wins same-specificity cascade
         milotic.append_css(&runner.sheet, ".hidden { display: none; }\n", 27, &runner.diag)
 
-        runner.icon_gvec_ptr = files.icon_ptr
-        runner.icon_gvec_len = files.icon_len
+        runner.icon_vex_ptr = files.icon_ptr
+        runner.icon_vex_len = files.icon_len
 
         // Attach automatic hidden Granite toast pill to first <overlay> if present
         local ov_id: i32 = find_first_overlay(&runner.tree)
@@ -1771,7 +1771,7 @@ region text
             local ram_mib: i64 = 256
             local arch_id: u32 = typ.ARCH_ID_X86_64 as u32
             if runner.syspage_ptr ~= 0 then
-                local sp: *const spage.GroudonSysPage = runner.syspage_ptr as *const spage.GroudonSysPage
+                local sp: *const spage.RubySysPage = runner.syspage_ptr as *const spage.RubySysPage
                 if sp.magic == (spage.SYSPAGE_MAGIC as u64) then
                     cores = sp.cpu_count as i64
                     if cores < 1 then cores = 1 end
@@ -1790,7 +1790,7 @@ region text
             // Build plain-English summary string
             local sum: [128]u8
             local sp_len: u64 = 0
-            sp_len = buf_append(&sum[0], sp_len, 128, "Groudon OS 0.1.0 (", 18)
+            sp_len = buf_append(&sum[0], sp_len, 128, "Ruby OS 0.1.0 (", 15)
             sp_len = buf_append(&sum[0], sp_len, 128, arch_p, arch_l)
             sp_len = buf_append(&sum[0], sp_len, 128, ") - ", 4)
             sp_len = buf_append_i64(&sum[0], sp_len, 128, cores)
@@ -2686,10 +2686,10 @@ region text
     end
 
     // ========================================================================
-    // Media Loader (PNG, GVEC, and GRD1 .app icon.gvec) for ui_load_media
+    // Media Loader (PNG, VEX, and GRD1 .app icon.vex) for ui_load_media
     // ========================================================================
 
-    export function probe_gvec_dims(ptr: *const u8, len: u64): (u32, u32)
+    export function probe_vex_dims(ptr: *const u8, len: u64): (u32, u32)
         // Scan first 256 bytes for canonical Spec 13 `canvas W H` or legacy `viewbox x y w h`
         local limit: u64 = len
         if limit > 256 then limit = 256 end
@@ -2767,7 +2767,7 @@ region text
         return nid, plen
     end
 
-    // Decode raw GFS file bytes (.png, .gvec, or .app GRD1 bundle) into caller-owned media VMO buffer
+    // Decode raw GFS file bytes (.png, .vex, or .app GRD1 bundle) into caller-owned media VMO buffer
     export function decode_loaded_media(runner: *RunnerState, spec: *const MediaDecodeSpec): u32
         if (spec.src_ptr as u64) == 0 or spec.src_len < 6 or (spec.dst_ptr as u64) == 0 then
             return 0
@@ -2840,33 +2840,33 @@ region text
             return 1
         end
 
-        // 2. GRD1 .app bundle (raw at +0 or 8-byte len-prefixed at +8) -> extract icon.gvec via shared user/lib/grd1.asm
-        local gvec_ptr: *const u8 = 0 as *const u8
-        local gvec_len: u64 = 0
+        // 2. GRD1 .app bundle (raw at +0 or 8-byte len-prefixed at +8) -> extract icon.vex via shared user/lib/grd1.asm
+        local vex_ptr: *const u8 = 0 as *const u8
+        local vex_len: u64 = 0
         local grd_data: u64 = 0
         local grd_len: u64 = 0
         if grd1.probe(src, slen, &grd_data, &grd_len) ~= 0 then
             local ip: u64 = 0
             local il: u64 = 0
-            if grd1.find(grd_data as *const u8, grd_len, "icon.gvec", 9, &ip, &il) ~= 0 then
-                gvec_ptr = ip as *const u8
-                gvec_len = il
+            if grd1.find(grd_data as *const u8, grd_len, "icon.vex", 8, &ip, &il) ~= 0 then
+                vex_ptr = ip as *const u8
+                vex_len = il
             end
-        elseif (src[0] == 'g' and src[1] == 'v' and src[2] == 'e' and src[3] == 'c' and (src[4] == ' ' or src[4] == 9 or src[4] == 10)) or read_u32_le(src, 0) == 0x43455647 then
-            // 3. Raw .gvec text or binary .gvecb
-            gvec_ptr = src
-            gvec_len = slen
+        elseif (src[0] == 'v' and src[1] == 'e' and src[2] == 'x' and (src[3] == ' ' or src[3] == 9 or src[3] == 10)) or read_u32_le(src, 0) == 0x42584556 or read_u32_le(src, 0) == 0x31584556 then
+            // 3. Raw .vex text or binary .vexb
+            vex_ptr = src
+            vex_len = slen
         end
 
-        if (gvec_ptr as u64) ~= 0 and gvec_len > 0 and gvec_len <= MEDIA_GVEC_MAX and gvec_len <= spec.dst_cap then
-            copy_bytes(spec.dst_ptr, gvec_ptr, gvec_len)
-            local vw, vh = probe_gvec_dims(spec.dst_ptr as *const u8, gvec_len)
-            runner.media_kind = mtypes.MEDIA_KIND_GVEC
+        if (vex_ptr as u64) ~= 0 and vex_len > 0 and vex_len <= MEDIA_VEX_MAX and vex_len <= spec.dst_cap then
+            copy_bytes(spec.dst_ptr, vex_ptr, vex_len)
+            local vw, vh = probe_vex_dims(spec.dst_ptr as *const u8, vex_len)
+            runner.media_kind = mtypes.MEDIA_KIND_VEX
             runner.media_node_id = spec.node_id
             runner.media_w = vw
             runner.media_h = vh
             runner.media_ptr = spec.dst_ptr as u64
-            runner.media_len = gvec_len
+            runner.media_len = vex_len
             runner.tree.dirty_full = 1
             runner.need_paint = 1
             return 1
@@ -2875,7 +2875,7 @@ region text
         return 0
     end
 
-    // Push { ok = true, kind = "png"|"gvec", width = w, height = h, bytes = n } or { ok = false } to Kahlua
+    // Push { ok = true, kind = "png"|"vex", width = w, height = h, bytes = n } or { ok = false } to Kahlua
     export function push_media_result(runner: *const RunnerState, vm_ptr: *u8, nargs: u32, ok: u32): i64
         local vm: *VmView = vm_ptr as *VmView
         local tbl: *u8 = kcore.ktable_new(vm_ptr, 0, 8)
@@ -2889,7 +2889,7 @@ region text
             if runner.media_kind == mtypes.MEDIA_KIND_PNG then
                 set_table_str_field(vm_ptr, tbl, "kind", 4, "png", 3)
             else
-                set_table_str_field(vm_ptr, tbl, "kind", 4, "gvec", 4)
+                set_table_str_field(vm_ptr, tbl, "kind", 4, "vex", 3)
             end
             set_table_int_field(vm_ptr, tbl, "width", 5, runner.media_w as i64)
             set_table_int_field(vm_ptr, tbl, "height", 6, runner.media_h as i64)

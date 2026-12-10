@@ -1,23 +1,23 @@
-# 16 — GFNT: Clean, Portable Font Container Specification
+# 16 — GLYF: Clean, Portable Font Container Specification
 
-**Status:** Normative specification (external name: **GFNT**, file extension `.gfnt`, wire header revision `2`)  
-**Scope:** Portable, auditable, bounds-checked font container for static single-face and multi-face font packs, with pure-integer rasterization and native Kyogre converters (`groudon-os/gfnt` mounted at `user/gfnt/`)  
+**Status:** Normative specification (external name: **GLYF**, file extension `.glyf`, wire header revision `2`)  
+**Scope:** Portable, auditable, bounds-checked font container for static single-face and multi-face font packs, with pure-integer rasterization and native Kyogre converters (`sharkkhq/glyf` mounted at `user/glyf/`)  
 **Runtime Engine:** Pure dual-arch Kyogre assembly (`user/lib/gfx/font.asm`)  
-**Converters & Tooling:** Freestanding dual-arch Kyogre/Hydro (`user/gfnt/` → `/System/Commands/gfnt.gex` & host `gfnt-tool`)
+**Converters & Tooling:** Freestanding dual-arch Kyogre/Hydro (`user/glyf/` → `/System/Commands/glyf.exe` & host `glyf-tool`)
 
 ---
 
 ## 1. Purpose & Design Philosophy
 
-> **"GFNT is for fonts what GVEC is for vector graphics."**
+> **"GLYF is for fonts what VEX is for vector graphics."**
 
 TrueType and OpenType carry 35 years of conflicting legacy tables, big-endian unaligned records, overlapping metrics (`head` vs `hhea` vs `OS/2`), eight `cmap` encodings, recursive compound-glyph trees, two incompatible outline formats (`glyf` quadratic deltas vs `CFF`/`CFF2` PostScript Type 2 stack bytecode), two incompatible kerning formats (`kern` vs 9 `GPOS` lookup subtables), and a Turing-complete hinting bytecode VM (`fpgm`/`prep`/`cvt`) that is a perennial CVE source.
 
-**GFNT** eliminates every one of those gremlins while preserving typographic excellence:
+**GLYF** eliminates every one of those gremlins while preserving typographic excellence:
 - **Native little-endian**, 4/8-byte aligned structs verified by compile-time `assert` proofs.
 - **Zero scripting, zero hinting bytecode VM, zero external dependencies, zero libc.**
-- **Outlines are authoritative at every size.** Optional MTSDF tiles accelerate huge display typography when pre-baked, but any `.gfnt` converted on the fly with `msdf_len = 0` renders crisply from 6 pt to 256+ pt via exact analytic signed-area integer rasterization.
-- **Uniform single-face and multi-face container.** One `.gfnt` file can represent either a single typeface (`JetBrainsMono-Regular.gfnt`) or a full multi-weight system bundle (`fonts.gfnt`, up to `16` faces).
+- **Outlines are authoritative at every size.** Optional MTSDF tiles accelerate huge display typography when pre-baked, but any `.glyf` converted on the fly with `msdf_len = 0` renders crisply from 6 pt to 256+ pt via exact analytic signed-area integer rasterization.
+- **Uniform single-face and multi-face container.** One `.glyf` file can represent either a single typeface (`JetBrainsMono-Regular.glyf`) or a full multi-weight system bundle (`fonts.glyf`, up to `16` faces).
 - **Full Unicode codepoint coverage (`U+0000..U+10FFFF`)** with an O(1) ASCII fast path and O(log R) sorted run table for non-ASCII planes.
 - **Zero embedded display LUTs.** sRGB↔linear gamma tables belong in `user/lib/gfx/color.asm`, never inside untrusted font files.
 - **Transactional security.** Full-file CRC32C integrity check plus strict monotonic section-offset and overflow-safe bounds checking so untrusted user font files can never crash or OOB-read any process.
@@ -26,11 +26,11 @@ TrueType and OpenType carry 35 years of conflicting legacy tables, big-endian un
 
 ## 2. File Layout Overview
 
-All integers are **little-endian**. Every section offset is relative to the start of the `.gfnt` file (byte `0`) and MUST be 4-byte aligned.
+All integers are **little-endian**. Every section offset is relative to the start of the `.glyf` file (byte `0`) and MUST be 4-byte aligned.
 
 ```text
 +-------------------------------------------------------+  offset 0
-| FileHeader (48 bytes)                                 |  magic="GFNT", version=2, CRC32C
+| FileHeader (48 bytes)                                 |  magic="GLYF", version=2, CRC32C
 +-------------------------------------------------------+  offset 48
 | FaceDirEntry[face_count] (16 bytes each)              |  (face_off, face_len, role|weight|slant, flags)
 +-------------------------------------------------------+  strings_off (4-byte aligned)
@@ -56,11 +56,11 @@ All integers are **little-endian**. Every section offset is relative to the star
 
 | Offset | Type | Field | Description |
 | ---: | :--- | :--- | :--- |
-| `+0` | `u8[4]` | `magic` | ASCII `"GFNT"` (`0x544E4647` little-endian) |
-| `+4` | `u16` | `version` | Format revision: `2` (GFNT) |
+| `+0` | `u8[4]` | `magic` | ASCII `"GLYF"` (`0x46594C47` little-endian) |
+| `+4` | `u16` | `version` | Format revision: `2` (GLYF) |
 | `+6` | `u16` | `face_count` | Number of faces in container (`1..16`) |
 | `+8` | `u32` | `flags` | Bit 0: `PACK_FLAG_HAS_CRC` (CRC32C populated); Bits 1..31: reserved (`0`) |
-| `+12` | `u32` | `total_bytes` | Exact total byte length of the `.gfnt` file |
+| `+12` | `u32` | `total_bytes` | Exact total byte length of the `.glyf` file |
 | `+16` | `u32` | `crc32c` | Castagnoli CRC32C over bytes `[0..total_bytes)` with `crc32c` field zeroed |
 | `+20` | `u32` | `face_dir_off` | Byte offset to `FaceDirEntry[]` (MUST be `48`) |
 | `+24` | `u32` | `strings_off` | Byte offset to UTF-8 string table (4-byte aligned) |
@@ -157,7 +157,7 @@ Each non-empty glyph outline at `outlines_off + entry.outline_off` has:
 - `u16 pad` (if `contour_count` is odd, pad to 4-byte alignment)
 - `OutlinePoint[total_points]` (6 bytes each, packed tightly, OR 8 bytes aligned — **6 bytes**: `i16 x`, `i16 y`, `u8 on_curve` (`0` = off-curve quadratic control point, `1` = on-curve), `u8 flags` (`0`)).
 
-Implied midpoints between two consecutive off-curve points follow standard quadratic B-spline rules (resolved cleanly in one linear pass during rasterization). Outward Q14 vertex normals for optical horizontal stem darkening are computed on-the-fly when a glyph is rasterized into the coverage cache, keeping `.gfnt` compact and converters simple.
+Implied midpoints between two consecutive off-curve points follow standard quadratic B-spline rules (resolved cleanly in one linear pass during rasterization). Outward Q14 vertex normals for optical horizontal stem darkening are computed on-the-fly when a glyph is rasterized into the coverage cache, keeping `.glyf` compact and converters simple.
 
 ### 3.7 `kern` Section (Optional)
 
@@ -182,13 +182,13 @@ When an application requests `(role, weight, slant)`:
 1. Search primary pack for exact `(role, weight, slant)`.
 2. Fallback to nearest `weight` with matching `(role, slant)`.
 3. Fallback to nearest `weight` with matching `role` (upright).
-4. If the primary pack lacks the requested `role` (e.g. a single-face custom Sans `.gfnt` loaded while an app requests `mono`) or lacks a requested codepoint (glyph `0` / `.notdef`), `FontService` falls through to its optional **secondary fallback pack** (typically the read-only system `fonts.gfnt`).
+4. If the primary pack lacks the requested `role` (e.g. a single-face custom Sans `.glyf` loaded while an app requests `mono`) or lacks a requested codepoint (glyph `0` / `.notdef`), `FontService` falls through to its optional **secondary fallback pack** (typically the read-only system `fonts.glyf`).
 
 ---
 
 ## 5. Resource Limits & Untrusted Input Contract
 
-Every untrusted `.gfnt` file MUST pass validation before any glyph is rasterized:
+Every untrusted `.glyf` file MUST pass validation before any glyph is rasterized:
 - `total_bytes <= 64 MiB`
 - `1 <= face_count <= 16`
 - `strings_len <= 64 KiB`
@@ -202,8 +202,8 @@ Every untrusted `.gfnt` file MUST pass validation before any glyph is rasterized
 
 ---
 
-## 6. Native Kyogre Conversion Toolchain (`groudon-os/gfnt`)
+## 6. Native Kyogre Conversion Toolchain (`sharkkhq/glyf`)
 
-External legacy formats (`.ttf`, `.otf`, `.woff`) are strictly **import formats** converted into verified `.gfnt` files by the freestanding Kyogre/Hydro `gfnt` toolchain (`user/gfnt/`):
-- **Groudon OS CLI:** `/System/Commands/gfnt.gex` (`x86_64` + `aarch64`), invoked directly by users or inside a confined child `Job` by Rayquaza when installing/selecting arbitrary fonts on demand.
-- **Host Build Tool:** `build/gfnt-tool` (compiled by `kyogre build --target sysv_x64`), replacing `tools/mkfonts.py` so the OS builds its own font packs with zero Python dependency.
+External legacy formats (`.ttf`, `.otf`, `.woff`) are strictly **import formats** converted into verified `.glyf` files by the freestanding Kyogre/Hydro `glyf` toolchain (`user/glyf/`):
+- **Ruby OS CLI:** `/System/Commands/glyf.exe` (`x86_64` + `aarch64`), invoked directly by users or inside a confined child `Job` by Emerald when installing/selecting arbitrary fonts on demand.
+- **Host Build Tool:** `build/glyf-tool` (compiled by `kyogre build --target sysv_x64`), replacing `tools/mkfonts.py` so the OS builds its own font packs with zero Python dependency.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Live QEMU End-to-End Test for Kahlua (Lua 5.5 VM) inside Groudon's Multiplexer Shell.
-Boots Groudon -> PID 1 overseer -> shell.gex, executes genuine Lua 5.5 scripts at `groudon> `,
+"""Live QEMU End-to-End Test for Kahlua (Lua 5.5 VM) inside Ruby's Multiplexer Shell.
+Boots Ruby -> PID 1 overseer -> shell.exe, executes genuine Lua 5.5 scripts at `ruby> `,
 including `global` declarations, named varargs `...args`, `table.create`, mux scripting via
 host natives (`mux_split`, `mux_count`), and instruction fuel cutoff on infinite loops!
 """
@@ -36,7 +36,7 @@ def main() -> int:
         "-cpu", "qemu64,+smep,+smap,+nx",
         "-smp", "4",
         "-m", "256M",
-        "-kernel", "build/groudon-pvh.elf",
+        "-kernel", "build/ruby-pvh.elf",
         "-initrd", "build/initrd-x64.img",
         "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
         "-serial", "stdio",
@@ -48,9 +48,9 @@ def main() -> int:
     out = ""
     try:
         fd = p.stdout.fileno()
-        ok, out = read_until(fd, "groudon> ", out, timeout=8.0)
+        ok, out = read_until(fd, "ruby> ", out, timeout=8.0)
         if not ok:
-            raise RuntimeError("did not reach initial groudon> prompt")
+            raise RuntimeError("did not reach initial ruby> prompt")
 
         # 1. Lua 5.5 global declaration + floor division (-7 // 3 == -3, -7 % 3 == 2)
         p.stdin.write(b"lua global x = 21; print(x * 2, -7 // 3, -7 % 3)\n")

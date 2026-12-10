@@ -1,6 +1,6 @@
 # Plan 08 — Milotic Ergonomics: Dynamic Tree, Popovers, Selection & Extended Kahlua Bindings
 
-**Target:** `user/lib/milotic/*.hydro`, `user/milotic/{runner_core.hydro,milotic.asm}`, `assets/rayquaza/styles/system.css`, `docs/spec/15-milotic-uiml-and-css.md` (strictly keeping Spec 15 finite!)  
+**Target:** `user/lib/milotic/*.hydro`, `user/milotic/{runner_core.hydro,milotic.asm}`, `assets/emerald/styles/system.css`, `docs/spec/15-milotic-uiml-and-css.md` (strictly keeping Spec 15 finite!)  
 **Role:** Wave A foundational enabler that eliminates boilerplate across `Files.app`, `Settings.app`, `Onboarding.app`, `Calculator.app`, `Monitor.app`, and `ImageViewer.app` with **zero duplication**.
 
 ---
@@ -11,8 +11,8 @@ Right now `Files.app` had to hardcode 20 static `row-0..19` blocks in `view.uiml
 
 - **`ui.clear(parent_id)`** — removes all children of a container (`<list-box>`, `<grid>`, `<box>`) in O(1) arena reuse and marks dirty.
 - **`ui.add(parent_id, spec_table)`** — creates a typed Spec 15 node (`tag`, `id`, `class`, `text`, `icon`, `size`, `checked`, `value`, `on_click`, `on_double_click`, `on_context_menu`) directly inside `parent_id` using the bounded node arena!
-- **`ui.set_icon(node_id, icon_name)`** — updates an `<icon>` node's GVEC icon name dynamically (needed for MIME icons & `.app` bundle icons!).
-- **`ui.set_vector_from_bundle(node_id, bundle_path)`** — loads a `.app`'s own `icon.gvec` from a read-only GFS bundle into a `<vector>` node!
+- **`ui.set_icon(node_id, icon_name)`** — updates an `<icon>` node's VEX icon name dynamically (needed for MIME icons & `.app` bundle icons!).
+- **`ui.set_vector_from_bundle(node_id, bundle_path)`** — loads a `.app`'s own `icon.vex` from a read-only GFS bundle into a `<vector>` node!
 - **`ui.set_disabled(node_id, bool)`** — toggles `:disabled` state cleanly (e.g. Back/Forward buttons at history bounds!).
 - **`ui.set_tooltip(node_id, text)`** — attaches a hover tooltip string to any widget!
 
@@ -44,9 +44,9 @@ Strictly gated by the app's Slot 7 capability handle (approved from `app.toml`):
 - **When `storage_folder` (`OBJ_DIR` on Slot 7) is granted (`Files.app`, `ImageViewer.app`):**
   - `fs.list(path)` — directory listing with `(name, is_dir, size, is_app)` (plus reads `app.toml` name for `*.app` bundles!).
   - `fs.mkdir(path)`, `fs.rename(old_path, new_path)`, `fs.delete(path)`, `fs.copy(src_path, dst_path)` — atomic CoW GFS transactions (`SYS_FS_TX_BEGIN/STAGE/COMMIT`).
-  - `fs.volume_info()` — returns `(used_blocks, total_blocks, block_bytes)` for `Groudon HD` sidebar capacity bar!
+  - `fs.volume_info()` — returns `(used_blocks, total_blocks, block_bytes)` for `Ruby HD` sidebar capacity bar!
 - **When `app_launch` / `system_settings` (`ChannelEnd` on Slot 7) is granted (`Files.app`, `Settings.app`, `Onboarding.app`, `Monitor.app`):**
-  - `shell.launch_app(path)` — sends `SHELL_LAUNCH_APP` cleanly through `rayquaza.gex`.
+  - `shell.launch_app(path)` — sends `SHELL_LAUNCH_APP` cleanly through `emerald.exe`.
   - `shell.open_with(app_path, file_path)` — launches target app (e.g. `Code.app`) with an explicit attenuated file handle!
   - `shell.set_appearance(opts)` — updates Light/Dark, Aqua accent, scale, dock intellihide, Night Light, hot corners, or `onboarding_complete`!
   - `shell.notify(title, body, icon)` — posts a desktop notification to Wingull's notification bus!
@@ -64,5 +64,5 @@ Strictly gated by the app's Slot 7 capability handle (approved from `app.toml`):
 ## 5. Verification Gates
 
 1. Extended `user/tests/milotic_host_test.asm` proves: dynamic `add`/`clear`/`set_icon`, double-click timing & distance threshold, right-click `EVENT_CONTEXT_MENU`, `<text-field>` selection + clipboard edit, `<scroll-view>` scrollbar geometry, `<split-pane>` drag resizing, and popover menu hit-testing.
-2. Dual-arch `build/{x64,arm64}/milotic.gex` passes `check_gex_wx.py` (`0` RWX pages) and `kyogre check --contracts`.
-3. Existing `Showcase.app`, `Settings.app`, `Files.app`, and `make test-rayquaza` stay 100% green throughout.
+2. Dual-arch `build/{x64,arm64}/milotic.exe` passes `check_gex_wx.py` (`0` RWX pages) and `kyogre check --contracts`.
+3. Existing `Showcase.app`, `Settings.app`, `Files.app`, and `make test-emerald` stay 100% green throughout.

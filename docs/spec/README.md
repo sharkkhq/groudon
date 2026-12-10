@@ -1,8 +1,8 @@
-# Groudon — Kernel Specification Suite (First Pass v0.1)
+# Ruby — Kernel Specification Suite (First Pass v0.1)
 
 > *"Userspace owns the work; the kernel owns the grants. Hardware-shaped capabilities, not hardware control registers."*
 
-This specification suite defines **Groudon**, a from-scratch, bare-metal monolithic kernel for `x86_64` and `aarch64` written in Kyogre assembly for the [SharkkHQ](https://github.com/sharkkhq) ecosystem (`kyogre`, `rotom`, `regigigas`). Every document below is normative for the v0.1 bring-up contract; cross-document invariants (object IDs, error codes, VA layout, register bindings, and verification gates) are frozen across the suite.
+This specification suite defines **Ruby**, a from-scratch, bare-metal monolithic kernel for `x86_64` and `aarch64` written in Kyogre assembly for the [SharkkHQ](https://github.com/sharkkhq) ecosystem (`ruby`, `emerald`, `kyogre`, `vex`, `glyf`, `gfs`, `milotic`). Every document below is normative for the v0.1 bring-up contract; cross-document invariants (object IDs, error codes, VA layout, register bindings, and verification gates) are frozen across the suite.
 
 ---
 
@@ -10,22 +10,22 @@ This specification suite defines **Groudon**, a from-scratch, bare-metal monolit
 
 | # | Document | Scope & Owned Contracts |
 | :---: | :--- | :--- |
-| **01** | [Architecture & Capability Object Model](01-architecture-and-objects.md) | 12 public objects, `Handle`/rights, `proc_spawn`, Rotom/Regigigas alignment, 18 canonical error codes |
-| **02** | [Boot Protocol & Platform Bring-Up](02-boot-and-platform.md) | `GroudonBootInfo` v1 (192 B), PIC UEFI PE32+ loaders, ~80 ms QEMU direct shims, static ACPI/DTB, kernel-owned SMP |
+| **01** | [Architecture & Capability Object Model](01-architecture-and-objects.md) | 12 public objects, `Handle`/rights, `proc_spawn`, ecosystem alignment, 18 canonical error codes |
+| **02** | [Boot Protocol & Platform Bring-Up](02-boot-and-platform.md) | `RubyBootInfo` v1 (192 B), PIC UEFI PE32+ loaders, ~80 ms QEMU direct shims, static ACPI/DTB, kernel-owned SMP |
 | **03** | [Memory Model, Virtual Layout & Zero-Overcommit VMM](03-memory-and-vmm.md) | Shared 48-bit VA map, RAM-only HHDM, dual-gate zero-overcommit, `VM_GUARD_BOTH`, alias-safe W^X, `DmaBuf` quarantine, PMM/slab, `ExFixupTable[]` |
 | **04** | [Architecture HAL, Traps, Interrupts & SMP Scheduling](04-arch-hal-traps-and-scheduling.md) | `r15`/`x28` pinned `CpuLocal` + IRQ reload invariant, `TrapFrame`, `stack_max <= 12 KiB`, `no_simd` + eager FPU, `Job`-fair SMP scheduler, `(VmObj, offset)` futexes, zero POSIX signals / `FaultRecord` |
-| **05** | [Unified Syscall ABI, SysPage, Ports & IPC](05-syscall-abi-ports-and-ipc.md) | 54 dual-arch syscalls, `(ret0, ret1)` tuple, 128 B `GroudonSysPage` SeqLock clock, `Port` completion/backpressure & SPSC SQ/CQ rings, `ChannelEnd`, `ByteStream`, zero-PTY `Console` |
-| **06** | [Display Scanout, Input Events & Zero-Libc GPU](06-display-input-and-gpu.md) | `DisplayLease` vs `PresentEndpoint`, 32 B `Surface`, split feedback/release, 48 B `InputEvent` + overflow reset, `/sys/fonts`, 3-gate GPU security boundary aligned with `shader_ir` |
-| **07** | [Storage, Transactional Filesystem & Userspace Networking](07-storage-fs-and-networking.md) | `BlockVolume` mediated SQ/CQ, single native CoW transactional `GFS`, `NetQueue` rings + single restartable userspace `netd` |
-| **08** | [Kyogre Toolchain Strategy, `std/` Audit & Gap Matrix](08-kyogre-toolchain-and-gaps.md) | Single-image `--emit bin` W^X ELF64/PE32+, `L0`–`L5` acyclic DAG, Kyogre `.asm` vs Hydro policy, freestanding `std/` audit, `GAP-K1`..`GAP-K8` |
+| **05** | [Unified Syscall ABI, SysPage, Ports & IPC](05-syscall-abi-ports-and-ipc.md) | 54 dual-arch syscalls, `(ret0, ret1)` tuple, 128 B `RubySysPage` SeqLock clock, `Port` completion/backpressure & SPSC SQ/CQ rings, `ChannelEnd`, `ByteStream`, zero-PTY `Console` |
+| **06** | [Display Scanout, Input Events & Zero-Libc GPU](06-display-input-and-gpu.md) | `DisplayLease` vs `PresentEndpoint`, 32 B `Surface`, split feedback/release, 48 B `InputEvent` + overflow reset, `/System/Fonts`, 3-gate GPU security boundary aligned with `shader_ir` |
+| **07** | [Storage, Transactional Filesystem & Userspace Networking](07-storage-fs-and-networking.md) | `BlockVolume` mediated SQ/CQ, single native CoW transactional **GeodeFS** (`GFS` v1) + **OSP**, `NetQueue` rings + single restartable userspace `network.exe` |
+| **08** | [Kyogre Toolchain Strategy, `std/` Audit & Gap Matrix](08-kyogre-toolchain-and-gaps.md) | Single-image `--emit gex`/`--emit bin` W^X EXE/PE32+, `L0`–`L5` acyclic DAG, Kyogre `.asm` vs Hydro policy, freestanding `std/` audit, `GAP-K1`..`GAP-K8` |
 | **09** | [Hardware Bring-Up Ladder, Milestones & Verification Gates](09-bringup-milestones-and-verification.md) | 5-rung hardware ladder, `M0`–`M8` measurable exit gates, `G0`–`G5`, `B1`–`B5` behavioral suites, `ktest` & Defogger CI |
-| **10** | [Simplicity, Complexity Budget & Production Hardening](10-simplicity-and-complexity-budget.md) | Eliminated Linux/POSIX complexity, `<= 30,000 LOC` kernel budget, explicit v1 refusal ledger, P0/P1 hardening contracts |
-| **11** | [GEX (Groudon Executable) Binary Format Specification (v1)](11-gex-executable-format.md) | Simplified general-purpose W^X executable wrapper (`64 B` hdr, `<= 8` page-aligned segments, `<= 8` bounded extensions, `GEXF` envelope, Kyogre `--emit gex`) |
-| **12** | [`overseer`: Bare-Metal PID 1 & Plain-English Service Supervision](12-overseer-bare-metal-init.md) | Non-systemd bare-metal PID 1 (`overseer.gex`): pre-wired capability grants, TOML `/boot.toml`, 8 control verbs, single `Port` loop over `Job`/`Proc`/`FaultRecord` |
-| **13** | [GVEC v1: Native Vector Graphics Format](13-gvec-vector-format.md) | Authoritative text `.gvec` + binary `.gvecb` vector format (`gvec 1`), Q32.16 integer math, linear-light analytic rasterization, strict resource profile |
-| **14** | [Rayquaza Desktop Architecture, Protocol v1, Milotic UI & `.app` Bundles](14-rayquaza-architecture.md) | Clean-break desktop (`Porygon` Kyogre `.asm` compositor, `Milotic` UIML+CSS+Kahlua framework, `Wingull` panel, `Pelipper` dock, `Klink` settings, self-contained `.app` bundles) |
+| **10** | [Simplicity, Complexity Budget & Production Hardening](10-simplicity-and-complexity-budget.md) | Eliminated Linux/POSIX complexity, stewardship telemetry, explicit v1 refusal ledger, P0/P1 hardening contracts |
+| **11** | [EXE (Ruby Executable) Binary Format Specification (v1)](11-exe-executable-format.md) | Simplified general-purpose W^X executable wrapper (`.exe`, `GEX1` wire envelope, `64 B` hdr, `<= 8` page-aligned segments, `<= 8` bounded extensions, `GEXF` envelope, Kyogre `--emit gex`) |
+| **12** | [`overseer`: Bare-Metal PID 1 & Plain-English Service Supervision](12-overseer-bare-metal-init.md) | Non-systemd bare-metal PID 1 (`overseer.exe`): pre-wired capability grants, TOML `/boot.toml`, 8 control verbs, single `Port` loop over `Job`/`Proc`/`FaultRecord` |
+| **13** | [VEX v1: Native Vector Exchange Format & VPK2 Packs](13-vex-vector-format.md) | Authoritative text `.vex` + binary `.vexb` vector format (`vex 1`), `.vpk` (`VPK2`) icon packs, Q32.16 integer math, linear-light analytic rasterization, strict resource profile |
+| **14** | [Emerald Desktop Architecture, Protocol v1, Milotic UI & `.app` Bundles](14-emerald-architecture.md) | Clean-break desktop (`Porygon` Kyogre `.asm` compositor, `Milotic` UIML+CSS+Kahlua framework, `Wingull` panel, `Pelipper` dock, `Klink` settings, self-contained `.app` bundles) |
 | **15** | [Milotic UIML & Scoped CSS Specification (v1)](15-milotic-uiml-and-css.md) | Finite, authoritative UIML grammar, tag table, Flex/Grid CSS property allowlist, layout rules, resource bounds, and anti-browser-creep refusal ledger |
-| **16** | [GFNT: Clean, Portable Font Container Specification](16-gfnt-font-format.md) | Clean little-endian `.gfnt` font container (zero OpenType/TrueType gremlins, full Unicode runs, flat quadratic outlines, optional kerning & MTSDF, CRC32C) + native Kyogre converters (`groudon-os/gfnt`) |
+| **16** | [GLYF: Clean, Portable Font Container Specification](16-glyf-font-format.md) | Clean little-endian `.glyf` font container (zero OpenType/TrueType gremlins, full Unicode runs, flat quadratic outlines, optional kerning & MTSDF, CRC32C) + native Kyogre converters (`sharkkhq/glyf`) |
 
 ---
 
@@ -64,7 +64,7 @@ This specification suite was co-designed and adversarially cross-reviewed across
 | Domain | Hazard Eliminated During Cross-Review | Locked Architectural Breakthrough |
 | :--- | :--- | :--- |
 | **Capability & Memory Safety** | Ambient root authority, `fork()` CoW spikes, OOM killer, W^X alias bypass, DMA use-after-free on wedged hardware | 12 orthogonal objects + 18 error codes, atomic `proc_spawn`, dual-gate zero-overcommit (`Job` + PMM), alias-safe `vmobj_seal_exec`, and `DmaBuf` frame quarantine (`01`, `03`) |
-| **Dual-Arch Boot & VA Map** | Firmware lock-in, slow ISO-only CI, ARMv8 `Normal-WB`/`Device-nGnRnE` aliasing, kernel PML4 sync races | PIC UEFI PE32+ + ~80 ms PVH/FDT shims converging on one 192 B `GroudonBootInfo` v1 at `-2 GiB`, **RAM-only HHDM**, and pinned upper-half L3 roots (`02`, `03`) |
+| **Dual-Arch Boot & VA Map** | Firmware lock-in, slow ISO-only CI, ARMv8 `Normal-WB`/`Device-nGnRnE` aliasing, kernel PML4 sync races | PIC UEFI PE32+ + ~80 ms PVH/FDT shims converging on one 192 B `RubyBootInfo` v1 at `-2 GiB`, **RAM-only HHDM**, and pinned upper-half L3 roots (`02`, `03`) |
 | **Traps, Stacks & Linker Elimination** | `.percpu`/`.ex_table` linker-script fragility, clobbered per-CPU register on IRQ, silent stack overflow, POSIX signal reentrancy | Flat `CpuLocal[MAX_CPUS]` pinned in `r15`/`x28` with mandatory IRQ reload invariant, static `ExFixupTable[]`, `stack_max <= 12 KiB` static proof, `no_simd` + eager FPU, and `FaultRecord` on `Port` (`04`, `05`, `08`) |
 | **Display, Input & GPU** | Compositor/fullscreen ABI fork, dishonest frame pacing, unbounded input queues, unverified GPU command/DMA exposure | `DisplayLease` vs `PresentEndpoint` over one 32 B `Surface` (split `PresentationFeedback`/`BufferRelease`), 48 B `InputEvent` + overflow reset, and 3-gate GPU boundary aligned with `shader_ir` (`06`) |
 | **Storage & Networking** | Shared NVMe SQ `mmap` breaking LBA isolation, multi-FS bloat, in-kernel TCP/IP attack surface | Mediated zero-copy `BlockVolume` SQ/CQ, single native CoW transactional `GFS`, and single restartable userspace `netd` over `NetQueue` rings (`07`) |
@@ -74,11 +74,11 @@ This specification suite was co-designed and adversarially cross-reviewed across
 
 ## 4. Source Layering (`L0`–`L5` Acyclic DAG)
 
-Groudon enforces a strict acyclic six-layer module hierarchy with zero-byte-on-import hygiene (`08-kyogre-toolchain-and-gaps.md`):
+Ruby enforces a strict acyclic six-layer module hierarchy with zero-byte-on-import hygiene (`08-kyogre-toolchain-and-gaps.md`):
 
 | Layer | Directory | Ownership |
 | :---: | :--- | :--- |
-| **`L0`** | `src/l0_abi/` | Constants, 18 canonical error codes, `GroudonBootInfo`, `GroudonSysPage`, `Handle`, syscall numbers, wire structs (**0 bytes emitted**) |
+| **`L0`** | `src/l0_abi/` | Constants, 18 canonical error codes, `RubyBootInfo`, `RubySysPage`, `Handle`, syscall numbers, wire structs (**0 bytes emitted**) |
 | **`L1`** | `src/l1_hal/` | `arch/{x86_64,aarch64}/` boot entry, paging/TLB, traps/IRQs, APIC/GICv3, timers, `uaccess.asm` (`ExFixupTable[]`), `fpu.asm`, SMP trampolines |
 | **`L2`** | `src/l2_mm/` | PMM buddy + per-CPU magazines, VMM (`VmSpace`/`VmObj`/`DmaBuf`), slab/arena wrappers, dual-gate zero-overcommit, DMA quarantine |
 | **`L3`** | `src/l3_core/` | `Job`, `Proc`, `Thread`, `CpuLocal` (`r15`/`x28`), `Job`-fair SMP scheduler, futexes, handle table, `Port`, `ChannelEnd`, `ByteStream` |

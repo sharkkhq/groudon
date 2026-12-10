@@ -96,7 +96,7 @@ contract test_real_kahlua_app
     clobbers  abi.volatile_gp, flags
     stack_net 0
 end
-contract test_native_gex_apps
+contract test_native_exe_apps
     inputs    abi.arg0, abi.arg1
     outputs   none
     clobbers  abi.volatile_gp, flags
@@ -853,15 +853,15 @@ test_real_kahlua_app:
         let r0 @ abi.ret0, r1 @ abi.ret1
         let t0 @ abi.t0, t1 @ abi.t1
         let r_s0 @ abi.s0, r_s1 @ abi.s1, r_s2 @ abi.s2, r_s3 @ abi.s3, r_s4 @ abi.s4
-        frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l2: u64, l4: u64, l5: u64, l6: u8[480], l7: u8[64], l8: u64, l10: u8[480], l11: u64, l13: u64, e0: u64), align 16
+        frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l3: u64, l5: u64, l6: u8[480], l7: u8[64], l8: u64, l10: u8[480], l11: u64, l12: u8[64], l13: u64, l14: u64, e0: u64), align 16
             r_s2 := a0
             r_s0 := a1
-            mem64[stack + frame.l2] = a2
-            r_s4 := a3
-            mem64[stack + frame.l4] = a4
+            r_s4 := a2
+            mem64[stack + frame.l3] = a3
+            r_s3 := a4
             t0 = 0
             mem64[stack + frame.l5] = t0
-            t0 = mem64[stack + frame.l2]
+            t0 := r_s4
             a0 := t0
             t0 := r_s0
             a1 := t0
@@ -879,7 +879,7 @@ test_real_kahlua_app:
             a0 := t0
             t0 = 0
             a1 := t0
-            t0 = mem64[stack + frame.l4]
+            t0 := r_s3
             a2 := t0
             invoke check
             goto .ret
@@ -1034,37 +1034,93 @@ test_real_kahlua_app:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            t0 = mem64[stack + frame.l4]
+            t0 := r_s3
             a2 := t0
             invoke check
-            t0 := r_s4
-            t1 = 0
-            if t0 ~= t1 then
-                t0 = 1
-            else
-                t0 = 0
-            end
+            t0 = mem64[stack + frame.l3]
             if t0 == 0 then
                 goto .L17
             end
             t0 := r_s1
             .L17:
             if t0 ~= 0 then
-            t0 := r_s4
-            a0 := t0
+            addr_stack @t0, frame.l12
+            mem64[stack + frame.e0] = t0
+            t0 = 0
+            t1 = mem64[stack + frame.e0]
+            mem64[t1] = t0
+            addr_stack @t0, frame.l12
+            t0 += 8
+            mem64[stack + frame.e0] = t0
+            t0 = 0
+            t1 = mem64[stack + frame.e0]
+            mem32[t1] = t0
+            addr_stack @t0, frame.l12
+            t0 += 12
+            mem64[stack + frame.e0] = t0
+            t0 = 0
+            t1 = mem64[stack + frame.e0]
+            mem32[t1] = t0
+            addr_stack @t0, frame.l12
+            t0 += 16
+            mem64[stack + frame.e0] = t0
             t0 := r_s0
+            t0 += 32
+            t0 = mem64[t0]
+            t1 = mem64[stack + frame.e0]
+            mem64[t1] = t0
+            addr_stack @t0, frame.l12
+            t0 += 24
+            mem64[stack + frame.e0] = t0
+            t0 := r_s0
+            t0 += 40
+            t0 = mem64[t0]
+            t1 = mem64[stack + frame.e0]
+            mem64[t1] = t0
+            addr_stack @t0, frame.l12
+            t0 += 32
+            mem64[stack + frame.e0] = t0
+            t0 = 0
+            t1 = mem64[stack + frame.e0]
+            mem64[t1] = t0
+            addr_stack @t0, frame.l12
+            t0 += 40
+            mem64[stack + frame.e0] = t0
+            addr_stack @t0, frame.l6
+            t1 = mem64[stack + frame.e0]
+            mem64[t1] = t0
+            addr_stack @t0, frame.l12
+            t0 += 48
+            mem64[stack + frame.e0] = t0
+            t0 := r_s0
+            t0 += 48
+            t0 = mem64[t0]
+            t1 = mem64[stack + frame.e0]
+            mem64[t1] = t0
+            addr_stack @t0, frame.l12
+            t0 += 56
+            mem64[stack + frame.e0] = t0
+            t0 := r_s0
+            t0 += 56
+            t0 = mem64[t0]
+            t1 = mem64[stack + frame.e0]
+            mem64[t1] = t0
+            t0 := r_s0
+            t0 += 16
+            t0 = mem64[t0]
+            a0 := t0
+            addr_stack @t0, frame.l7
+            t0 += 32
             t0 = mem64[t0]
             a1 := t0
-            t0 := r_s0
-            t0 += 8
-            t0 = mem64[t0]
+            addr_stack @t0, frame.l12
             a2 := t0
-            invoke io.read_entire_file
+            invoke bundle.pack_app_from_grd1
             t0 := r0
-            r_s3 := t0
-            t0 := r_s3
+            mem64[stack + frame.l13] = t0
+            t0 = mem64[stack + frame.l13]
             t1 = 0
-            if t0 >s t1 then
+            if t0 == t1 then
                 t0 = 1
             else
                 t0 = 0
@@ -1072,7 +1128,9 @@ test_real_kahlua_app:
             if t0 == 0 then
                 goto .L19
             end
-            t0 := r_s3
+            addr_stack @t0, frame.l12
+            t0 += 32
+            t0 = mem64[t0]
             mem64[stack + frame.e0] = t0
             addr_stack @t0, frame.l7
             t0 += 32
@@ -1097,19 +1155,22 @@ test_real_kahlua_app:
             t0 = mem64[t0]
             a1 := t0
             t0 := r_s0
+            t0 += 32
             t0 = mem64[t0]
             a2 := t0
-            t0 := r_s3
+            addr_stack @t0, frame.l12
+            t0 += 32
+            t0 = mem64[t0]
             a3 := t0
             invoke grd1.bytes_eq
             t0 := r0
             .L18:
-            mem64[stack + frame.l13] = t0
+            mem64[stack + frame.l14] = t0
             t0 := r_s2
             a0 := t0
-            t0 = mem64[stack + frame.l13]
+            t0 = mem64[stack + frame.l14]
             a1 := t0
-            addr.near @t0, _hstr_861
+            addr.near @t0, _hstr_902
             a2 := t0
             invoke check
             end
@@ -1119,7 +1180,7 @@ test_real_kahlua_app:
     end
 
 align 4
-test_native_gex_apps:
+test_native_exe_apps:
     do
         let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
         let r0 @ abi.ret0, r1 @ abi.ret1
@@ -1128,7 +1189,7 @@ test_native_gex_apps:
         frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l3: u8[480], l4: u64, l5: u64, l6: u64, l8: u8[96], l9: u8[480], l10: u8[64], l11: u64, l12: u64, l13: u64, l14: u64, l16: u64, l17: u64, l18: u64, l19: u64, l20: u64, l21: u64, e0: u64, e1: u64), align 16
             r_s2 := a0
             r_s0 := a1
-            addr.near @t0, _hstr_876
+            addr.near @t0, _hstr_917
             a0 := t0
             t0 := r_s0
             t0 = mem64[t0]
@@ -1199,10 +1260,10 @@ test_native_gex_apps:
             end
             .L20:
             a1 := t0
-            addr.near @t0, _hstr_929
+            addr.near @t0, _hstr_970
             a2 := t0
             invoke check
-            addr.near @t0, _hstr_935
+            addr.near @t0, _hstr_976
             a0 := t0
             t0 := r_s0
             t0 += 64
@@ -1213,7 +1274,7 @@ test_native_gex_apps:
             invoke io.read_entire_file
             t0 := r0
             mem64[stack + frame.l5] = t0
-            addr.near @t0, _hstr_944
+            addr.near @t0, _hstr_985
             a0 := t0
             t0 := r_s0
             t0 += 64
@@ -1228,7 +1289,7 @@ test_native_gex_apps:
             invoke io.read_entire_file
             t0 := r0
             mem64[stack + frame.l6] = t0
-            addr.near @t0, _hstr_956
+            addr.near @t0, _hstr_997
             a0 := t0
             t0 := r_s0
             t0 += 64
@@ -1251,7 +1312,7 @@ test_native_gex_apps:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_974
+            addr.near @t0, _hstr_1015
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l8
@@ -1304,7 +1365,7 @@ test_native_gex_apps:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1004
+            addr.near @t0, _hstr_1045
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l8
@@ -1316,7 +1377,7 @@ test_native_gex_apps:
             t0 += t1
             t0 += 8
             mem64[stack + frame.e0] = t0
-            t0 = 9
+            t0 = 8
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l8
@@ -1357,7 +1418,7 @@ test_native_gex_apps:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1034
+            addr.near @t0, _hstr_1075
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l8
@@ -1538,10 +1599,10 @@ test_native_gex_apps:
             end
             .L22:
             a1 := t0
-            addr.near @t0, _hstr_1143
+            addr.near @t0, _hstr_1184
             a2 := t0
             invoke check
-            addr.near @t0, _hstr_1149
+            addr.near @t0, _hstr_1190
             a0 := t0
             t0 := r_s0
             t0 += 64
@@ -1613,7 +1674,7 @@ test_native_gex_apps:
             end
             .L27:
             a1 := t0
-            addr.near @t0, _hstr_1192
+            addr.near @t0, _hstr_1233
             a2 := t0
             invoke check
             t0 := r_s3
@@ -1633,7 +1694,7 @@ test_native_gex_apps:
             t0 = 0
             a2 := t0
             invoke grd1.copy_bytes
-            addr.near @t0, _hstr_1214
+            addr.near @t0, _hstr_1255
             a0 := t0
             t0 := r_s0
             t0 += 64
@@ -1764,7 +1825,7 @@ test_native_gex_apps:
             a1 := t0
             t0 = 19
             a2 := t0
-            addr.near @t0, _hstr_1321
+            addr.near @t0, _hstr_1362
             a3 := t0
             invoke check_eq_u32
             end
@@ -1778,7 +1839,7 @@ test_native_gex_apps:
             t0 += t1
             t0 += 16
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1330
+            addr.near @t0, _hstr_1371
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l8
@@ -1822,7 +1883,7 @@ test_native_gex_apps:
             a1 := t0
             t0 = 19
             a2 := t0
-            addr.near @t0, _hstr_1359
+            addr.near @t0, _hstr_1400
             a3 := t0
             invoke check_eq_u32
         .ret:
@@ -1878,7 +1939,7 @@ test_grd1_roundtrip:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1404
+            addr.near @t0, _hstr_1445
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l3
@@ -1927,7 +1988,7 @@ test_grd1_roundtrip:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1429
+            addr.near @t0, _hstr_1470
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l3
@@ -1951,7 +2012,7 @@ test_grd1_roundtrip:
             t0 += t1
             t0 += 16
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1441
+            addr.near @t0, _hstr_1482
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l3
@@ -1974,7 +2035,7 @@ test_grd1_roundtrip:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1453
+            addr.near @t0, _hstr_1494
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l3
@@ -2023,7 +2084,7 @@ test_grd1_roundtrip:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1478
+            addr.near @t0, _hstr_1519
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l3
@@ -2110,7 +2171,7 @@ test_grd1_roundtrip:
             end
             .L31:
             a1 := t0
-            addr.near @t0, _hstr_1528
+            addr.near @t0, _hstr_1569
             a2 := t0
             invoke check
             t0 = 0
@@ -2180,7 +2241,7 @@ test_grd1_roundtrip:
             t0 += 8
             t0 = mem64[t0]
             a1 := t0
-            addr.near @t0, _hstr_1578
+            addr.near @t0, _hstr_1619
             a2 := t0
             t0 = 9
             a3 := t0
@@ -2231,7 +2292,7 @@ test_grd1_roundtrip:
             t0 += 24
             t0 = mem64[t0]
             a1 := t0
-            addr.near @t0, _hstr_1602
+            addr.near @t0, _hstr_1643
             a2 := t0
             t0 = 13
             a3 := t0
@@ -2312,7 +2373,7 @@ test_grd1_roundtrip:
             a0 := t0
             t0 := r_s2
             a1 := t0
-            addr.near @t0, _hstr_1647
+            addr.near @t0, _hstr_1688
             a2 := t0
             invoke check
         .ret:
@@ -2332,7 +2393,7 @@ test_scaffold_lifecycle:
             r_s2 := a1
             addr_stack @t0, frame.l3
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1666
+            addr.near @t0, _hstr_1707
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l3
@@ -2344,19 +2405,19 @@ test_scaffold_lifecycle:
             addr_stack @t0, frame.l3
             t0 += 16
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1674
+            addr.near @t0, _hstr_1715
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l3
             t0 += 24
             mem64[stack + frame.e0] = t0
-            t0 = 13
+            t0 = 10
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l3
             t0 += 32
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1682
+            addr.near @t0, _hstr_1723
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l3
@@ -2462,7 +2523,7 @@ test_scaffold_lifecycle:
             end
             .L38:
             a1 := t0
-            addr.near @t0, _hstr_1746
+            addr.near @t0, _hstr_1787
             a2 := t0
             invoke check
             t0 = 0
@@ -2756,7 +2817,7 @@ test_scaffold_lifecycle:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_1950
+            addr.near @t0, _hstr_1991
             a2 := t0
             invoke check
         .ret:
@@ -2776,7 +2837,7 @@ test_adversarial_cases:
             r_s0 := a1
             addr_stack @t0, frame.l2
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1966
+            addr.near @t0, _hstr_2007
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l2
@@ -2788,13 +2849,13 @@ test_adversarial_cases:
             addr_stack @t0, frame.l2
             t0 += 16
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_1974
+            addr.near @t0, _hstr_2015
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l2
             t0 += 24
             mem64[stack + frame.e0] = t0
-            t0 = 12
+            t0 = 9
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l2
@@ -2864,7 +2925,7 @@ test_adversarial_cases:
             a1 := t0
             t0 = 0
             a2 := t0
-            addr.near @t0, _hstr_2028
+            addr.near @t0, _hstr_2069
             a3 := t0
             invoke check_eq_u32
             addr_stack @t0, frame.l2
@@ -2907,7 +2968,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 2
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2065
+            addr.near @t0, _hstr_2106
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -2947,7 +3008,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 3
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2099
+            addr.near @t0, _hstr_2140
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -2987,7 +3048,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 4
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2133
+            addr.near @t0, _hstr_2174
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3019,7 +3080,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 4
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2159
+            addr.near @t0, _hstr_2200
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3060,7 +3121,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 8
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2195
+            addr.near @t0, _hstr_2236
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3102,7 +3163,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 8
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2233
+            addr.near @t0, _hstr_2274
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3110,7 +3171,7 @@ test_adversarial_cases:
             invoke check_eq_u32
             t0 = mem64[stack + frame.l0]
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2240
+            addr.near @t0, _hstr_2281
             a0 := t0
             t0 = 7
             a1 := t0
@@ -3119,7 +3180,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 6
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2245
+            addr.near @t0, _hstr_2286
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3127,7 +3188,7 @@ test_adversarial_cases:
             invoke check_eq_u32
             t0 = mem64[stack + frame.l0]
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2252
+            addr.near @t0, _hstr_2293
             a0 := t0
             t0 = 6
             a1 := t0
@@ -3136,7 +3197,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 6
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2257
+            addr.near @t0, _hstr_2298
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3144,7 +3205,7 @@ test_adversarial_cases:
             invoke check_eq_u32
             t0 = mem64[stack + frame.l0]
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2264
+            addr.near @t0, _hstr_2305
             a0 := t0
             t0 = 11
             a1 := t0
@@ -3153,7 +3214,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 6
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2269
+            addr.near @t0, _hstr_2310
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3161,7 +3222,7 @@ test_adversarial_cases:
             invoke check_eq_u32
             t0 = mem64[stack + frame.l0]
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2276
+            addr.near @t0, _hstr_2317
             a0 := t0
             t0 = 3
             a1 := t0
@@ -3170,7 +3231,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 6
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2281
+            addr.near @t0, _hstr_2322
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3178,7 +3239,7 @@ test_adversarial_cases:
             invoke check_eq_u32
             t0 = mem64[stack + frame.l0]
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2288
+            addr.near @t0, _hstr_2329
             a0 := t0
             t0 = 4
             a1 := t0
@@ -3187,7 +3248,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 6
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2293
+            addr.near @t0, _hstr_2334
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3195,7 +3256,7 @@ test_adversarial_cases:
             invoke check_eq_u32
             t0 = mem64[stack + frame.l0]
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2300
+            addr.near @t0, _hstr_2341
             a0 := t0
             t0 = 32
             a1 := t0
@@ -3204,7 +3265,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 6
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2305
+            addr.near @t0, _hstr_2346
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3218,7 +3279,7 @@ test_adversarial_cases:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2317
+            addr.near @t0, _hstr_2358
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l6
@@ -3242,7 +3303,7 @@ test_adversarial_cases:
             t0 += t1
             t0 += 16
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2329
+            addr.near @t0, _hstr_2370
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l6
@@ -3265,7 +3326,7 @@ test_adversarial_cases:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2341
+            addr.near @t0, _hstr_2382
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l6
@@ -3289,7 +3350,7 @@ test_adversarial_cases:
             t0 += t1
             t0 += 16
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2353
+            addr.near @t0, _hstr_2394
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l6
@@ -3332,7 +3393,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 7
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2382
+            addr.near @t0, _hstr_2423
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3387,7 +3448,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 11
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2428
+            addr.near @t0, _hstr_2469
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3422,7 +3483,7 @@ test_adversarial_cases:
             t0 += t1
             t0 += 16
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2448
+            addr.near @t0, _hstr_2489
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l8
@@ -3434,7 +3495,7 @@ test_adversarial_cases:
             t0 += t1
             t0 += 24
             mem64[stack + frame.e0] = t0
-            t0 = 23
+            t0 = 22
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             t0 = mem64[stack + frame.l0]
@@ -3464,7 +3525,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 16
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2474
+            addr.near @t0, _hstr_2515
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3514,7 +3575,7 @@ test_adversarial_cases:
             t0 += 24
             t0 = mem64[t0]
             mem64[stack + frame.l14] = t0
-            addr.near @t0, _hstr_2504
+            addr.near @t0, _hstr_2545
             mem64[stack + frame.l15] = t0
             addr_stack @t0, frame.l8
             mem64[stack + frame.e0] = t0
@@ -3570,13 +3631,13 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 17
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2538
+            addr.near @t0, _hstr_2579
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             a2 = mem64[stack + frame.e2]
             invoke check_eq_u32
-            addr.near @t0, _hstr_2543
+            addr.near @t0, _hstr_2584
             mem64[stack + frame.l16] = t0
             addr_stack @t0, frame.l8
             mem64[stack + frame.e0] = t0
@@ -3632,13 +3693,13 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 17
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2577
+            addr.near @t0, _hstr_2618
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             a2 = mem64[stack + frame.e2]
             invoke check_eq_u32
-            addr.near @t0, _hstr_2582
+            addr.near @t0, _hstr_2623
             mem64[stack + frame.l17] = t0
             addr_stack @t0, frame.l8
             mem64[stack + frame.e0] = t0
@@ -3694,13 +3755,13 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 17
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2616
+            addr.near @t0, _hstr_2657
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             a2 = mem64[stack + frame.e2]
             invoke check_eq_u32
-            addr.near @t0, _hstr_2621
+            addr.near @t0, _hstr_2662
             mem64[stack + frame.l18] = t0
             addr_stack @t0, frame.l8
             mem64[stack + frame.e0] = t0
@@ -3756,13 +3817,13 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 12
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2655
+            addr.near @t0, _hstr_2696
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             a2 = mem64[stack + frame.e2]
             invoke check_eq_u32
-            addr.near @t0, _hstr_2660
+            addr.near @t0, _hstr_2701
             mem64[stack + frame.l19] = t0
             addr_stack @t0, frame.l8
             mem64[stack + frame.e0] = t0
@@ -3818,13 +3879,13 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 14
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2694
+            addr.near @t0, _hstr_2735
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             a2 = mem64[stack + frame.e2]
             invoke check_eq_u32
-            addr.near @t0, _hstr_2699
+            addr.near @t0, _hstr_2740
             mem64[stack + frame.l20] = t0
             addr_stack @t0, frame.l8
             mem64[stack + frame.e0] = t0
@@ -3880,7 +3941,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 15
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2733
+            addr.near @t0, _hstr_2774
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -4021,7 +4082,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 20
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2818
+            addr.near @t0, _hstr_2859
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -4071,7 +4132,7 @@ test_adversarial_cases:
             t0 += 24
             t0 = mem64[t0]
             mem64[stack + frame.l25] = t0
-            addr.near @t0, _hstr_2848
+            addr.near @t0, _hstr_2889
             mem64[stack + frame.l26] = t0
             addr_stack @t0, frame.l8
             mem64[stack + frame.e0] = t0
@@ -4127,7 +4188,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 21
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2882
+            addr.near @t0, _hstr_2923
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -4177,7 +4238,7 @@ test_adversarial_cases:
             t0 += 24
             t0 = mem64[t0]
             mem64[stack + frame.l28] = t0
-            addr.near @t0, _hstr_2912
+            addr.near @t0, _hstr_2953
             mem64[stack + frame.l29] = t0
             addr_stack @t0, frame.l8
             mem64[stack + frame.e0] = t0
@@ -4233,7 +4294,7 @@ test_adversarial_cases:
             mem64[stack + frame.e1] = t0
             t0 = 22
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2946
+            addr.near @t0, _hstr_2987
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -4344,7 +4405,7 @@ test_adversarial_cases:
             a0 := t0
             t0 = mem64[stack + frame.l34]
             a1 := t0
-            addr.near @t0, _hstr_3038
+            addr.near @t0, _hstr_3079
             a2 := t0
             invoke check
             t0 = 0
@@ -4379,7 +4440,7 @@ test_adversarial_cases:
             invoke grd1.zero_bytes
             addr_stack @t0, frame.l35
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3080
+            addr.near @t0, _hstr_3121
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l35
@@ -4391,13 +4452,13 @@ test_adversarial_cases:
             addr_stack @t0, frame.l35
             t0 += 16
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3088
+            addr.near @t0, _hstr_3129
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l35
             t0 += 24
             mem64[stack + frame.e0] = t0
-            t0 = 11
+            t0 = 8
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l35
@@ -4482,12 +4543,12 @@ test_adversarial_cases:
             a0 := t0
             t0 = mem64[stack + frame.l37]
             a1 := t0
-            addr.near @t0, _hstr_3160
+            addr.near @t0, _hstr_3201
             a2 := t0
             invoke check
-            addr.near @t0, _hstr_3165
+            addr.near @t0, _hstr_3206
             mem64[stack + frame.l38] = t0
-            addr.near @t0, _hstr_3169
+            addr.near @t0, _hstr_3210
             a0 := t0
             invoke io.mkdir_one
             t0 := r0
@@ -4630,9 +4691,9 @@ test_adversarial_cases:
             else
             t0 = mem64[stack + frame.l45]
             a0 := t0
-            addr.near @t0, _hstr_3285
+            addr.near @t0, _hstr_3326
             a1 := t0
-            addr.near @t0, _hstr_3286
+            addr.near @t0, _hstr_3327
             a2 := t0
             t0 = 3
             a3 := t0
@@ -4856,7 +4917,7 @@ test_adversarial_cases:
             if t0 >=s t1 then
             t0 = mem64[stack + frame.l51]
             a0 := t0
-            addr.near @t0, _hstr_3460
+            addr.near @t0, _hstr_3501
             a1 := t0
             t0 = 0
             a2 := t0
@@ -4900,7 +4961,7 @@ test_adversarial_cases:
             a0 := t0
             t0 = mem64[stack + frame.l40]
             a1 := t0
-            addr.near @t0, _hstr_3500
+            addr.near @t0, _hstr_3541
             a2 := t0
             invoke check
         .ret:
@@ -4931,98 +4992,98 @@ run_all_tests:
             invoke io.clock_monotonic_ns
             t0 := r0
             r_s4 := t0
-            addr.near @t0, _hstr_3525
+            addr.near @t0, _hstr_3566
             a0 := t0
             invoke out_cstr
-            addr.near @t0, _hstr_3529
-            a0 := t0
-            invoke out_cstr
-            addr_stack @t0, frame.l1
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr.near @t0, _hstr_3536
-            a2 := t0
-            t0 = 0
-            a3 := t0
-            addr.near @t0, _hstr_3538
-            a4 := t0
-            invoke test_real_kahlua_app
-            addr_stack @t0, frame.l1
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr.near @t0, _hstr_3545
-            a2 := t0
-            addr.near @t0, _hstr_3546
-            a3 := t0
-            addr.near @t0, _hstr_3547
-            a4 := t0
-            invoke test_real_kahlua_app
-            addr_stack @t0, frame.l1
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr.near @t0, _hstr_3554
-            a2 := t0
-            t0 = 0
-            a3 := t0
-            addr.near @t0, _hstr_3556
-            a4 := t0
-            invoke test_real_kahlua_app
-            addr_stack @t0, frame.l1
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr.near @t0, _hstr_3563
-            a2 := t0
-            t0 = 0
-            a3 := t0
-            addr.near @t0, _hstr_3565
-            a4 := t0
-            invoke test_real_kahlua_app
-            addr_stack @t0, frame.l1
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr.near @t0, _hstr_3572
-            a2 := t0
-            t0 = 0
-            a3 := t0
-            addr.near @t0, _hstr_3574
-            a4 := t0
-            invoke test_real_kahlua_app
-            addr_stack @t0, frame.l1
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr.near @t0, _hstr_3581
-            a2 := t0
-            t0 = 0
-            a3 := t0
-            addr.near @t0, _hstr_3583
-            a4 := t0
-            invoke test_real_kahlua_app
-            addr_stack @t0, frame.l1
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr.near @t0, _hstr_3590
-            a2 := t0
-            t0 = 0
-            a3 := t0
-            addr.near @t0, _hstr_3592
-            a4 := t0
-            invoke test_real_kahlua_app
-            addr.near @t0, _hstr_3596
+            addr.near @t0, _hstr_3570
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
             a0 := t0
             t0 := r_s1
             a1 := t0
-            invoke test_native_gex_apps
+            addr.near @t0, _hstr_3577
+            a2 := t0
+            t0 = 0
+            a3 := t0
+            addr.near @t0, _hstr_3579
+            a4 := t0
+            invoke test_real_kahlua_app
+            addr_stack @t0, frame.l1
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr.near @t0, _hstr_3586
+            a2 := t0
+            t0 = 1
+            a3 := t0
+            addr.near @t0, _hstr_3588
+            a4 := t0
+            invoke test_real_kahlua_app
+            addr_stack @t0, frame.l1
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr.near @t0, _hstr_3595
+            a2 := t0
+            t0 = 0
+            a3 := t0
+            addr.near @t0, _hstr_3597
+            a4 := t0
+            invoke test_real_kahlua_app
+            addr_stack @t0, frame.l1
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr.near @t0, _hstr_3604
+            a2 := t0
+            t0 = 0
+            a3 := t0
             addr.near @t0, _hstr_3606
+            a4 := t0
+            invoke test_real_kahlua_app
+            addr_stack @t0, frame.l1
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr.near @t0, _hstr_3613
+            a2 := t0
+            t0 = 0
+            a3 := t0
+            addr.near @t0, _hstr_3615
+            a4 := t0
+            invoke test_real_kahlua_app
+            addr_stack @t0, frame.l1
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr.near @t0, _hstr_3622
+            a2 := t0
+            t0 = 0
+            a3 := t0
+            addr.near @t0, _hstr_3624
+            a4 := t0
+            invoke test_real_kahlua_app
+            addr_stack @t0, frame.l1
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr.near @t0, _hstr_3631
+            a2 := t0
+            t0 = 0
+            a3 := t0
+            addr.near @t0, _hstr_3633
+            a4 := t0
+            invoke test_real_kahlua_app
+            addr.near @t0, _hstr_3637
+            a0 := t0
+            invoke out_cstr
+            addr_stack @t0, frame.l1
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            invoke test_native_exe_apps
+            addr.near @t0, _hstr_3647
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
@@ -5030,7 +5091,7 @@ run_all_tests:
             t0 := r_s1
             a1 := t0
             invoke test_grd1_roundtrip
-            addr.near @t0, _hstr_3616
+            addr.near @t0, _hstr_3657
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
@@ -5038,7 +5099,7 @@ run_all_tests:
             t0 := r_s1
             a1 := t0
             invoke test_scaffold_lifecycle
-            addr.near @t0, _hstr_3626
+            addr.near @t0, _hstr_3667
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
@@ -5073,14 +5134,14 @@ run_all_tests:
             r_s0 := t0
             goto .L65
             .L66:
-            addr.near @t0, _hstr_3665
+            addr.near @t0, _hstr_3706
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
             t0 = mem64[t0]
             a0 := t0
             invoke out_u64
-            addr.near @t0, _hstr_3674
+            addr.near @t0, _hstr_3715
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
@@ -5088,13 +5149,13 @@ run_all_tests:
             t0 = mem64[t0]
             a0 := t0
             invoke out_u64
-            addr.near @t0, _hstr_3683
+            addr.near @t0, _hstr_3724
             a0 := t0
             invoke out_cstr
             t0 := r_s2
             a0 := t0
             invoke out_u64
-            addr.near @t0, _hstr_3691
+            addr.near @t0, _hstr_3732
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
@@ -5136,226 +5197,224 @@ _hstr_334:
     byte 44, 32, 101, 120, 112, 101, 99, 116, 61, 0
 _hstr_344:
     byte 41, 10, 0
-_hstr_861:
-    byte 98, 121, 116, 101, 45, 102, 111, 114, 45, 98, 121, 116, 101, 32, 112, 97, 114, 105, 116, 121, 58, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 107, 108, 105, 110, 107, 32, 61, 61, 32, 98, 117, 105, 108, 100, 47, 97, 112, 112, 115, 47, 83, 101, 116, 116, 105, 110, 103, 115, 46, 97, 112, 112, 0
-_hstr_876:
+_hstr_902:
+    byte 98, 121, 116, 101, 45, 102, 111, 114, 45, 98, 121, 116, 101, 32, 114, 111, 117, 110, 100, 45, 116, 114, 105, 112, 32, 115, 101, 108, 102, 45, 112, 97, 114, 105, 116, 121, 58, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 107, 108, 105, 110, 107, 0
+_hstr_917:
     byte 98, 117, 105, 108, 100, 47, 120, 54, 52, 47, 97, 112, 112, 115, 47, 84, 101, 114, 109, 105, 110, 97, 108, 46, 97, 112, 112, 0
-_hstr_929:
-    byte 118, 101, 114, 105, 102, 121, 32, 101, 120, 105, 115, 116, 105, 110, 103, 32, 98, 117, 105, 108, 100, 47, 120, 54, 52, 47, 97, 112, 112, 115, 47, 84, 101, 114, 109, 105, 110, 97, 108, 46, 97, 112, 112, 32, 40, 71, 69, 88, 49, 32, 87, 94, 88, 41, 0
-_hstr_935:
+_hstr_970:
+    byte 118, 101, 114, 105, 102, 121, 32, 101, 120, 105, 115, 116, 105, 110, 103, 32, 98, 117, 105, 108, 100, 47, 120, 54, 52, 47, 97, 112, 112, 115, 47, 84, 101, 114, 109, 105, 110, 97, 108, 46, 97, 112, 112, 32, 40, 69, 88, 69, 47, 71, 69, 88, 49, 32, 87, 94, 88, 41, 0
+_hstr_976:
     byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 116, 101, 114, 109, 105, 110, 97, 108, 47, 97, 112, 112, 46, 116, 111, 109, 108, 0
-_hstr_944:
-    byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 116, 101, 114, 109, 105, 110, 97, 108, 47, 105, 99, 111, 110, 46, 103, 118, 101, 99, 0
-_hstr_956:
-    byte 98, 117, 105, 108, 100, 47, 120, 54, 52, 47, 104, 101, 108, 108, 111, 46, 103, 101, 120, 0
-_hstr_974:
-    byte 109, 97, 105, 110, 46, 103, 101, 120, 0
-_hstr_1004:
-    byte 105, 99, 111, 110, 46, 103, 118, 101, 99, 0
-_hstr_1034:
+_hstr_985:
+    byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 116, 101, 114, 109, 105, 110, 97, 108, 47, 105, 99, 111, 110, 46, 118, 101, 120, 0
+_hstr_997:
+    byte 98, 117, 105, 108, 100, 47, 120, 54, 52, 47, 104, 101, 108, 108, 111, 46, 101, 120, 101, 0
+_hstr_1015:
+    byte 109, 97, 105, 110, 46, 101, 120, 101, 0
+_hstr_1045:
+    byte 105, 99, 111, 110, 46, 118, 101, 120, 0
+_hstr_1075:
     byte 97, 112, 112, 46, 116, 111, 109, 108, 0
-_hstr_1143:
-    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 110, 97, 116, 105, 118, 101, 32, 120, 56, 54, 95, 54, 52, 32, 103, 101, 120, 32, 97, 112, 112, 32, 40, 84, 101, 114, 109, 105, 110, 97, 108, 32, 43, 32, 104, 101, 108, 108, 111, 46, 103, 101, 120, 41, 0
-_hstr_1149:
-    byte 98, 117, 105, 108, 100, 47, 97, 114, 109, 54, 52, 47, 103, 112, 97, 99, 107, 46, 103, 101, 120, 0
-_hstr_1192:
-    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 110, 97, 116, 105, 118, 101, 32, 97, 97, 114, 99, 104, 54, 52, 32, 103, 101, 120, 32, 97, 112, 112, 32, 40, 103, 112, 97, 99, 107, 46, 103, 101, 120, 41, 0
-_hstr_1214:
-    byte 98, 117, 105, 108, 100, 47, 120, 54, 52, 47, 104, 101, 108, 108, 111, 46, 103, 101, 120, 0
-_hstr_1321:
+_hstr_1184:
+    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 110, 97, 116, 105, 118, 101, 32, 120, 56, 54, 95, 54, 52, 32, 101, 120, 101, 32, 97, 112, 112, 32, 40, 84, 101, 114, 109, 105, 110, 97, 108, 32, 43, 32, 104, 101, 108, 108, 111, 46, 101, 120, 101, 41, 0
+_hstr_1190:
+    byte 98, 117, 105, 108, 100, 47, 97, 114, 109, 54, 52, 47, 103, 112, 97, 99, 107, 46, 101, 120, 101, 0
+_hstr_1233:
+    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 110, 97, 116, 105, 118, 101, 32, 97, 97, 114, 99, 104, 54, 52, 32, 101, 120, 101, 32, 97, 112, 112, 32, 40, 103, 112, 97, 99, 107, 46, 101, 120, 101, 41, 0
+_hstr_1255:
+    byte 98, 117, 105, 108, 100, 47, 120, 54, 52, 47, 104, 101, 108, 108, 111, 46, 101, 120, 101, 0
+_hstr_1362:
     byte 97, 100, 118, 101, 114, 115, 97, 114, 105, 97, 108, 58, 32, 114, 101, 106, 101, 99, 116, 32, 102, 111, 114, 103, 101, 100, 32, 82, 87, 88, 47, 105, 110, 118, 97, 108, 105, 100, 32, 71, 69, 88, 49, 32, 115, 101, 103, 109, 101, 110, 116, 32, 107, 105, 110, 100, 61, 53, 0
-_hstr_1330:
+_hstr_1371:
     byte 78, 79, 84, 95, 65, 95, 71, 69, 88, 95, 66, 73, 78, 65, 82, 89, 95, 80, 65, 89, 76, 79, 65, 68, 95, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 0
-_hstr_1359:
+_hstr_1400:
     byte 97, 100, 118, 101, 114, 115, 97, 114, 105, 97, 108, 58, 32, 114, 101, 106, 101, 99, 116, 32, 110, 111, 110, 45, 71, 69, 88, 49, 32, 110, 97, 116, 105, 118, 101, 32, 101, 110, 116, 114, 121, 0
-_hstr_1404:
+_hstr_1445:
     byte 101, 109, 112, 116, 121, 46, 116, 120, 116, 0
-_hstr_1429:
+_hstr_1470:
     byte 98, 111, 111, 116, 46, 116, 111, 109, 108, 0
-_hstr_1441:
+_hstr_1482:
     byte 109, 111, 100, 101, 32, 61, 32, 34, 103, 117, 105, 34, 10, 0
-_hstr_1453:
+_hstr_1494:
     byte 101, 120, 97, 99, 116, 95, 112, 97, 103, 101, 46, 98, 105, 110, 0
-_hstr_1478:
-    byte 83, 121, 115, 116, 101, 109, 47, 67, 111, 109, 109, 97, 110, 100, 115, 47, 116, 101, 115, 116, 46, 103, 101, 120, 0
-_hstr_1528:
+_hstr_1519:
+    byte 83, 121, 115, 116, 101, 109, 47, 67, 111, 109, 109, 97, 110, 100, 115, 47, 116, 101, 115, 116, 46, 101, 120, 101, 0
+_hstr_1569:
     byte 71, 82, 68, 49, 32, 105, 110, 105, 116, 114, 100, 32, 112, 97, 99, 107, 32, 40, 48, 32, 66, 44, 32, 49, 51, 32, 66, 44, 32, 52, 48, 57, 54, 32, 66, 44, 32, 57, 48, 48, 48, 32, 66, 32, 45, 62, 32, 50, 52, 53, 55, 54, 32, 66, 41, 0
-_hstr_1578:
+_hstr_1619:
     byte 101, 109, 112, 116, 121, 46, 116, 120, 116, 0
-_hstr_1602:
+_hstr_1643:
     byte 109, 111, 100, 101, 32, 61, 32, 34, 103, 117, 105, 34, 10, 0
-_hstr_1647:
+_hstr_1688:
     byte 71, 82, 68, 49, 32, 105, 110, 105, 116, 114, 100, 32, 101, 120, 116, 114, 97, 99, 116, 32, 114, 111, 117, 110, 100, 45, 116, 114, 105, 112, 32, 101, 120, 97, 99, 116, 32, 112, 97, 121, 108, 111, 97, 100, 32, 101, 113, 117, 97, 108, 105, 116, 121, 0
-_hstr_1666:
+_hstr_1707:
     byte 78, 111, 116, 101, 115, 0
-_hstr_1674:
-    byte 103, 114, 111, 117, 100, 111, 110, 46, 110, 111, 116, 101, 115, 0
-_hstr_1682:
+_hstr_1715:
+    byte 114, 117, 98, 121, 46, 110, 111, 116, 101, 115, 0
+_hstr_1723:
     byte 80, 114, 111, 100, 117, 99, 116, 105, 118, 105, 116, 121, 0
-_hstr_1746:
-    byte 115, 99, 97, 102, 102, 111, 108, 100, 95, 107, 97, 104, 108, 117, 97, 95, 97, 112, 112, 32, 103, 101, 110, 101, 114, 97, 116, 101, 115, 32, 38, 32, 115, 101, 108, 102, 45, 118, 101, 114, 105, 102, 105, 101, 115, 32, 53, 45, 102, 105, 108, 101, 32, 80, 97, 110, 116, 104, 101, 111, 110, 32, 115, 116, 97, 114, 116, 101, 114, 0
-_hstr_1950:
+_hstr_1787:
+    byte 115, 99, 97, 102, 102, 111, 108, 100, 95, 107, 97, 104, 108, 117, 97, 95, 97, 112, 112, 32, 103, 101, 110, 101, 114, 97, 116, 101, 115, 32, 38, 32, 115, 101, 108, 102, 45, 118, 101, 114, 105, 102, 105, 101, 115, 32, 53, 45, 102, 105, 108, 101, 32, 69, 109, 101, 114, 97, 108, 100, 32, 115, 116, 97, 114, 116, 101, 114, 0
+_hstr_1991:
     byte 79, 80, 95, 80, 65, 67, 75, 95, 65, 80, 80, 32, 99, 97, 110, 111, 110, 105, 99, 97, 108, 105, 122, 101, 115, 32, 115, 99, 114, 97, 109, 98, 108, 101, 100, 32, 71, 82, 68, 49, 32, 98, 121, 116, 101, 45, 102, 111, 114, 45, 98, 121, 116, 101, 32, 105, 100, 101, 110, 116, 105, 99, 97, 108, 108, 121, 0
-_hstr_1966:
+_hstr_2007:
     byte 68, 101, 109, 111, 0
-_hstr_1974:
-    byte 103, 114, 111, 117, 100, 111, 110, 46, 100, 101, 109, 111, 0
-_hstr_2028:
+_hstr_2015:
+    byte 114, 117, 98, 121, 46, 100, 101, 109, 111, 0
+_hstr_2069:
     byte 97, 100, 118, 101, 114, 115, 97, 114, 105, 97, 108, 32, 98, 97, 115, 101, 108, 105, 110, 101, 32, 115, 99, 97, 102, 102, 111, 108, 100, 32, 118, 97, 108, 105, 100, 0
-_hstr_2065:
+_hstr_2106:
     byte 114, 101, 106, 101, 99, 116, 32, 99, 111, 114, 114, 117, 112, 116, 32, 71, 82, 68, 49, 32, 109, 97, 103, 105, 99, 0
-_hstr_2099:
+_hstr_2140:
     byte 114, 101, 106, 101, 99, 116, 32, 71, 82, 68, 49, 32, 118, 101, 114, 115, 105, 111, 110, 32, 33, 61, 32, 49, 0
-_hstr_2133:
+_hstr_2174:
     byte 114, 101, 106, 101, 99, 116, 32, 110, 111, 110, 45, 122, 101, 114, 111, 32, 71, 82, 68, 49, 32, 104, 101, 97, 100, 101, 114, 32, 112, 97, 100, 0
-_hstr_2159:
+_hstr_2200:
     byte 114, 101, 106, 101, 99, 116, 32, 116, 114, 117, 110, 99, 97, 116, 101, 100, 32, 71, 82, 68, 49, 32, 116, 111, 116, 97, 108, 95, 98, 121, 116, 101, 115, 0
-_hstr_2195:
+_hstr_2236:
     byte 114, 101, 106, 101, 99, 116, 32, 117, 110, 97, 108, 105, 103, 110, 101, 100, 32, 71, 82, 68, 49, 32, 100, 97, 116, 97, 95, 111, 102, 102, 0
-_hstr_2233:
+_hstr_2274:
     byte 114, 101, 106, 101, 99, 116, 32, 111, 118, 101, 114, 108, 97, 112, 112, 105, 110, 103, 32, 71, 82, 68, 49, 32, 100, 97, 116, 97, 95, 111, 102, 102, 0
-_hstr_2240:
-    byte 46, 46, 47, 101, 118, 105, 108, 0
-_hstr_2245:
-    byte 114, 101, 106, 101, 99, 116, 32, 116, 114, 97, 118, 101, 114, 115, 97, 108, 32, 39, 46, 46, 47, 101, 118, 105, 108, 39, 0
-_hstr_2252:
-    byte 97, 47, 46, 46, 47, 98, 0
-_hstr_2257:
-    byte 114, 101, 106, 101, 99, 116, 32, 116, 114, 97, 118, 101, 114, 115, 97, 108, 32, 39, 97, 47, 46, 46, 47, 98, 39, 0
-_hstr_2264:
-    byte 47, 101, 116, 99, 47, 112, 97, 115, 115, 119, 100, 0
-_hstr_2269:
-    byte 114, 101, 106, 101, 99, 116, 32, 97, 98, 115, 111, 108, 117, 116, 101, 32, 39, 47, 101, 116, 99, 47, 112, 97, 115, 115, 119, 100, 39, 0
-_hstr_2276:
-    byte 97, 92, 98, 0
 _hstr_2281:
-    byte 114, 101, 106, 101, 99, 116, 32, 98, 97, 99, 107, 115, 108, 97, 115, 104, 32, 39, 97, 92, 98, 39, 0
-_hstr_2288:
-    byte 97, 47, 47, 98, 0
+    byte 46, 46, 47, 101, 118, 105, 108, 0
+_hstr_2286:
+    byte 114, 101, 106, 101, 99, 116, 32, 116, 114, 97, 118, 101, 114, 115, 97, 108, 32, 39, 46, 46, 47, 101, 118, 105, 108, 39, 0
 _hstr_2293:
-    byte 114, 101, 106, 101, 99, 116, 32, 101, 109, 112, 116, 121, 32, 115, 101, 103, 109, 101, 110, 116, 32, 39, 97, 47, 47, 98, 39, 0
-_hstr_2300:
-    byte 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 49, 0
+    byte 97, 47, 46, 46, 47, 98, 0
+_hstr_2298:
+    byte 114, 101, 106, 101, 99, 116, 32, 116, 114, 97, 118, 101, 114, 115, 97, 108, 32, 39, 97, 47, 46, 46, 47, 98, 39, 0
 _hstr_2305:
-    byte 114, 101, 106, 101, 99, 116, 32, 51, 50, 45, 98, 121, 116, 101, 32, 110, 97, 109, 101, 32, 40, 62, 32, 51, 49, 32, 66, 41, 0
+    byte 47, 101, 116, 99, 47, 112, 97, 115, 115, 119, 100, 0
+_hstr_2310:
+    byte 114, 101, 106, 101, 99, 116, 32, 97, 98, 115, 111, 108, 117, 116, 101, 32, 39, 47, 101, 116, 99, 47, 112, 97, 115, 115, 119, 100, 39, 0
 _hstr_2317:
-    byte 115, 97, 109, 101, 46, 116, 120, 116, 0
+    byte 97, 92, 98, 0
+_hstr_2322:
+    byte 114, 101, 106, 101, 99, 116, 32, 98, 97, 99, 107, 115, 108, 97, 115, 104, 32, 39, 97, 92, 98, 39, 0
 _hstr_2329:
-    byte 97, 0
+    byte 97, 47, 47, 98, 0
+_hstr_2334:
+    byte 114, 101, 106, 101, 99, 116, 32, 101, 109, 112, 116, 121, 32, 115, 101, 103, 109, 101, 110, 116, 32, 39, 97, 47, 47, 98, 39, 0
 _hstr_2341:
+    byte 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 49, 0
+_hstr_2346:
+    byte 114, 101, 106, 101, 99, 116, 32, 51, 50, 45, 98, 121, 116, 101, 32, 110, 97, 109, 101, 32, 40, 62, 32, 51, 49, 32, 66, 41, 0
+_hstr_2358:
     byte 115, 97, 109, 101, 46, 116, 120, 116, 0
-_hstr_2353:
-    byte 98, 0
+_hstr_2370:
+    byte 97, 0
 _hstr_2382:
+    byte 115, 97, 109, 101, 46, 116, 120, 116, 0
+_hstr_2394:
+    byte 98, 0
+_hstr_2423:
     byte 114, 101, 106, 101, 99, 116, 32, 100, 117, 112, 108, 105, 99, 97, 116, 101, 32, 109, 101, 109, 98, 101, 114, 32, 110, 97, 109, 101, 32, 105, 110, 32, 112, 97, 99, 107, 95, 103, 114, 100, 49, 0
-_hstr_2428:
+_hstr_2469:
     byte 114, 101, 106, 101, 99, 116, 32, 98, 117, 110, 100, 108, 101, 32, 109, 105, 115, 115, 105, 110, 103, 32, 97, 112, 112, 46, 116, 111, 109, 108, 0
-_hstr_2448:
-    byte 110, 111, 116, 32, 118, 97, 108, 105, 100, 32, 103, 118, 101, 99, 32, 99, 111, 110, 116, 101, 110, 116, 10, 0
-_hstr_2474:
-    byte 114, 101, 106, 101, 99, 116, 32, 105, 110, 118, 97, 108, 105, 100, 32, 71, 86, 69, 67, 32, 105, 99, 111, 110, 0
-_hstr_2504:
-    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 103, 114, 111, 117, 100, 111, 110, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 103, 118, 101, 99, 34, 10, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 61, 32, 91, 34, 114, 111, 111, 116, 95, 97, 99, 99, 101, 115, 115, 34, 93, 10, 0
-_hstr_2538:
+_hstr_2489:
+    byte 110, 111, 116, 32, 118, 97, 108, 105, 100, 32, 118, 101, 120, 32, 99, 111, 110, 116, 101, 110, 116, 10, 0
+_hstr_2515:
+    byte 114, 101, 106, 101, 99, 116, 32, 105, 110, 118, 97, 108, 105, 100, 32, 86, 69, 88, 32, 105, 99, 111, 110, 0
+_hstr_2545:
+    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 114, 117, 98, 121, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 118, 101, 120, 34, 10, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 61, 32, 91, 34, 114, 111, 111, 116, 95, 97, 99, 99, 101, 115, 115, 34, 93, 10, 0
+_hstr_2579:
     byte 114, 101, 106, 101, 99, 116, 32, 117, 110, 107, 110, 111, 119, 110, 32, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 32, 39, 114, 111, 111, 116, 95, 97, 99, 99, 101, 115, 115, 39, 0
-_hstr_2543:
-    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 103, 114, 111, 117, 100, 111, 110, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 103, 118, 101, 99, 34, 10, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 61, 32, 91, 34, 115, 116, 111, 114, 97, 103, 101, 95, 102, 111, 108, 100, 101, 114, 34, 44, 32, 34, 115, 116, 111, 114, 97, 103, 101, 95, 102, 111, 108, 100, 101, 114, 34, 93, 10, 0
-_hstr_2577:
+_hstr_2584:
+    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 114, 117, 98, 121, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 118, 101, 120, 34, 10, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 61, 32, 91, 34, 115, 116, 111, 114, 97, 103, 101, 95, 102, 111, 108, 100, 101, 114, 34, 44, 32, 34, 115, 116, 111, 114, 97, 103, 101, 95, 102, 111, 108, 100, 101, 114, 34, 93, 10, 0
+_hstr_2618:
     byte 114, 101, 106, 101, 99, 116, 32, 100, 117, 112, 108, 105, 99, 97, 116, 101, 32, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 0
-_hstr_2582:
-    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 103, 114, 111, 117, 100, 111, 110, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 103, 118, 101, 99, 34, 10, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 61, 32, 34, 115, 116, 111, 114, 97, 103, 101, 95, 102, 111, 108, 100, 101, 114, 34, 10, 0
-_hstr_2616:
+_hstr_2623:
+    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 114, 117, 98, 121, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 118, 101, 120, 34, 10, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 61, 32, 34, 115, 116, 111, 114, 97, 103, 101, 95, 102, 111, 108, 100, 101, 114, 34, 10, 0
+_hstr_2657:
     byte 114, 101, 106, 101, 99, 116, 32, 110, 111, 110, 45, 97, 114, 114, 97, 121, 32, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 115, 116, 114, 105, 110, 103, 0
-_hstr_2621:
-    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 103, 114, 111, 117, 100, 111, 110, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 103, 118, 101, 99, 34, 10, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 61, 32, 34, 103, 97, 114, 98, 97, 103, 101, 92, 91, 34, 99, 111, 110, 115, 111, 108, 101, 95, 115, 116, 114, 101, 97, 109, 34, 93, 10, 0
-_hstr_2655:
+_hstr_2662:
+    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 114, 117, 98, 121, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 118, 101, 120, 34, 10, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 61, 32, 34, 103, 97, 114, 98, 97, 103, 101, 92, 91, 34, 99, 111, 110, 115, 111, 108, 101, 95, 115, 116, 114, 101, 97, 109, 34, 93, 10, 0
+_hstr_2696:
     byte 114, 101, 103, 114, 101, 115, 115, 105, 111, 110, 58, 32, 114, 101, 106, 101, 99, 116, 32, 109, 97, 108, 102, 111, 114, 109, 101, 100, 32, 112, 101, 114, 109, 105, 115, 115, 105, 111, 110, 115, 32, 61, 32, 34, 103, 97, 114, 98, 97, 103, 101, 92, 91, 34, 99, 111, 110, 115, 111, 108, 101, 95, 115, 116, 114, 101, 97, 109, 34, 93, 0
-_hstr_2660:
-    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 49, 98, 97, 100, 46, 105, 100, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 103, 118, 101, 99, 34, 10, 0
-_hstr_2694:
+_hstr_2701:
+    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 49, 98, 97, 100, 46, 105, 100, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 107, 97, 104, 108, 117, 97, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 118, 101, 120, 34, 10, 0
+_hstr_2735:
     byte 114, 101, 106, 101, 99, 116, 32, 105, 110, 118, 97, 108, 105, 100, 32, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 39, 49, 98, 97, 100, 46, 105, 100, 39, 0
-_hstr_2699:
-    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 103, 114, 111, 117, 100, 111, 110, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 112, 121, 116, 104, 111, 110, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 103, 118, 101, 99, 34, 10, 0
-_hstr_2733:
+_hstr_2740:
+    byte 110, 97, 109, 101, 32, 61, 32, 34, 68, 101, 109, 111, 34, 10, 105, 100, 101, 110, 116, 105, 102, 105, 101, 114, 32, 61, 32, 34, 114, 117, 98, 121, 46, 100, 101, 109, 111, 34, 10, 114, 117, 110, 116, 105, 109, 101, 32, 61, 32, 34, 112, 121, 116, 104, 111, 110, 34, 10, 105, 99, 111, 110, 32, 61, 32, 34, 105, 99, 111, 110, 46, 118, 101, 120, 34, 10, 0
+_hstr_2774:
     byte 114, 101, 106, 101, 99, 116, 32, 105, 110, 118, 97, 108, 105, 100, 32, 114, 117, 110, 116, 105, 109, 101, 32, 39, 112, 121, 116, 104, 111, 110, 39, 0
-_hstr_2818:
+_hstr_2859:
     byte 114, 101, 106, 101, 99, 116, 32, 105, 110, 118, 97, 108, 105, 100, 32, 85, 84, 70, 45, 56, 32, 105, 110, 32, 109, 97, 105, 110, 46, 108, 117, 97, 0
-_hstr_2848:
+_hstr_2889:
     byte 60, 119, 105, 110, 100, 111, 119, 32, 116, 105, 116, 108, 101, 61, 34, 88, 34, 62, 60, 115, 99, 114, 105, 112, 116, 47, 62, 60, 47, 119, 105, 110, 100, 111, 119, 62, 10, 0
-_hstr_2882:
+_hstr_2923:
     byte 114, 101, 106, 101, 99, 116, 32, 102, 111, 114, 98, 105, 100, 100, 101, 110, 32, 85, 73, 77, 76, 32, 116, 97, 103, 32, 60, 115, 99, 114, 105, 112, 116, 47, 62, 0
-_hstr_2912:
+_hstr_2953:
     byte 64, 109, 101, 100, 105, 97, 32, 115, 99, 114, 101, 101, 110, 32, 123, 32, 46, 120, 32, 123, 32, 99, 111, 108, 111, 114, 58, 32, 35, 70, 70, 70, 59, 32, 125, 32, 125, 10, 0
-_hstr_2946:
+_hstr_2987:
     byte 114, 101, 106, 101, 99, 116, 32, 102, 111, 114, 98, 105, 100, 100, 101, 110, 32, 67, 83, 83, 32, 64, 109, 101, 100, 105, 97, 32, 97, 116, 45, 114, 117, 108, 101, 0
-_hstr_3038:
+_hstr_3079:
     byte 114, 101, 103, 114, 101, 115, 115, 105, 111, 110, 58, 32, 118, 101, 114, 105, 102, 121, 95, 97, 112, 112, 95, 97, 114, 99, 104, 105, 118, 101, 32, 122, 101, 114, 111, 101, 115, 32, 111, 117, 116, 95, 105, 110, 102, 111, 32, 111, 110, 32, 101, 97, 114, 108, 121, 32, 101, 114, 114, 111, 114, 0
-_hstr_3080:
+_hstr_3121:
     byte 0
-_hstr_3088:
-    byte 103, 114, 111, 117, 100, 111, 110, 46, 98, 97, 100, 0
-_hstr_3160:
+_hstr_3129:
+    byte 114, 117, 98, 121, 46, 98, 97, 100, 0
+_hstr_3201:
     byte 114, 101, 103, 114, 101, 115, 115, 105, 111, 110, 58, 32, 115, 99, 97, 102, 102, 111, 108, 100, 95, 107, 97, 104, 108, 117, 97, 95, 97, 112, 112, 32, 122, 101, 114, 111, 101, 115, 32, 111, 117, 116, 95, 105, 110, 102, 111, 32, 111, 110, 32, 101, 97, 114, 108, 121, 32, 101, 114, 114, 111, 114, 0
-_hstr_3165:
+_hstr_3206:
     byte 47, 116, 109, 112, 47, 111, 112, 101, 110, 99, 111, 100, 101, 47, 103, 112, 97, 99, 107, 95, 115, 105, 98, 95, 116, 101, 115, 116, 0
-_hstr_3169:
+_hstr_3210:
     byte 47, 116, 109, 112, 47, 111, 112, 101, 110, 99, 111, 100, 101, 0
-_hstr_3285:
+_hstr_3326:
     byte 97, 46, 116, 120, 116, 0
-_hstr_3286:
+_hstr_3327:
     byte 111, 107, 10, 0
-_hstr_3460:
+_hstr_3501:
     byte 97, 46, 116, 120, 116, 0
-_hstr_3500:
+_hstr_3541:
     byte 114, 101, 103, 114, 101, 115, 115, 105, 111, 110, 58, 32, 99, 111, 108, 108, 101, 99, 116, 95, 98, 117, 110, 100, 108, 101, 95, 100, 105, 114, 32, 104, 97, 110, 100, 108, 101, 115, 32, 50, 48, 32, 115, 105, 98, 108, 105, 110, 103, 32, 115, 117, 98, 100, 105, 114, 115, 32, 97, 116, 32, 100, 101, 112, 116, 104, 32, 49, 0
-_hstr_3525:
+_hstr_3566:
     byte 61, 61, 61, 32, 103, 112, 97, 99, 107, 32, 78, 97, 116, 105, 118, 101, 32, 72, 111, 115, 116, 32, 86, 101, 114, 105, 102, 105, 99, 97, 116, 105, 111, 110, 32, 83, 117, 105, 116, 101, 32, 61, 61, 61, 10, 0
-_hstr_3529:
-    byte 10, 91, 49, 93, 32, 82, 101, 97, 108, 32, 75, 97, 104, 108, 117, 97, 32, 46, 97, 112, 112, 32, 66, 117, 110, 100, 108, 101, 115, 32, 40, 55, 47, 55, 32, 43, 32, 109, 107, 97, 112, 112, 46, 112, 121, 32, 98, 121, 116, 101, 45, 102, 111, 114, 45, 98, 121, 116, 101, 32, 112, 97, 114, 105, 116, 121, 41, 10, 0
-_hstr_3536:
+_hstr_3570:
+    byte 10, 91, 49, 93, 32, 82, 101, 97, 108, 32, 75, 97, 104, 108, 117, 97, 32, 46, 97, 112, 112, 32, 66, 117, 110, 100, 108, 101, 115, 32, 40, 55, 47, 55, 32, 43, 32, 114, 111, 117, 110, 100, 45, 116, 114, 105, 112, 32, 115, 101, 108, 102, 45, 112, 97, 114, 105, 116, 121, 41, 10, 0
+_hstr_3577:
     byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 115, 104, 111, 119, 99, 97, 115, 101, 0
-_hstr_3538:
+_hstr_3579:
     byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 115, 104, 111, 119, 99, 97, 115, 101, 0
-_hstr_3545:
+_hstr_3586:
     byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 107, 108, 105, 110, 107, 0
-_hstr_3546:
-    byte 98, 117, 105, 108, 100, 47, 97, 112, 112, 115, 47, 83, 101, 116, 116, 105, 110, 103, 115, 46, 97, 112, 112, 0
-_hstr_3547:
+_hstr_3588:
     byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 107, 108, 105, 110, 107, 32, 40, 83, 101, 116, 116, 105, 110, 103, 115, 41, 0
-_hstr_3554:
+_hstr_3595:
     byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 102, 105, 108, 101, 115, 0
-_hstr_3556:
+_hstr_3597:
     byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 102, 105, 108, 101, 115, 0
-_hstr_3563:
+_hstr_3604:
     byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 111, 110, 98, 111, 97, 114, 100, 105, 110, 103, 0
-_hstr_3565:
-    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 111, 110, 98, 111, 97, 114, 100, 105, 110, 103, 0
-_hstr_3572:
-    byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 99, 97, 108, 99, 117, 108, 97, 116, 111, 114, 0
-_hstr_3574:
-    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 99, 97, 108, 99, 117, 108, 97, 116, 111, 114, 0
-_hstr_3581:
-    byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 109, 111, 110, 105, 116, 111, 114, 0
-_hstr_3583:
-    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 109, 111, 110, 105, 116, 111, 114, 0
-_hstr_3590:
-    byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 118, 105, 101, 119, 101, 114, 0
-_hstr_3592:
-    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 118, 105, 101, 119, 101, 114, 0
-_hstr_3596:
-    byte 10, 91, 50, 93, 32, 82, 101, 97, 108, 32, 78, 97, 116, 105, 118, 101, 32, 71, 69, 88, 49, 32, 46, 97, 112, 112, 32, 66, 117, 110, 100, 108, 101, 115, 32, 38, 32, 87, 94, 88, 32, 69, 110, 102, 111, 114, 99, 101, 109, 101, 110, 116, 10, 0
 _hstr_3606:
+    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 111, 110, 98, 111, 97, 114, 100, 105, 110, 103, 0
+_hstr_3613:
+    byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 99, 97, 108, 99, 117, 108, 97, 116, 111, 114, 0
+_hstr_3615:
+    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 99, 97, 108, 99, 117, 108, 97, 116, 111, 114, 0
+_hstr_3622:
+    byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 109, 111, 110, 105, 116, 111, 114, 0
+_hstr_3624:
+    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 109, 111, 110, 105, 116, 111, 114, 0
+_hstr_3631:
+    byte 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 118, 105, 101, 119, 101, 114, 0
+_hstr_3633:
+    byte 112, 97, 99, 107, 43, 118, 101, 114, 105, 102, 121, 32, 117, 115, 101, 114, 47, 97, 112, 112, 115, 47, 118, 105, 101, 119, 101, 114, 0
+_hstr_3637:
+    byte 10, 91, 50, 93, 32, 82, 101, 97, 108, 32, 78, 97, 116, 105, 118, 101, 32, 69, 88, 69, 32, 40, 71, 69, 88, 49, 41, 32, 46, 97, 112, 112, 32, 66, 117, 110, 100, 108, 101, 115, 32, 38, 32, 87, 94, 88, 32, 69, 110, 102, 111, 114, 99, 101, 109, 101, 110, 116, 10, 0
+_hstr_3647:
     byte 10, 91, 51, 93, 32, 71, 82, 68, 49, 32, 73, 110, 105, 116, 114, 100, 32, 80, 97, 99, 107, 105, 110, 103, 32, 38, 32, 82, 111, 117, 110, 100, 45, 84, 114, 105, 112, 10, 0
-_hstr_3616:
+_hstr_3657:
     byte 10, 91, 52, 93, 32, 83, 116, 97, 114, 116, 101, 114, 32, 75, 97, 104, 108, 117, 97, 32, 65, 112, 112, 32, 83, 99, 97, 102, 102, 111, 108, 100, 32, 38, 32, 79, 80, 95, 80, 65, 67, 75, 95, 65, 80, 80, 32, 67, 97, 110, 111, 110, 105, 99, 97, 108, 105, 122, 97, 116, 105, 111, 110, 10, 0
-_hstr_3626:
+_hstr_3667:
     byte 10, 91, 53, 93, 32, 65, 100, 118, 101, 114, 115, 97, 114, 105, 97, 108, 32, 38, 32, 78, 101, 103, 97, 116, 105, 118, 101, 32, 82, 101, 106, 101, 99, 116, 105, 111, 110, 32, 83, 117, 105, 116, 101, 10, 0
-_hstr_3665:
+_hstr_3706:
     byte 10, 61, 61, 61, 32, 83, 117, 109, 109, 97, 114, 121, 58, 32, 0
-_hstr_3674:
+_hstr_3715:
     byte 32, 112, 97, 115, 115, 101, 100, 44, 32, 0
-_hstr_3683:
+_hstr_3724:
     byte 32, 102, 97, 105, 108, 101, 100, 32, 40, 0
-_hstr_3691:
+_hstr_3732:
     byte 32, 109, 115, 41, 32, 61, 61, 61, 10, 0
 end

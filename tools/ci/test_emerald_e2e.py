@@ -1,32 +1,32 @@
 #!/usr/bin/env python3
-"""Live QEMU End-to-End Verification for the Full Rayquaza Desktop Environment (Phase 6+).
+"""Live QEMU End-to-End Verification for the Full Emerald Desktop Environment (Phase 6+).
 
-Boots the REAL OS images (`build/groudon-pvh.elf` + `build/initrd-x64.img` + `build/groudon_disk.img`)
+Boots the REAL OS images (`build/ruby-pvh.elf` + `build/initrd-x64.img` + `build/ruby_disk.img`)
 with ZERO mock launchers:
-  overseer.gex (PID 1) -> rayquaza.gex (Session Coordinator)
-    -> porygon.gex (Pure Kyogre .asm CSD Compositor)
-    -> wingull.gex (Dynamic-Transparency Top Bar)
-    -> pelipper.gex (Floating Frosted Dock)
-    -> Terminal.app (Standalone Native Hydro Terminal -> shell.gex)
-    -> GFS /apps/{Onboarding,Showcase,Settings,Files,Code}.app
+  overseer.exe (PID 1) -> emerald.exe (Session Coordinator)
+    -> porygon.exe (Pure Kyogre .asm CSD Compositor)
+    -> wingull.exe (Dynamic-Transparency Top Bar)
+    -> pelipper.exe (Floating Frosted Dock)
+    -> Terminal.app (Standalone Native Hydro Terminal -> shell.exe)
+    -> GeodeFS /Applications/{Onboarding,Showcase,Settings,Files,Code}.app
 
 Verifies:
-  0. First-run Onboarding.app auto-launch on fresh GFS disk:
+  0. First-run Onboarding.app auto-launch on fresh GeodeFS disk:
      - Renders Page 1 (Welcome), steps to Page 2 (Look & Style), switches Dark + Green live and back,
        steps through Page 3 (Display & Scale), Page 4 (Apps & Ergonomics), Page 5 (You're All Set),
-       and clicks Get Started -> persists `onboarding_complete = true` to `/settings/desktop.toml` & closes cleanly
-  1. VirtIO-GPU + VirtIO-Keyboard + VirtIO-Tablet + GFS boot to Rayquaza desktop (1024x768)
+       and clicks Get Started -> persists `onboarding_complete = true` to `/Settings/desktop.toml` & closes cleanly
+  1. VirtIO-GPU + VirtIO-Keyboard + VirtIO-Tablet + GeodeFS boot to Emerald desktop (1024x768)
      - Wallpaper, transparent Wingull top bar, floating frosted Pelipper dock, dark Terminal.app
   2. Launching Showcase.app (Kahlua + UIML + CSS, zero extra perms) via Pelipper Dock click
   3. Launching Settings.app (Klink) via Pelipper Dock click & live Dark Style + Purple Accent switch
-  4. Launching Files.app via Pelipper Dock click (GFS storage_folder capability)
-  5. Launching Code.app (native Hydro GFS editor) via Pelipper Dock click
+  4. Launching Files.app via Pelipper Dock click (GeodeFS storage_folder capability)
+  5. Launching Code.app (native Hydro GeodeFS editor) via Pelipper Dock click
   6. Wingull Applications Launcher renders cleanly
   7. Super+S Multitasking View overview -> renders live thumbnails & exits cleanly
   8. Wingull Quick Settings Shut Down -> clean overseer power off (rc=33)
-  9. Second boot with the SAME GFS disk verifies `onboarding_complete = true` persistence
+  9. Second boot with the SAME GeodeFS disk verifies `onboarding_complete = true` persistence
      (Onboarding.app does NOT re-open) and persisted Dark+Purple appearance
-  10. OVMF UEFI GOP boot (`BOOTX64.EFI` + `groudon.gex` + `initrd.lz4`) reaches full Rayquaza desktop!
+  10. OVMF UEFI GOP boot (`BOOTX64.EFI` + `ruby.exe` + `initrd.lz4`) reaches full Emerald desktop!
 """
 
 from __future__ import annotations
@@ -205,9 +205,9 @@ def distinct_colors(w: int, pixels: bytes, x0: int, y0: int, x1: int, y1: int, s
 
 def run_virtio_gpu_suite(save_dir: str | None) -> None:
     w, h = 1024, 768
-    with temp_dir("groudon_rayquaza_e2e_") as td:
+    with temp_dir("ruby_emerald_e2e_") as td:
         disk = os.path.join(td, "disk.img")
-        shutil.copyfile("build/groudon_disk.img", disk)
+        shutil.copyfile("build/ruby_disk.img", disk)
         qmp_sock = os.path.join(td, "qmp.sock")
 
         cmd = qemu_cmd("x86_64") + [
@@ -215,7 +215,7 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
             "-cpu", "qemu64,+smep,+smap,+nx",
             "-smp", "4", "-m", "512M",
             "-vga", "none", "-display", "none",
-            "-kernel", "build/groudon-pvh.elf",
+            "-kernel", "build/ruby-pvh.elf",
             "-initrd", "build/initrd-x64.img",
             "-drive", f"if=none,id=gfs0,format=raw,file={disk},cache=writeback",
             "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
@@ -234,10 +234,10 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
         out = ""
         qmp = None
         try:
-            # 0. Boot real overseer -> rayquaza -> porygon + wingull + pelipper + Terminal + first-run Welcome
+            # 0. Boot real overseer -> emerald -> porygon + wingull + pelipper + Terminal + first-run Welcome
             for beacon in (
                 "[overseer] desktop session ready",
-                "[rayquaza] desktop session online",
+                "[emerald] desktop session online",
                 "[porygon] opened Wingull",
                 "[porygon] opened Pelipper",
                 "[porygon] opened Terminal",
@@ -342,7 +342,7 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
             time.sleep(0.35)
             print(f"  [PASS 0/8] First-run Onboarding.app auto-launched, stepped Pages 1-5 (Dark+Green live), persisted & closed (colors={onb_colors})")
 
-            # 1. Verify clean Rayquaza desktop behind Onboarding
+            # 1. Verify clean Emerald desktop behind Onboarding
             qmp.pointer_abs(900, 350, w, h)
             time.sleep(0.2)
 
@@ -361,7 +361,7 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
                 raise RuntimeError(f"desktop looks blank: term_colors={term_colors} dock_colors={dock_colors}")
             if bar_px == (0, 0, 0):
                 raise RuntimeError(f"Wingull should be transparent over wallpaper when unmaximized, got {bar_px}")
-            print(f"  [PASS 1/8] Booted Rayquaza desktop (wp={wp_px} bar={bar_px} term_colors={term_colors} dock_colors={dock_colors})")
+            print(f"  [PASS 1/8] Booted Emerald desktop (wp={wp_px} bar={bar_px} term_colors={term_colors} dock_colors={dock_colors})")
 
             # Pelipper dock icon centers at 1024x768 (1.0x):
             # 5 pinned icons + sep + multitasking = width 374, x0 = (1024-374)//2 = 325, y_center ~ 727
@@ -494,7 +494,7 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
             rc = p.wait(timeout=8.0)
             if rc != 33:
                 raise RuntimeError(f"expected clean QEMU debug-exit rc=33, got {rc}")
-            print("  [PASS 8/8] Wingull Shut Down cleanly tore down Rayquaza & powered off via overseer (rc=33)")
+            print("  [PASS 8/8] Wingull Shut Down cleanly tore down Emerald & powered off via overseer (rc=33)")
         finally:
             if qmp is not None:
                 try:
@@ -512,7 +512,7 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
             "-cpu", "qemu64,+smep,+smap,+nx",
             "-smp", "4", "-m", "512M",
             "-vga", "none", "-display", "none",
-            "-kernel", "build/groudon-pvh.elf",
+            "-kernel", "build/ruby-pvh.elf",
             "-initrd", "build/initrd-x64.img",
             "-drive", f"if=none,id=gfs0,format=raw,file={disk},cache=writeback",
             "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
@@ -532,7 +532,7 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
         try:
             for beacon in (
                 "[overseer] desktop session ready",
-                "[rayquaza] desktop session online",
+                "[emerald] desktop session online",
                 "[porygon] opened Wingull",
                 "[porygon] opened Pelipper",
                 "[porygon] opened Terminal",
@@ -558,11 +558,11 @@ def run_uefi_gop_smoke() -> None:
     if not ovmf_code or not os.path.exists(ovmf_code):
         print("  [SKIP] OVMF firmware not found; skipping UEFI GOP smoke")
         return
-    with temp_dir("groudon_rayquaza_uefi_") as td:
+    with temp_dir("ruby_emerald_uefi_") as td:
         esp = os.path.join(td, "esp")
         os.makedirs(os.path.join(esp, "EFI", "BOOT"), exist_ok=True)
         shutil.copyfile("build/BOOTX64.EFI", os.path.join(esp, "EFI", "BOOT", "BOOTX64.EFI"))
-        shutil.copyfile("build/groudon-x64.gex", os.path.join(esp, "groudon.gex"))
+        shutil.copyfile("build/ruby-x64.exe", os.path.join(esp, "ruby.exe"))
         shutil.copyfile("build/initrd-x64.img", os.path.join(esp, "initrd.lz4"))
         vars_copy = os.path.join(td, "OVMF_VARS.fd")
         shutil.copyfile(ovmf_vars, vars_copy)
@@ -583,7 +583,7 @@ def run_uefi_gop_smoke() -> None:
         try:
             for beacon in (
                 "[overseer] desktop session ready",
-                "[rayquaza] desktop session online",
+                "[emerald] desktop session online",
                 "[porygon] opened Wingull",
                 "[porygon] opened Pelipper",
                 "[porygon] opened Terminal",
@@ -591,7 +591,7 @@ def run_uefi_gop_smoke() -> None:
                 ok, out = read_until(fd, beacon, out, timeout=25.0)
                 if not ok:
                     raise RuntimeError(f"UEFI GOP missing beacon {beacon!r}\n--- serial ---\n{out}")
-            print("  [PASS UEFI] OVMF UEFI GOP booted full Rayquaza desktop (Porygon + Wingull + Pelipper + Terminal)")
+            print("  [PASS UEFI] OVMF UEFI GOP booted full Emerald desktop (Porygon + Wingull + Pelipper + Terminal)")
         finally:
             if p.poll() is None:
                 p.kill()
@@ -600,13 +600,13 @@ def run_uefi_gop_smoke() -> None:
 
 def main() -> int:
     t0 = time.monotonic()
-    save_dir = os.environ.get("RAYQUAZA_DUMP_DIR")
+    save_dir = os.environ.get("EMERALD_DUMP_DIR")
     if save_dir:
         os.makedirs(save_dir, exist_ok=True)
     run_virtio_gpu_suite(save_dir)
     run_uefi_gop_smoke()
     ms = (time.monotonic() - t0) * 1000.0
-    print(f"[RAYQUAZA E2E PASS] Full Rayquaza desktop verified on VirtIO-GPU + OVMF UEFI GOP ({ms:.0f} ms)!")
+    print(f"[EMERALD E2E PASS] Full Emerald desktop verified on VirtIO-GPU + OVMF UEFI GOP ({ms:.0f} ms)!")
     return 0
 
 

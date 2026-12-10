@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""E2E Test: Multi-Block GFS v1 CoW Storage (userspace storage.gex) & Disk-Backed `/apps/<name>.gex` Execution (4-CPU SMP).
+"""E2E Test: Multi-Block GeodeFS (GFS v1) CoW Storage (userspace storage.exe) & Disk-Backed `/System/Commands/<name>.exe` Execution (4-CPU SMP).
 
 Verifies on live 4-CPU SMP QEMU:
-  1. `run` with no argument lists built-in apps (`clock`, `lua`) and `/apps/` disk apps.
-  2. Disk-only `/apps/info.gex` & `/apps/hello.gex` (NOT in initrd!) execute read-only in a 4 MiB Job
+  1. `run` with no argument lists built-in apps (`clock`, `lua`) and `/System/Commands/` disk apps.
+  2. Disk-only `/System/Commands/info.exe` & `/System/Commands/hello.exe` (NOT in initrd!) execute read-only in a 4 MiB Job
      with strict handle confinement (`s3=- s4=S s5=C s6=- s7=-`).
-  3. Multi-extent 131 KiB `/apps/lua.gex` executes from disk via Storage Protocol v1 `map_file_as_memory`,
+  3. Multi-extent 131 KiB `/System/Commands/lua.exe` executes from disk via Storage Protocol v1 `map_file_as_memory`,
      evaluates interactive Lua (`print(6 * 7)` -> `42`), and exits cleanly.
-  4. Negative security gates: bad CRC32C `/apps/badcrc.gex`, wrong-arch `/apps/arm64.gex`,
-     path traversal `/apps/../hello.gex`, `/bin/hello.gex`, and immutable `apps/` folder write/delete denies.
+  4. Negative security gates: bad CRC32C `/System/Commands/badcrc.exe`, wrong-arch `/System/Commands/arm64.exe`,
+     path traversal `/System/Commands/../hello.exe`, `/bin/hello.exe`, and immutable `System/Commands/` folder write/delete denies.
   5. Repeated 8x disk-backed execution cycle confirms zero handle/VMO/Job leaks in overseer & kernel.
   6. Live 10,000 B multi-block CoW write + rename persists across reboot, shrinks/deletes cleanly, and passes
      full offline `gfs_tool.verify_volume(...)` Merkle scrub & block-accounting check with ZERO leaks.
@@ -40,7 +40,7 @@ class QemuSession:
                 "-cpu", "qemu64,+smep,+smap,+nx",
                 "-smp", "4",
                 "-m", "256M",
-                "-kernel", str(ROOT / "build/groudon-pvh.elf"),
+                "-kernel", str(ROOT / "build/ruby-pvh.elf"),
                 "-initrd", str(ROOT / "build/initrd-x64.img"),
                 "-drive", f"if=none,id=d0,format=raw,file={disk},cache=writeback",
                 "-device", "virtio-blk-pci,drive=d0,disable-legacy=on",
@@ -94,24 +94,24 @@ class QemuSession:
 
 
 def main() -> int:
-    with temp_dir(prefix="groudon_gfs_exec_") as td:
+    with temp_dir(prefix="ruby_gfs_exec_") as td:
         return run_suite(Path(td))
 
 
 def run_suite(tmp: Path) -> int:
     t_start = time.monotonic()
-    hello_x64 = (ROOT / "build/x64/hello.gex").read_bytes()
-    hello_arm64 = (ROOT / "build/arm64/hello.gex").read_bytes()
-    info_x64 = (ROOT / "build/x64/info.gex").read_bytes()
-    lua_x64 = (ROOT / "build/x64/lua.gex").read_bytes()
+    hello_x64 = (ROOT / "build/x64/hello.exe").read_bytes()
+    hello_arm64 = (ROOT / "build/arm64/hello.exe").read_bytes()
+    info_x64 = (ROOT / "build/x64/info.exe").read_bytes()
+    lua_x64 = (ROOT / "build/x64/lua.exe").read_bytes()
     startup_lua = (ROOT / "user/startup.lua").read_bytes()
 
-    # Double-check hello.gex and info.gex are NOT in initrd-x64.img!
+    # Double-check hello.exe and info.exe are NOT in initrd-x64.img!
     initrd_bytes = (ROOT / "build/initrd-x64.img").read_bytes()
-    assert b"hello.gex" not in initrd_bytes, "hello.gex must NOT be in initrd!"
-    assert b"info.gex" not in initrd_bytes, "info.gex must NOT be in initrd!"
+    assert b"hello.exe" not in initrd_bytes, "hello.exe must NOT be in initrd!"
+    assert b"info.exe" not in initrd_bytes, "info.exe must NOT be in initrd!"
 
-    # Build corrupted-CRC copy of hello.gex (flip 1 byte inside code payload)
+    # Build corrupted-CRC copy of hello.exe (flip 1 byte inside code payload)
     badcrc = bytearray(hello_x64)
     badcrc[128] ^= 0x55
 
@@ -121,16 +121,16 @@ def run_suite(tmp: Path) -> int:
         total_blocks=1024,
         seeds=[
             ("Settings/startup.lua", startup_lua),
-            ("System/Commands/hello.gex", hello_x64),
-            ("System/Commands/info.gex", info_x64),
-            ("System/Commands/lua.gex", lua_x64),
-            ("System/Commands/badcrc.gex", bytes(badcrc)),
-            ("System/Commands/arm64.gex", hello_arm64),
+            ("System/Commands/hello.exe", hello_x64),
+            ("System/Commands/info.exe", info_x64),
+            ("System/Commands/lua.exe", lua_x64),
+            ("System/Commands/badcrc.exe", bytes(badcrc)),
+            ("System/Commands/arm64.exe", hello_arm64),
         ],
         immutable_paths={
-            "System/Commands/hello.gex",
-            "System/Commands/info.gex",
-            "System/Commands/lua.gex",
+            "System/Commands/hello.exe",
+            "System/Commands/info.exe",
+            "System/Commands/lua.exe",
         },
         immutable_dirs={"System", "System/Commands"},
     )
@@ -143,67 +143,67 @@ def run_suite(tmp: Path) -> int:
     # ---- Boot 1: Command listing, disk-backed execution, security negatives, 8x soak, live 10 KiB CoW write ----
     q = QemuSession(disk)
     try:
-        mark = q.wait_for("groudon> ", start=0, timeout=10.0)
+        mark = q.wait_for("ruby> ", start=0, timeout=10.0)
 
         # 0. `run` with no arguments lists built-in apps + disk `/System/Commands/`!
         q.send("run\n")
         mark = q.wait_for("Built-in apps: clock, lua", start=mark)
-        mark = q.wait_for("info.gex", start=mark)
-        mark = q.wait_for("groudon> ", start=mark)
+        mark = q.wait_for("info.exe", start=mark)
+        mark = q.wait_for("ruby> ", start=mark)
 
-        # 1a. Execute standalone /System/Commands/info.gex from disk!
-        q.send("run /System/Commands/info.gex\n")
-        mark = q.wait_for("Groudon 0.1", start=mark)
+        # 1a. Execute standalone /System/Commands/info.exe from disk!
+        q.send("run /System/Commands/info.exe\n")
+        mark = q.wait_for("Ruby 0.1", start=mark)
         mark = q.wait_for("Architecture: x86_64", start=mark)
         mark = q.wait_for("Isolation: 4 MiB memory limit", start=mark)
-        mark = q.wait_for("groudon> ", start=mark)
+        mark = q.wait_for("ruby> ", start=mark)
 
-        # 1b. Execute standalone /System/Commands/hello.gex from disk & verify strict confinement!
-        q.send("run /System/Commands/hello.gex\n")
+        # 1b. Execute standalone /System/Commands/hello.exe from disk & verify strict confinement!
+        q.send("run /System/Commands/hello.exe\n")
         mark = q.wait_for(
-            "[hello.gex] Hello from /System/Commands/hello.gex! (arch=x86_64, read-only code, 4 MiB limit)",
+            "[hello.exe] Hello from /System/Commands/hello.exe! (arch=x86_64, read-only code, 4 MiB limit)",
             start=mark,
         )
-        mark = q.wait_for("[hello.gex] confinement s3=- s4=S s5=C s6=- s7=-", start=mark)
-        mark = q.wait_for("groudon> ", start=mark)
+        mark = q.wait_for("[hello.exe] confinement s3=- s4=S s5=C s6=- s7=-", start=mark)
+        mark = q.wait_for("ruby> ", start=mark)
 
-        # 2. Execute 131 KiB (33-page) multi-block indirect /System/Commands/lua.gex from disk!
-        q.send("run /System/Commands/lua.gex\n")
+        # 2. Execute 131 KiB (33-page) multi-block indirect /System/Commands/lua.exe from disk!
+        q.send("run /System/Commands/lua.exe\n")
         mark = q.wait_for("lua> ", start=mark)
         q.send("print(6 * 7)\n")
         mark = q.wait_for("42", start=mark)
         mark = q.wait_for("lua> ", start=mark)
         q.send("exit\n")
-        mark = q.wait_for("groudon> ", start=mark)
+        mark = q.wait_for("ruby> ", start=mark)
 
         # 3. Negative security gates: bad CRC, wrong arch, traversal, /bin/ rejected, missing
         for bad_cmd in (
-            "run /System/Commands/badcrc.gex",
-            "run /System/Commands/arm64.gex",
-            "run /System/Commands/../hello.gex",
-            "run /bin/hello.gex",
-            "run /System/Commands/missing.gex",
+            "run /System/Commands/badcrc.exe",
+            "run /System/Commands/arm64.exe",
+            "run /System/Commands/../hello.exe",
+            "run /bin/hello.exe",
+            "run /System/Commands/missing.exe",
         ):
             q.send(bad_cmd + "\n")
             mark = q.wait_for("[panes] could not start app", start=mark)
-            mark = q.wait_for("groudon> ", start=mark)
+            mark = q.wait_for("ruby> ", start=mark)
 
         # 4. Immutable `System/Commands/` folder & binary protection (create, overwrite, delete all denied!)
         q.send("write System/Commands/evil.txt pwn\n")
         mark = q.wait_for("cannot save file: not allowed", start=mark)
-        mark = q.wait_for("groudon> ", start=mark)
-        q.send('lua print("IMM_WR=" .. tostring(write_file("System/Commands/hello.gex", "pwn")))\n')
+        mark = q.wait_for("ruby> ", start=mark)
+        q.send('lua print("IMM_WR=" .. tostring(write_file("System/Commands/hello.exe", "pwn")))\n')
         mark = q.wait_for("IMM_WR=false", start=mark)
-        mark = q.wait_for("groudon> ", start=mark)
-        q.send("delete System/Commands/hello.gex\n")
+        mark = q.wait_for("ruby> ", start=mark)
+        q.send("delete System/Commands/hello.exe\n")
         mark = q.wait_for("cannot delete: not allowed", start=mark)
-        mark = q.wait_for("groudon> ", start=mark)
+        mark = q.wait_for("ruby> ", start=mark)
 
         # 5. Repeated 8x disk-backed execution soak (proves zero handle/VMO/Job leaks!)
         for _ in range(8):
-            q.send("run /System/Commands/hello.gex\n")
-            mark = q.wait_for("[hello.gex] confinement s3=- s4=S s5=C s6=- s7=-", start=mark)
-            mark = q.wait_for("groudon> ", start=mark)
+            q.send("run /System/Commands/hello.exe\n")
+            mark = q.wait_for("[hello.exe] confinement s3=- s4=S s5=C s6=- s7=-", start=mark)
+            mark = q.wait_for("ruby> ", start=mark)
 
         # 6. Live 10,000 B multi-block CoW write + rename
         q.send(
@@ -212,10 +212,10 @@ def run_suite(tmp: Path) -> int:
             'print("WR10K=" .. tostring(write_file("cow_10k.dat", w)))\n'
         )
         mark = q.wait_for("WR10K=true", start=mark)
-        mark = q.wait_for("groudon> ", start=mark)
+        mark = q.wait_for("ruby> ", start=mark)
         q.send("rename cow_10k.dat cow_renamed.dat\n")
         mark = q.wait_for("renamed cow_10k.dat to cow_renamed.dat", start=mark)
-        mark = q.wait_for("groudon> ", start=mark)
+        mark = q.wait_for("ruby> ", start=mark)
 
         q.send("power off\n")
         q.proc.wait(timeout=5.0)
@@ -232,13 +232,13 @@ def run_suite(tmp: Path) -> int:
     # ---- Boot 2: Verify renamed 10,000 B file persisted across reboot + clean shrink/delete ----
     q2 = QemuSession(disk)
     try:
-        mark = q2.wait_for("groudon> ", start=0, timeout=10.0)
+        mark = q2.wait_for("ruby> ", start=0, timeout=10.0)
         q2.send(
             'lua local r = read_file("cow_renamed.dat"); '
             'print("PERSIST=" .. tostring(r and #r or -1) .. ":" .. (r and string.sub(r, 9991, 10000) or ""))\n'
         )
         mark = q2.wait_for("PERSIST=10000:0123456789", start=mark)
-        mark = q2.wait_for("groudon> ", start=mark)
+        mark = q2.wait_for("ruby> ", start=mark)
 
         # Shrink 10 KiB -> 64 B, verify, then delete!
         q2.send(
@@ -246,14 +246,14 @@ def run_suite(tmp: Path) -> int:
             'print("SHRINK=" .. tostring(write_file("cow_renamed.dat", s)))\n'
         )
         mark = q2.wait_for("SHRINK=true", start=mark)
-        mark = q2.wait_for("groudon> ", start=mark)
+        mark = q2.wait_for("ruby> ", start=mark)
         q2.send("delete cow_renamed.dat\n")
-        mark = q2.wait_for("groudon> ", start=mark)
+        mark = q2.wait_for("ruby> ", start=mark)
 
-        # Confirm /System/Commands/hello.gex still runs cleanly after all CoW commits & deletes!
-        q2.send("run /System/Commands/hello.gex\n")
-        mark = q2.wait_for("[hello.gex] confinement s3=- s4=S s5=C s6=- s7=-", start=mark)
-        mark = q2.wait_for("groudon> ", start=mark)
+        # Confirm /System/Commands/hello.exe still runs cleanly after all CoW commits & deletes!
+        q2.send("run /System/Commands/hello.exe\n")
+        mark = q2.wait_for("[hello.exe] confinement s3=- s4=S s5=C s6=- s7=-", start=mark)
+        mark = q2.wait_for("ruby> ", start=mark)
 
         q2.send("power off\n")
         q2.proc.wait(timeout=5.0)
@@ -273,7 +273,7 @@ def run_suite(tmp: Path) -> int:
     elapsed_ms = (time.monotonic() - t_start) * 1000.0
     print(
         f"[GFS-EXEC E2E PASS] x86_64 SMP-4 ({elapsed_ms:.1f} ms): "
-        f"run listing + /System/Commands/info.gex + /System/Commands/hello.gex (10x) + 131KiB /System/Commands/lua.gex + "
+        f"run listing + /System/Commands/info.exe + /System/Commands/hello.exe (10x) + 131KiB /System/Commands/lua.exe + "
         f"immutable /System/Commands/ & badcrc/arm64/traversal denies + 2-boot 10KiB CoW rename/shrink/delete "
         f"(gen={info2.generation}, objects={info2.verified_objects}, free={info2.free_blocks}, 0 leaks) OK!"
     )

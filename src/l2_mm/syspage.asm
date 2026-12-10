@@ -1,4 +1,4 @@
-// src/l2_mm/syspage.asm — L2 MM: GroudonSysPage RO Clock & Topology Page (SeqLock Publisher)
+// src/l2_mm/syspage.asm — L2 MM: RubySysPage RO Clock & Topology Page (SeqLock Publisher)
 // Spec: docs/spec/05-syscall-abi-ports-and-ipc.md §4
 
 import "std/atomic.asm" as atom
@@ -38,23 +38,23 @@ region text
                 addr @t0, syspage_pa
                 mem64[t0] = in_pa
 
-                movi @va, typ.GROUDON_HHDM_BASE
+                movi @va, typ.RUBY_HHDM_BASE
                 va += in_pa
 
                 // Cache Line 0: immutable boot & topology metadata
                 movi @t0, spg.SYSPAGE_MAGIC
-                mem64[va + spg.GroudonSysPage.magic] = t0
+                mem64[va + spg.RubySysPage.magic] = t0
                 t0 = spg.SYSPAGE_ABI_VERSION
-                mem32[va + spg.GroudonSysPage.abi_version] = t0:32
+                mem32[va + spg.RubySysPage.abi_version] = t0:32
                 t0 = SYSPAGE_ARCH_ID
-                mem32[va + spg.GroudonSysPage.arch_id] = t0:32
+                mem32[va + spg.RubySysPage.arch_id] = t0:32
                 t0 = typ.PAGE_SIZE
-                mem32[va + spg.GroudonSysPage.page_size] = t0:32
+                mem32[va + spg.RubySysPage.page_size] = t0:32
                 t0 = typ.PAGE_SHIFT
-                mem32[va + spg.GroudonSysPage.page_shift] = t0:32
-                mem32[va + spg.GroudonSysPage.cpu_count] = in_cpus:32
-                mem64[va + spg.GroudonSysPage.cpu_features] = in_feat
-                mem64[va + spg.GroudonSysPage.mem_total_bytes] = in_mem
+                mem32[va + spg.RubySysPage.page_shift] = t0:32
+                mem32[va + spg.RubySysPage.cpu_count] = in_cpus:32
+                mem64[va + spg.RubySysPage.cpu_features] = in_feat
+                mem64[va + spg.RubySysPage.mem_total_bytes] = in_mem
 
                 // Calibrate fast-path userspace clock (TSC / CNTVCT)
                 addr @a0, syspage_cal_tmp
@@ -63,25 +63,25 @@ region text
 
                 // Cache Line 1: SeqLock publication (odd -> release -> write fields -> release -> even)
                 a0 = va
-                a0 += spg.GroudonSysPage.clock_seq
+                a0 += spg.RubySysPage.clock_seq
                 a1 = 1
                 invoke atom.store_release_u32
 
-                mem32[va + spg.GroudonSysPage.clock_flags] = cflags:32
+                mem32[va + spg.RubySysPage.clock_flags] = cflags:32
                 if cflags ~= 0 then
                     addr @t0, syspage_cal_tmp
                     t1 = mem64[t0 + 0]
-                    mem64[va + spg.GroudonSysPage.tsc_or_cnt_base] = t1
+                    mem64[va + spg.RubySysPage.tsc_or_cnt_base] = t1
                     t1 = mem64[t0 + 8]
-                    mem64[va + spg.GroudonSysPage.mono_base_ns] = t1
+                    mem64[va + spg.RubySysPage.mono_base_ns] = t1
                     t1 = mem64[t0 + 16]
-                    mem32[va + spg.GroudonSysPage.clock_mult] = t1:32
+                    mem32[va + spg.RubySysPage.clock_mult] = t1:32
                     t1 = mem64[t0 + 24]
-                    mem32[va + spg.GroudonSysPage.clock_shift] = t1:32
+                    mem32[va + spg.RubySysPage.clock_shift] = t1:32
                 end
 
                 a0 = va
-                a0 += spg.GroudonSysPage.clock_seq
+                a0 += spg.RubySysPage.clock_seq
                 a1 = 2
                 invoke atom.store_release_u32
 
