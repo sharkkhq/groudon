@@ -147,7 +147,7 @@ export KYOGRE HYDRO OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM6
 
 KAHLUA_SENTINEL  := user/kahlua/kahlua/kahlua_lib.asm
 
-.PHONY: all doctor kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-gpack test-gcheck test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
+.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-gpack test-gcheck test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
 
 all: kernel direct uefi initrd $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64)
 
@@ -521,10 +521,19 @@ $(INITRD_ARM64): $(OVERSEER_ARM64) $(M4CHK_ARM64) $(NETWORK_ARM64) $(STORAGE_ARM
 	./$(GPACK_TOOL) initrd -o $@ overseer.exe=$(OVERSEER_ARM64) m4_check.exe=$(M4CHK_ARM64) network.exe=$(NETWORK_ARM64) storage.exe=$(STORAGE_ARM64) shell.exe=$(SHELL_ARM64) agent.exe=$(AGENT_ARM64) clock.exe=$(CLOCK_ARM64) lua.exe=$(LUA_ARM64) emerald.exe=$(EMERALD_ARM64) porygon.exe=$(PORYGON_ARM64) wingull.exe=$(WINGULL_ARM64) pelipper.exe=$(PELIPPER_ARM64) milotic.exe=$(MILOTIC_ARM64) terminal.exe=$(TERMINAL_ARM64) emerald.grd=$(EMERALD_GRD) boot.toml=user/boot.toml startup.lua=user/startup.lua
 
 # ---- Static Gates (G0 contracts + --no-simd + [pin-clobber], G3 EXE1 W^X, G5 DAG/LOC/Stdlib) ----
+check-toolchain:
+	$(PYTHON) tools/ci/host_env.py --check-toolchain
+
+update-status: all
+	$(KYOGRE) status $(KERNEL_X64)
+	$(KYOGRE) status $(KERNEL_ARM64)
+	$(KYOGRE) status $(BUILD_DIR)/x64
+	$(KYOGRE) status $(BUILD_DIR)/arm64
+
 lint: $(GCHECK_TOOL)
 	./$(GCHECK_TOOL) lint
 
-check: lint kernel $(GCHECK_TOOL)
+check: check-toolchain lint kernel $(GCHECK_TOOL)
 	./$(GCHECK_TOOL) g1 --kyogre $(KYOGRE) --spine src/spine.asm
 	$(KYOGRE) check --no-simd --target sysv_x64,aapcs64 --contracts tools/ci/boot_common_check.asm
 	$(MAKE) wx

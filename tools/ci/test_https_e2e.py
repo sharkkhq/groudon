@@ -235,7 +235,7 @@ def main() -> int:
         )
         agent_exe = tmp / "agent_tls_e2e.exe"
         subprocess.run([
-            kyogre, "build", "--emit", "gex", "--target", "sysv_x64", "--prune",
+            kyogre, "build", "--emit", "exe", "--target", "sysv_x64", "--prune",
             "-o", str(agent_exe), str(agent_test_src),
         ], check=True)
         subprocess.run(["build/gcheck", "gex", "--arch", "x86_64", "--kind", "user", str(agent_exe)], check=True)

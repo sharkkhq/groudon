@@ -35,10 +35,10 @@ import tempfile
 import time
 from pathlib import Path
 
-from host_env import qemu_cmd
+from host_env import find_kyogre, qemu_cmd
 
 ROOT = Path(__file__).resolve().parents[2]
-KYOGRE = ROOT / ".kyogre-pinned" / "kyogre"
+KYOGRE = find_kyogre()
 GPACK_TOOL = ROOT / "build" / "gpack-tool"
 KERNEL_PVH = ROOT / "build" / "ruby-pvh.elf"
 PORYGON_EXE = ROOT / "build" / "x64" / "porygon.exe"
@@ -1281,7 +1281,7 @@ def ensure_binaries() -> None:
     ]:
         out.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
-            [str(KYOGRE), "build", "--emit", "gex", "--target", "sysv_x64", "--prune", "-I", str(ROOT), "-o", str(out), str(src)],
+            [str(KYOGRE), "build", "--emit", "exe", "--target", "sysv_x64", "--prune", "-I", str(ROOT), "-o", str(out), str(src)],
             cwd=ROOT,
             check=True,
         )
@@ -1304,7 +1304,7 @@ def main() -> int:
 
         launcher_asm.write_text(LAUNCHER_ASM, encoding="utf-8")
         subprocess.run(
-            [str(KYOGRE), "build", "--emit", "gex", "--target", "sysv_x64", "--prune", "-I", str(ROOT), "-o", str(launcher_exe), str(launcher_asm)],
+            [str(KYOGRE), "build", "--emit", "exe", "--target", "sysv_x64", "--prune", "-I", str(ROOT), "-o", str(launcher_exe), str(launcher_asm)],
             cwd=ROOT,
             check=True,
         )

@@ -90,8 +90,8 @@ def find_kyogre() -> Path:
     if found is not None:
         return found
     raise FileNotFoundError(
-        "Could not locate `kyogre` binary. Set KYOGRE=/path/to/kyogre or place the "
-        "kyogre checkout beside ruby (../kyogre/kyogre)."
+        "Could not locate `sapphire` binary. Set SAPPHIRE=/path/to/sapphire (or KYOGRE=...) "
+        "or place the sapphire/kyogre checkout beside ruby (../kyogre/sapphire)."
     )
 
 
@@ -101,8 +101,73 @@ def find_hydro() -> Path:
         return found
     raise FileNotFoundError(
         "Could not locate `hydro` binary. Set HYDRO=/path/to/hydro or place the "
-        "kyogre checkout beside ruby (../kyogre/hydro)."
+        "sapphire/kyogre checkout beside ruby (../kyogre/hydro)."
     )
+
+
+def _parse_flat_toml_strings(text: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    section = ""
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            continue
+        if "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip()
+        if len(v) >= 2 and v[0] == '"' and v[-1] == '"':
+            v = v[1:-1]
+        key = f"{section}.{k}" if section else k
+        out[key] = v
+    return out
+
+
+def check_toolchain() -> int:
+    pin_path = ROOT / "toolchain.toml"
+    if not pin_path.is_file():
+        print(f"[TOOLCHAIN FAIL] missing {pin_path}", file=sys.stderr)
+        return 1
+    pin = _parse_flat_toml_strings(pin_path.read_text(encoding="utf-8"))
+    sap = find_kyogre()
+    hy = find_hydro()
+
+    sap_out = subprocess.run([str(sap), "version", "--toml"], capture_output=True, text=True, check=True).stdout
+    hy_out = subprocess.run([str(hy), "version", "--toml"], capture_output=True, text=True, check=True).stdout
+    sap_info = _parse_flat_toml_strings(sap_out)
+    hy_info = _parse_flat_toml_strings(hy_out)
+
+    checks = [
+        ("sapphire_version", pin.get("toolchain.sapphire_version", ""), sap_info.get("sapphire_version", "")),
+        ("hydro_version", pin.get("toolchain.hydro_version", ""), hy_info.get("hydro_version", "")),
+        ("stdlib_version (sapphire)", pin.get("stdlib.version", ""), sap_info.get("stdlib_version", "")),
+        ("stdlib_merkle (sapphire)", pin.get("stdlib.merkle", ""), sap_info.get("stdlib_merkle", "")),
+        ("stdlib_version (hydro)", pin.get("stdlib.version", ""), hy_info.get("stdlib_version", "")),
+        ("stdlib_merkle (hydro)", pin.get("stdlib.merkle", ""), hy_info.get("stdlib_merkle", "")),
+    ]
+    failed = False
+    for name, expected, actual in checks:
+        if expected and actual != expected:
+            print(f"[TOOLCHAIN FAIL] {name}: expected {expected!r}, got {actual!r}", file=sys.stderr)
+            failed = True
+    if failed:
+        print(
+            "[TOOLCHAIN FAIL] Active sapphire/hydro does not match toolchain.toml. "
+            "Rebuild sapphire/hydro or update toolchain.toml intentionally.",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        f"[TOOLCHAIN OK] sapphire={sap_info.get('sapphire_version')} "
+        f"hydro={hy_info.get('hydro_version')} "
+        f"stdlib={sap_info.get('stdlib_version')} "
+        f"merkle={sap_info.get('stdlib_merkle', '')[:16]}..."
+    )
+    return 0
 
 
 def find_ovmf() -> tuple[Path | None, Path | None]:
@@ -446,10 +511,13 @@ def run_doctor() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Ruby cross-machine environment probe")
     ap.add_argument("--doctor", action="store_true", help="Print full host environment report")
+    ap.add_argument("--check-toolchain", action="store_true", help="Verify sapphire/hydro match toolchain.toml")
     ap.add_argument("--check-gui", action="store_true", help="Verify QEMU GUI + VirtIO-GPU prereqs")
     ap.add_argument("--arch", default=None, help="Target guest arch for --check-gui (auto|x86_64|aarch64)")
     ap.add_argument("--display", default=None, help="Override GUI_DISPLAY string to validate")
     args = ap.parse_args()
+    if args.check_toolchain:
+        return check_toolchain()
     if args.check_gui:
         return check_gui_prereqs(args.arch, args.display)
     return run_doctor()
