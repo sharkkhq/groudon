@@ -17,6 +17,7 @@
 //     storage.create_object_in_tx(channel_h, port_slot_ptr, tx_id, parent_id, kind, name_span_ptr) -> (object_id, status)
 //     storage.delete_child(channel_h, port_slot_ptr, parent_id, name_ptr, name_bytes) -> i32
 //     storage.rename_child(channel_h, port_slot_ptr, args_ptr) -> i32
+//     storage.rename_child_with_flags(channel_h, port_slot_ptr, args_ptr, tx_id, rename_flags) -> i32
 //     storage.derive_root(channel_h, port_slot_ptr, anchor_object_id, rights_mask) -> (new_client_channel_h, status)
 //     storage.transaction_begin(channel_h, port_slot_ptr) -> (tx_id, status)
 //     storage.transaction_commit(channel_h, port_slot_ptr, tx_id) -> i32
@@ -27,6 +28,10 @@
 //     storage.set_file_size(channel_h, port_slot_ptr, file_id, new_size_bytes) -> i32
 //     storage.set_file_size_in_tx(channel_h, port_slot_ptr, tx_id, file_id, new_size_bytes) -> i32
 //     storage.write_path_atomic(channel_h, port_slot_ptr, path_ptr, path_bytes, data_ptr, data_bytes) -> i32
+//     storage.snapshot_create(channel_h, port_slot_ptr, name_ptr, name_bytes) -> (snapshot_id, status)
+//     storage.snapshot_delete(channel_h, port_slot_ptr, snapshot_id) -> i32
+//     storage.snapshot_list(channel_h, port_slot_ptr, out_buf, out_cap) -> (count, bytes_or_err)
+//     storage.snapshot_rollback_subtree(channel_h, port_slot_ptr, snapshot_id, path_ptr, path_bytes) -> i32
 //     storage.flush_volume(channel_h, port_slot_ptr) -> i32
 //     storage.unmount_volume(channel_h, port_slot_ptr) -> i32
 
@@ -249,6 +254,15 @@ contract delete_child
     stack_net 0
 end
 
+// hydro: function rename_child_with_flags(channel_h: u64, port_slot_ptr: *u64, args: *const StorageRenameArgs, tx_id: u64, rename_flags: u64): i32
+contract rename_child_with_flags
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 5632
+    stack_net 0
+end
+
 // hydro: function rename_child(channel_h: u64, port_slot_ptr: *u64, args: *const StorageRenameArgs): i32
 contract rename_child
     inputs    abi.arg0, abi.arg1, abi.arg2
@@ -345,6 +359,42 @@ contract write_path_atomic
     outputs   abi.ret0
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
     stack_max 7168
+    stack_net 0
+end
+
+// hydro: function snapshot_create(channel_h: u64, port_slot_ptr: *u64, name_ptr: *const u8, name_bytes: u64): (u64, i32)
+contract snapshot_create
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 1280
+    stack_net 0
+end
+
+// hydro: function snapshot_delete(channel_h: u64, port_slot_ptr: *u64, snapshot_id: u64): i32
+contract snapshot_delete
+    inputs    abi.arg0, abi.arg1, abi.arg2
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 1024
+    stack_net 0
+end
+
+// hydro: function snapshot_list(channel_h: u64, port_slot_ptr: *u64, out_buf: *u8, out_cap: u64): (u64, i64)
+contract snapshot_list
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 5632
+    stack_net 0
+end
+
+// hydro: function snapshot_rollback_subtree(channel_h: u64, port_slot_ptr: *u64, snapshot_id: u64, path_ptr: *const u8, path_bytes: u64): i32
+contract snapshot_rollback_subtree
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 5632
     stack_net 0
 end
 
@@ -2017,9 +2067,9 @@ region text, align=16
             ret
         end
 
-    // rename_child(channel_h, port_slot_ptr, args: *const StorageRenameArgs) -> i32
+    // rename_child_with_flags(channel_h, port_slot_ptr, args: *const StorageRenameArgs, tx_id, rename_flags) -> i32
     align 4
-    rename_child:
+    rename_child_with_flags:
         do
             let ch_h @ abi.s0, pslot @ abi.s1, args_p @ abi.s2, src_n @ abi.s3, dst_n @ abi.s4, total_n @ abi.s5
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
@@ -2030,6 +2080,12 @@ region text, align=16
                 ret
             end
             if a2 == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+            t0 := a4
+            t0 >>= 32
+            if t0 ~= 0 then
                 r0 = err.ERR_INVAL
                 ret
             end
@@ -2054,14 +2110,20 @@ region text, align=16
                 ret
             end
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(slab_id: u64, slab_va: u64, slab_aln: u64, res_st: u64, call: u8[StorageRpcCall.SIZE], buf: u8[3824]), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(tx_loc: u64, rflags_loc: u64, slab_id: u64, slab_va: u64, slab_aln: u64, res_st: u64, call: u8[StorageRpcCall.SIZE], buf: u8[3824]), align 16
                 ch_h := a0
                 pslot := a1
                 args_p := a2
+                mem64[stack + frame.tx_loc] = a3
+                mem64[stack + frame.rflags_loc] = a4
                 src_n = mem64[args_p + StorageRenameArgs.src_name_bytes]
                 dst_n = mem64[args_p + StorageRenameArgs.dst_name_bytes]
                 total_n := src_n
                 total_n += dst_n
+                if total_n <u src_n then
+                    r0 = err.ERR_RANGE
+                    goto .done
+                end
                 t0 = 0
                 mem64[stack + frame.slab_id] = t0
                 mem64[stack + frame.slab_va] = t0
@@ -2071,7 +2133,7 @@ region text, align=16
                 if total_n <=u t0 then
                     addr_stack @a0, frame.buf
                     a1 = mem64[args_p + StorageRenameArgs.src_parent_id]
-                    a2 = 0
+                    a2 = mem64[stack + frame.tx_loc]
                     a3 = proto.OPERATION_RENAME_CHILD
                     a4 = proto.MESSAGE_FLAG_INLINE_DATA
                     a5 := total_n
@@ -2082,8 +2144,9 @@ region text, align=16
                     t0 += proto.MessageHeader.SIZE
                     t1 = mem64[args_p + StorageRenameArgs.dst_parent_id]
                     mem64[t0 + proto.RenameChildRequest.destination_directory_id] = t1
-                    t1 = 0
+                    t1 = mem64[stack + frame.rflags_loc]
                     mem32[t0 + proto.RenameChildRequest.rename_flags] = t1:32
+                    t1 = 0
                     mem32[t0 + proto.RenameChildRequest.reserved] = t1:32
                     mem32[t0 + proto.RenameChildRequest.source_name + proto.NameSpan.slab_id] = t1:32
                     mem32[t0 + proto.RenameChildRequest.source_name + proto.NameSpan.reserved] = t1:32
@@ -2135,7 +2198,7 @@ region text, align=16
 
                     addr_stack @a0, frame.buf
                     a1 = mem64[args_p + StorageRenameArgs.src_parent_id]
-                    a2 = 0
+                    a2 = mem64[stack + frame.tx_loc]
                     a3 = proto.OPERATION_RENAME_CHILD
                     a4 = proto.MESSAGE_FLAG_SLAB_DATA
                     a5 = proto.RenameChildRequest.SIZE
@@ -2145,8 +2208,9 @@ region text, align=16
                     t0 += proto.MessageHeader.SIZE
                     t1 = mem64[args_p + StorageRenameArgs.dst_parent_id]
                     mem64[t0 + proto.RenameChildRequest.destination_directory_id] = t1
-                    t1 = 0
+                    t1 = mem64[stack + frame.rflags_loc]
                     mem32[t0 + proto.RenameChildRequest.rename_flags] = t1:32
+                    t1 = 0
                     mem32[t0 + proto.RenameChildRequest.reserved] = t1:32
                     t1 = mem64[stack + frame.slab_id]
                     mem32[t0 + proto.RenameChildRequest.source_name + proto.NameSpan.slab_id] = t1:32
@@ -2191,6 +2255,16 @@ region text, align=16
             .done:
             end
             ret
+        end
+
+    // rename_child(channel_h, port_slot_ptr, args: *const StorageRenameArgs) -> i32
+    align 4
+    rename_child:
+        do
+            let a3 @ abi.arg3, a4 @ abi.arg4
+            a3 = 0
+            a4 = 0
+            tail_invoke rename_child_with_flags
         end
 
     // derive_root(channel_h, port_slot_ptr, anchor_object_id, rights_mask)
@@ -2900,8 +2974,10 @@ region text, align=16
         end
 
     // write_path_atomic(channel_h, port_slot_ptr, path_ptr, path_bytes, data_ptr, data_bytes) -> i32
-    // Resolves parent directory, begins MVCC transaction, opens or creates target file, truncates and
-    // writes all bytes inside the transaction, and commits atomically (aborting cleanly on any error).
+    // Resolves parent directory, begins MVCC transaction, creates a temporary sibling file
+    // (.tmp.<leaf>, bounded to <= 240 B), writes all bytes to the temp file, and atomically
+    // replaces the target via rename_child_with_flags(..., tx_id, RENAME_FLAG_REPLACE) before
+    // committing (aborting cleanly rolls back the temp file without ever touching the live file).
     align 4
     write_path_atomic:
         do
@@ -2928,7 +3004,7 @@ region text, align=16
                 end
             end
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(clean_p: u64, clean_n: u64, leaf_p: u64, leaf_n: u64, data_p: u64, data_n: u64, span: u8[StorageByteSpan.SIZE], info: u8[proto.ObjectInfo.SIZE]), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(clean_p: u64, clean_n: u64, leaf_p: u64, leaf_n: u64, data_p: u64, data_n: u64, tmp_n: u64, try_idx: u64, span: u8[StorageByteSpan.SIZE], rargs: u8[StorageRenameArgs.SIZE], info: u8[proto.ObjectInfo.SIZE], tmp_name: u8[240]), align 16
                 ch_h := a0
                 pslot := a1
                 mem64[stack + frame.data_p] = a4
@@ -2989,6 +3065,12 @@ region text, align=16
                 parent_id = mem64[t0 + proto.ObjectInfo.object_id]
 
             .have_parent:
+                t0 = mem64[stack + frame.leaf_n]
+                if t0 == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
                 a0 := ch_h
                 a1 := pslot
                 invoke transaction_begin
@@ -2998,60 +3080,79 @@ region text, align=16
                 end
                 tx_id := r0
 
-                // Open existing leaf or create inside the MVCC transaction
+                // Create temp sibling inside MVCC tx: ".tmp.<leaf>" (<= 240 B),
+                // falling back to ".tmp1.<leaf>"..".tmp9.<leaf>" if a stale temp collides.
+                t0 = 0
+                mem64[stack + frame.try_idx] = t0
+            .try_create_tmp:
+                addr_stack @a0, frame.tmp_name
+                t0 = '.'
+                mem8[a0 + 0] = t0
+                t0 = 't'
+                mem8[a0 + 1] = t0
+                t0 = 'm'
+                mem8[a0 + 2] = t0
+                t0 = 'p'
+                mem8[a0 + 3] = t0
+                t1 = mem64[stack + frame.try_idx]
+                if t1 == 0 then
+                    t0 = '.'
+                    mem8[a0 + 4] = t0
+                    a0 += 5
+                    t0 = 235
+                else
+                    t0 = '0'
+                    t0 += t1
+                    mem8[a0 + 4] = t0
+                    t0 = '.'
+                    mem8[a0 + 5] = t0
+                    a0 += 6
+                    t0 = 234
+                end
+
+                a2 = mem64[stack + frame.leaf_n]
+                if a2 >u t0 then
+                    a2 := t0
+                end
+                if t1 == 0 then
+                    t0 := a2
+                    t0 += 5
+                else
+                    t0 := a2
+                    t0 += 6
+                end
+                mem64[stack + frame.tmp_n] = t0
+
+                a1 = mem64[stack + frame.leaf_p]
+                invoke copy_bytes_local
+
+                addr_stack @t0, frame.span
+                addr_stack @t1, frame.tmp_name
+                mem64[t0 + StorageByteSpan.data] = t1
+                t1 = mem64[stack + frame.tmp_n]
+                mem64[t0 + StorageByteSpan.byte_count] = t1
+
                 a0 := ch_h
                 a1 := pslot
-                a2 := parent_id
-                a3 = mem64[stack + frame.leaf_p]
-                a4 = mem64[stack + frame.leaf_n]
-                addr_stack @a5, frame.info
-                invoke open_child_single
-                if r0 == err.OK then
-                    addr_stack @t0, frame.info
-                    t1 = mem16[t0 + proto.ObjectInfo.kind]
-                    if t1 ~= proto.OBJECT_KIND_FILE then
-                        err_st = err.ERR_EXISTS
-                        goto .abort_tx
-                    end
-                    file_id = mem64[t0 + proto.ObjectInfo.object_id]
-                    t1 = mem64[t0 + proto.ObjectInfo.size_bytes]
-                    if t1 ~= 0 then
-                        a0 := ch_h
-                        a1 := pslot
-                        a2 := tx_id
-                        a3 := file_id
-                        a4 = 0
-                        invoke set_file_size_in_tx
-                        if r0 ~= err.OK then
-                            err_st := r0
-                            goto .abort_tx
+                a2 := tx_id
+                a3 := parent_id
+                a4 = proto.OBJECT_KIND_FILE
+                a5 := t0
+                invoke create_object_in_tx
+                if r1 ~= err.OK then
+                    movi @t0, err.ERR_EXISTS
+                    if r1 == t0 then
+                        t1 = mem64[stack + frame.try_idx]
+                        if t1 <u 9 then
+                            t1 += 1
+                            mem64[stack + frame.try_idx] = t1
+                            goto .try_create_tmp
                         end
                     end
-                else
-                    movi @t0, err.ERR_NOT_FOUND
-                    if r0 ~= t0 then
-                        err_st := r0
-                        goto .abort_tx
-                    end
-                    addr_stack @t0, frame.span
-                    t1 = mem64[stack + frame.leaf_p]
-                    mem64[t0 + StorageByteSpan.data] = t1
-                    t1 = mem64[stack + frame.leaf_n]
-                    mem64[t0 + StorageByteSpan.byte_count] = t1
-
-                    a0 := ch_h
-                    a1 := pslot
-                    a2 := tx_id
-                    a3 := parent_id
-                    a4 = proto.OBJECT_KIND_FILE
-                    a5 := t0
-                    invoke create_object_in_tx
-                    if r1 ~= err.OK then
-                        err_st := r1
-                        goto .abort_tx
-                    end
-                    file_id := r0
+                    err_st := r1
+                    goto .abort_tx
                 end
+                file_id := r0
 
                 t1 = mem64[stack + frame.data_n]
                 if t1 ~= 0 then
@@ -3073,6 +3174,30 @@ region text, align=16
                     end
                 end
 
+                // Atomically swap temp sibling into target leaf inside the MVCC transaction
+                addr_stack @t0, frame.rargs
+                mem64[t0 + StorageRenameArgs.src_parent_id] = parent_id
+                addr_stack @t1, frame.tmp_name
+                mem64[t0 + StorageRenameArgs.src_name_ptr] = t1
+                t1 = mem64[stack + frame.tmp_n]
+                mem64[t0 + StorageRenameArgs.src_name_bytes] = t1
+                mem64[t0 + StorageRenameArgs.dst_parent_id] = parent_id
+                t1 = mem64[stack + frame.leaf_p]
+                mem64[t0 + StorageRenameArgs.dst_name_ptr] = t1
+                t1 = mem64[stack + frame.leaf_n]
+                mem64[t0 + StorageRenameArgs.dst_name_bytes] = t1
+
+                a0 := ch_h
+                a1 := pslot
+                a2 := t0
+                a3 := tx_id
+                a4 = proto.RENAME_FLAG_REPLACE
+                invoke rename_child_with_flags
+                if r0 ~= err.OK then
+                    err_st := r0
+                    goto .abort_tx
+                end
+
                 a0 := ch_h
                 a1 := pslot
                 a2 := tx_id
@@ -3085,6 +3210,398 @@ region text, align=16
                 a2 := tx_id
                 invoke transaction_abort
                 r0 := err_st
+            .done:
+            end
+            ret
+        end
+
+    // snapshot_create(channel_h, port_slot_ptr, name_ptr, name_bytes) -> (ret0 = snapshot_id, ret1 = status)
+    // Creates a volume snapshot with an optional UTF-8 name (0..64 bytes, no NUL or '/').
+    align 4
+    snapshot_create:
+        do
+            let ch_h @ abi.s0, pslot @ abi.s1, name_p @ abi.s2, name_n @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            if a0 == 0 then
+                r0 = 0
+                r1 = err.ERR_BAD_HANDLE
+                ret
+            end
+            if a3 ~= 0 then
+                if a2 == 0 then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    ret
+                end
+                if a3 >u 64 then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    ret
+                end
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, locals(call: u8[StorageRpcCall.SIZE], req: u8[128], rep: u8[128]), align 16
+                ch_h := a0
+                pslot := a1
+                name_p := a2
+                name_n := a3
+
+                addr_stack @a0, frame.req
+                a1 = 0
+                a2 = 0
+                a3 = proto.OPERATION_SNAPSHOT_CONTROL
+                if name_n ~= 0 then
+                    a4 = proto.MESSAGE_FLAG_INLINE_DATA
+                else
+                    a4 = 0
+                end
+                a5 := name_n
+                invoke init_req_header
+
+                addr_stack @t0, frame.req
+                t1 = proto.SNAPSHOT_OP_CREATE
+                mem32[t0 + proto.MessageHeader.auxiliary] = t1:32
+
+                if name_n ~= 0 then
+                    a0 := t0
+                    a0 += proto.MessageHeader.SIZE
+                    a1 := name_p
+                    a2 := name_n
+                    invoke copy_bytes_local
+                end
+
+                addr_stack @t0, frame.call
+                mem64[t0 + StorageRpcCall.channel_h] = ch_h
+                mem64[t0 + StorageRpcCall.port_slot_ptr] = pslot
+                addr_stack @t1, frame.req
+                mem64[t0 + StorageRpcCall.request_ptr] = t1
+                t1 := name_n
+                t1 += proto.MessageHeader.SIZE
+                mem64[t0 + StorageRpcCall.request_bytes] = t1
+                t1 = 0
+                mem64[t0 + StorageRpcCall.send_handle] = t1
+                addr_stack @t1, frame.rep
+                mem64[t0 + StorageRpcCall.reply_ptr] = t1
+                t1 = 128
+                mem64[t0 + StorageRpcCall.reply_capacity] = t1
+
+                a0 := t0
+                invoke rpc_exchange
+                if r0 ~= err.OK then
+                    r1 := r0
+                    r0 = 0
+                    goto .done
+                end
+
+                addr_stack @t0, frame.rep
+                r0 = mem64[t0 + proto.MessageHeader.object_id]
+                if r0 == 0 then
+                    addr_stack @t1, frame.call
+                    t1 = mem64[t1 + StorageRpcCall.reply_bytes]
+                    if t1 >=u proto.MessageHeader.SIZE + 8 then
+                        r0 = mem64[t0 + proto.MessageHeader.SIZE]
+                    end
+                end
+                r1 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // snapshot_delete(channel_h, port_slot_ptr, snapshot_id) -> i32
+    align 4
+    snapshot_delete:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            if a0 == 0 then
+                r0 = err.ERR_BAD_HANDLE
+                ret
+            end
+            if a2 == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+
+            frame save abi.lr, locals(ch: u64, pslot: u64, call: u8[StorageRpcCall.SIZE], req: u8[64], rep: u8[64]), align 16
+                mem64[stack + frame.ch] = a0
+                mem64[stack + frame.pslot] = a1
+
+                a1 := a2
+                addr_stack @a0, frame.req
+                a2 = 0
+                a3 = proto.OPERATION_SNAPSHOT_CONTROL
+                a4 = 0
+                a5 = 0
+                invoke init_req_header
+
+                addr_stack @t0, frame.req
+                t1 = proto.SNAPSHOT_OP_DELETE
+                mem32[t0 + proto.MessageHeader.auxiliary] = t1:32
+
+                addr_stack @t0, frame.call
+                t1 = mem64[stack + frame.ch]
+                mem64[t0 + StorageRpcCall.channel_h] = t1
+                t1 = mem64[stack + frame.pslot]
+                mem64[t0 + StorageRpcCall.port_slot_ptr] = t1
+                addr_stack @t1, frame.req
+                mem64[t0 + StorageRpcCall.request_ptr] = t1
+                t1 = proto.MessageHeader.SIZE
+                mem64[t0 + StorageRpcCall.request_bytes] = t1
+                t1 = 0
+                mem64[t0 + StorageRpcCall.send_handle] = t1
+                addr_stack @t1, frame.rep
+                mem64[t0 + StorageRpcCall.reply_ptr] = t1
+                t1 = 64
+                mem64[t0 + StorageRpcCall.reply_capacity] = t1
+
+                a0 := t0
+                invoke rpc_exchange
+            end
+            ret
+        end
+
+    // snapshot_list(channel_h, port_slot_ptr, out_buf, out_cap) -> (ret0 = entry_count, ret1 = payload_bytes >= 0 or negative err)
+    // Writes packed [SnapshotListEntry + align_up_8(name_bytes)] records into out_buf.
+    align 4
+    snapshot_list:
+        do
+            let out_p @ abi.s0, out_cap @ abi.s1, cnt @ abi.s2, pay_len @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            if a0 == 0 then
+                r0 = 0
+                r1 = err.ERR_BAD_HANDLE
+                ret
+            end
+            if a3 ~= 0 then
+                if a2 == 0 then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    ret
+                end
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, locals(ch: u64, pslot: u64, call: u8[StorageRpcCall.SIZE], req: u8[64], rep: u8[3840]), align 16
+                mem64[stack + frame.ch] = a0
+                mem64[stack + frame.pslot] = a1
+                out_p := a2
+                out_cap := a3
+
+                addr_stack @a0, frame.req
+                a1 = 0
+                a2 = 0
+                a3 = proto.OPERATION_SNAPSHOT_CONTROL
+                a4 = 0
+                a5 = 0
+                invoke init_req_header
+
+                addr_stack @t0, frame.req
+                t1 = proto.SNAPSHOT_OP_LIST
+                mem32[t0 + proto.MessageHeader.auxiliary] = t1:32
+
+                addr_stack @t0, frame.call
+                t1 = mem64[stack + frame.ch]
+                mem64[t0 + StorageRpcCall.channel_h] = t1
+                t1 = mem64[stack + frame.pslot]
+                mem64[t0 + StorageRpcCall.port_slot_ptr] = t1
+                addr_stack @t1, frame.req
+                mem64[t0 + StorageRpcCall.request_ptr] = t1
+                t1 = proto.MessageHeader.SIZE
+                mem64[t0 + StorageRpcCall.request_bytes] = t1
+                t1 = 0
+                mem64[t0 + StorageRpcCall.send_handle] = t1
+                addr_stack @t1, frame.rep
+                mem64[t0 + StorageRpcCall.reply_ptr] = t1
+                movi @t1, 3840
+                mem64[t0 + StorageRpcCall.reply_capacity] = t1
+
+                a0 := t0
+                invoke rpc_exchange
+                if r0 ~= err.OK then
+                    r1 := r0
+                    r0 = 0
+                    goto .done
+                end
+
+                addr_stack @t0, frame.rep
+                cnt:32 = mem32[t0 + proto.MessageHeader.auxiliary]
+                pay_len:32 = mem32[t0 + proto.MessageHeader.payload_bytes]
+
+                addr_stack @t1, frame.call
+                t1 = mem64[t1 + StorageRpcCall.reply_bytes]
+                if t1 <u proto.MessageHeader.SIZE then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    goto .done
+                end
+                t1 -= proto.MessageHeader.SIZE
+                if pay_len >u t1 then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    goto .done
+                end
+                if pay_len >u out_cap then
+                    r0 = 0
+                    r1 = err.ERR_RANGE
+                    goto .done
+                end
+
+                if pay_len ~= 0 then
+                    a0 := out_p
+                    addr_stack @a1, frame.rep
+                    a1 += proto.MessageHeader.SIZE
+                    a2 := pay_len
+                    invoke copy_bytes_local
+                end
+                r0 := cnt
+                r1 := pay_len
+            .done:
+            end
+            ret
+        end
+
+    // snapshot_rollback_subtree(channel_h, port_slot_ptr, snapshot_id, path_ptr, path_bytes) -> i32
+    // Atomically rolls back ONLY the named subtree (e.g. "System") from snapshot_id without affecting
+    // concurrent writes to sibling subtrees (/Home, /Settings, /Volumes).
+    align 4
+    snapshot_rollback_subtree:
+        do
+            let ch_h @ abi.s0, pslot @ abi.s1, snap_id @ abi.s2, path_p @ abi.s3, path_n @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            if a0 == 0 then
+                r0 = err.ERR_BAD_HANDLE
+                ret
+            end
+            if a2 == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+            if a3 == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+            if a4 == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(slab_id: u64, slab_va: u64, slab_aln: u64, res_st: u64, call: u8[StorageRpcCall.SIZE], buf: u8[3824]), align 16
+                ch_h := a0
+                pslot := a1
+                snap_id := a2
+                path_p := a3
+                path_n := a4
+                t0 = 0
+                mem64[stack + frame.slab_id] = t0
+                mem64[stack + frame.slab_va] = t0
+                mem64[stack + frame.slab_aln] = t0
+
+                movi @t0, INLINE_CHUNK_MAX
+                if path_n <=u t0 then
+                    addr_stack @a0, frame.buf
+                    a1 := snap_id
+                    a2 = 0
+                    a3 = proto.OPERATION_SNAPSHOT_CONTROL
+                    a4 = proto.MESSAGE_FLAG_INLINE_DATA
+                    a5 := path_n
+                    a5 += proto.SnapshotRollbackSubtreeRequest.SIZE
+                    invoke init_req_header
+
+                    addr_stack @t0, frame.buf
+                    t1 = proto.SNAPSHOT_OP_ROLLBACK_SUBTREE
+                    mem32[t0 + proto.MessageHeader.auxiliary] = t1:32
+
+                    t0 += proto.MessageHeader.SIZE
+                    mem64[t0 + proto.SnapshotRollbackSubtreeRequest.snapshot_id] = snap_id
+                    t1 = 0
+                    mem32[t0 + proto.SnapshotRollbackSubtreeRequest.path + proto.NameSpan.slab_id] = t1:32
+                    mem32[t0 + proto.SnapshotRollbackSubtreeRequest.path + proto.NameSpan.reserved] = t1:32
+                    mem64[t0 + proto.SnapshotRollbackSubtreeRequest.path + proto.NameSpan.slab_offset] = t1
+                    mem64[t0 + proto.SnapshotRollbackSubtreeRequest.path + proto.NameSpan.byte_count] = path_n
+
+                    a0 := t0
+                    a0 += proto.SnapshotRollbackSubtreeRequest.SIZE
+                    a1 := path_p
+                    a2 := path_n
+                    invoke copy_bytes_local
+
+                    t1 := path_n
+                    t1 += proto.MessageHeader.SIZE + proto.SnapshotRollbackSubtreeRequest.SIZE
+                else
+                    a0 := ch_h
+                    a1 := pslot
+                    a2 := path_n
+                    addr_stack @a3, frame.slab_va
+                    addr_stack @a4, frame.slab_aln
+                    invoke register_temp_slab
+                    if r1 ~= err.OK then
+                        r0 := r1
+                        goto .done
+                    end
+                    mem64[stack + frame.slab_id] = r0
+
+                    a0 = mem64[stack + frame.slab_va]
+                    a1 := path_p
+                    a2 := path_n
+                    invoke copy_bytes_local
+
+                    addr_stack @a0, frame.buf
+                    a1 := snap_id
+                    a2 = 0
+                    a3 = proto.OPERATION_SNAPSHOT_CONTROL
+                    a4 = proto.MESSAGE_FLAG_SLAB_DATA
+                    a5 = proto.SnapshotRollbackSubtreeRequest.SIZE
+                    invoke init_req_header
+
+                    addr_stack @t0, frame.buf
+                    t1 = proto.SNAPSHOT_OP_ROLLBACK_SUBTREE
+                    mem32[t0 + proto.MessageHeader.auxiliary] = t1:32
+
+                    t0 += proto.MessageHeader.SIZE
+                    mem64[t0 + proto.SnapshotRollbackSubtreeRequest.snapshot_id] = snap_id
+                    t1 = mem64[stack + frame.slab_id]
+                    mem32[t0 + proto.SnapshotRollbackSubtreeRequest.path + proto.NameSpan.slab_id] = t1:32
+                    t1 = 0
+                    mem32[t0 + proto.SnapshotRollbackSubtreeRequest.path + proto.NameSpan.reserved] = t1:32
+                    mem64[t0 + proto.SnapshotRollbackSubtreeRequest.path + proto.NameSpan.slab_offset] = t1
+                    mem64[t0 + proto.SnapshotRollbackSubtreeRequest.path + proto.NameSpan.byte_count] = path_n
+
+                    t1 = proto.MessageHeader.SIZE + proto.SnapshotRollbackSubtreeRequest.SIZE
+                end
+
+                addr_stack @t0, frame.call
+                mem64[t0 + StorageRpcCall.channel_h] = ch_h
+                mem64[t0 + StorageRpcCall.port_slot_ptr] = pslot
+                addr_stack @a1, frame.buf
+                mem64[t0 + StorageRpcCall.request_ptr] = a1
+                mem64[t0 + StorageRpcCall.reply_ptr] = a1
+                mem64[t0 + StorageRpcCall.request_bytes] = t1
+                t1 = 0
+                mem64[t0 + StorageRpcCall.send_handle] = t1
+                movi @t1, 3824
+                mem64[t0 + StorageRpcCall.reply_capacity] = t1
+
+                a0 := t0
+                invoke rpc_exchange
+                mem64[stack + frame.res_st] = r0
+
+                t0 = mem64[stack + frame.slab_id]
+                if t0 ~= 0 then
+                    a0 := ch_h
+                    a1 := pslot
+                    a2 := t0
+                    a3 = mem64[stack + frame.slab_va]
+                    a4 = mem64[stack + frame.slab_aln]
+                    invoke unregister_temp_slab
+                end
+                r0 = mem64[stack + frame.res_st]
             .done:
             end
             ret
