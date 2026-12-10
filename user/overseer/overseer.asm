@@ -19,6 +19,7 @@ import "std/mem.asm" as mem
 import "std/str.asm" as str
 import "user/lib/grd1.asm" as grd1
 import "user/lib/system_calls.asm" as usys
+import "user/lib/handover.asm" as handover
 import "user/gfs/protocol/storage_protocol.asm" as sproto
 import "user/lib/storage.asm" as storage
 
@@ -92,6 +93,31 @@ str_verb_spawn_pfx: byte "start ", 0
 str_verb_spawn_clock: byte "start clock", 0
 str_verb_spawn_kahlua: byte "start lua", 0
 str_verb_spawn_bin: byte "start /System/Commands/", 0
+str_verb_spawn_upd: byte "start /System/Commands/update.exe", 0
+str_verb_upg_net: byte "upgrade network", 0
+str_verb_upg_stor: byte "upgrade storage", 0
+str_verb_fk_net: byte "fault-kill-net", 0
+str_verb_fk_stor: byte "fault-kill-storage", 0
+str_gfs_svc_net: byte "System/Services/network.exe", 0
+str_gfs_act_net: byte "System/Active/network.exe", 0
+str_gfs_svc_stor: byte "System/Services/storage.exe", 0
+msg_k_svc_net_gfs: byte "[overseer] loaded network.exe from /System/Services/\n", 0
+msg_k_rec_net_0: byte "[OVERSEER] recovered network.exe (escrow preserved, rollback=0)\n", 0
+msg_k_rec_net_1: byte "[OVERSEER] recovered network.exe (escrow preserved, rollback=1)\n", 0
+msg_k_rec_stor_0: byte "[OVERSEER] recovered storage.exe (escrow preserved, rollback=0)\n", 0
+msg_k_rec_stor_1: byte "[OVERSEER] recovered storage.exe (escrow preserved, rollback=1)\n", 0
+msg_k_upg_net_ok: byte "OK upgrade network epoch=", 0
+msg_k_upg_stor_ok: byte "OK upgrade storage epoch=", 0
+msg_k_upg_err:   byte "ERR upgrade failed\n", 0
+msg_k_fk_ok:     byte "OK fault injected\n", 0
+msg_k_st_stor:   byte " stor_epoch=", 0
+msg_k_st_sprob:  byte " stor_prob=", 0
+msg_k_st_srec:   byte " stor_rec=", 0
+msg_k_st_net:    byte " net_epoch=", 0
+msg_k_st_nprob:  byte " net_prob=", 0
+msg_k_st_nrec:   byte " net_rec=", 0
+msg_k_agent_dead: byte "[overseer] agent exited\n", 0
+msg_k_ray_dead:  byte "[overseer] desktop session exited\n", 0
 str_agent_gex:  byte "agent.exe", 0
 str_netd_gex:   byte "network.exe", 0
 str_storage_gex: byte "storage.exe", 0
@@ -231,6 +257,39 @@ region bss, write, nobits, align=16
     k_ray_proc_h:   reserve u64
     k_ray_ctl_h:    reserve u64
     k_ray_sh_con:   reserve u64
+    // Escrowed supervision & live handover state
+    k_sup_pt_h:            reserve u64
+    k_stor_initrd_img_h:   reserve u64
+    k_stor_prev_img_h:     reserve u64
+    k_stor_escrow_h:       reserve u64
+    k_stor_shell_escrow_h: reserve u64
+    k_stor_shell_cli_h:    reserve u64
+    k_stor_ray_escrow_h:   reserve u64
+    k_stor_ray_cli_h:      reserve u64
+    k_stor_ho_h:           reserve u64
+    k_stor_blob_h:         reserve u64
+    k_stor_blob_len:       reserve u64
+    k_stor_epoch:          reserve u64
+    k_stor_probation:      reserve u64
+    k_stor_recoveries:     reserve u64
+    k_net_initrd_img_h:    reserve u64
+    k_net_prev_img_h:      reserve u64
+    k_net_escrow_a_h:      reserve u64
+    k_net_escrow_s_h:      reserve u64
+    k_net_ho_h:            reserve u64
+    k_net_blob_h:          reserve u64
+    k_net_blob_len:        reserve u64
+    k_net_blob_socks:      reserve u64
+    k_net_epoch:           reserve u64
+    k_net_probation:       reserve u64
+    k_net_recoveries:      reserve u64
+    k_ho_msg_tx:           reserve u8[handover.HandoverControlMsg.SIZE]
+    k_ho_msg_rx:           reserve u8[handover.HandoverControlMsg.SIZE]
+    k_ho_grants:           reserve u8[8 * st.HandleGrant.SIZE]
+    k_ho_sock_h:           reserve u64[64]
+    k_ho_ev_buf:           reserve u8[ipc.PortEvent.SIZE]
+    k_ho_desc:             reserve u8[ipc.ChanMsgDesc.SIZE]
+    k_ho_rx_h:             reserve u64[8]
 end
 
 region text, exec, align=16
@@ -5851,7 +5910,7 @@ _start:
     align 4
     overseer_cleanup_cohort:
         do
-            let a0 @ abi.arg0, a1 @ abi.arg1
+            let a0 @ abi.arg0, a1 @ abi.arg1, t0 @ abi.t0, t1 @ abi.t1
             frame save abi.lr, align 16
                 addr @a0, k_agent_job_h
                 addr @a1, k_agent_proc_h
@@ -5859,6 +5918,21 @@ _start:
                 addr @a0, k_netd_job_h
                 addr @a1, k_netd_proc_h
                 invoke overseer_kill_job
+                addr @a0, k_net_ho_h
+                invoke overseer_close_h
+                addr @a0, k_net_escrow_a_h
+                invoke overseer_close_h
+                addr @a0, k_net_escrow_s_h
+                invoke overseer_close_h
+                addr @a0, k_net_blob_h
+                invoke overseer_close_h
+                t1 = 0
+                addr @t0, k_net_blob_len
+                mem64[t0] = t1
+                addr @t0, k_net_blob_socks
+                mem64[t0] = t1
+                addr @t0, k_net_probation
+                mem64[t0] = t1
                 addr @a0, k_ray_job_h
                 addr @a1, k_ray_proc_h
                 invoke overseer_kill_job
@@ -5978,7 +6052,7 @@ _start:
             let mlen @ abi.s0, hcnt @ abi.s1, io_h @ abi.s2, ctl_h @ abi.s3, cjob_h @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(img_h: u64, cproc_h: u64, own_img: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(img_h: u64, cproc_h: u64, own_img: u64, is_upd: u64, upd_gfs_h: u64, gcnt: u64), align 16
                 mlen = a0
                 hcnt = a1
                 io_h = 0
@@ -5988,6 +6062,9 @@ _start:
                 mem64[stack + frame.img_h] = t1
                 mem64[stack + frame.cproc_h] = t1
                 mem64[stack + frame.own_img] = t1
+                mem64[stack + frame.is_upd] = t1
+                mem64[stack + frame.upd_gfs_h] = t1
+                mem64[stack + frame.gcnt] = t1
 
                 // 1. Require exact hcnt == 2 (k_h_rx[0] = child_io_h, k_h_rx[1] = child_ctl_h)!
                 if hcnt ~= 2 then
@@ -6129,6 +6206,13 @@ _start:
                     goto .fail
                 end
 
+                // Check if launching /System/Commands/update.exe (receives GFS root in Slot 3 + console in Slot 4)
+                addr @a0, k_msg_buf
+                a1 := mlen
+                addr @a2, str_verb_spawn_upd
+                invoke overseer_streq
+                mem64[stack + frame.is_upd] = r0
+
                 // 3. Create bounded child Job parented to k_job_h (killing shell's Job kills all child panes!)
                 addr @t0, k_job_h
                 a1 = mem64[t0]
@@ -6143,16 +6227,27 @@ _start:
                 end
                 cjob_h := r0
 
-                // Set RAM-scaled quota on child_job_h (4..128 MiB, 64 handles)
-                movi @a0, 4194304
-                a1 = 4
-                movi @a2, 134217728
+                // Set RAM-scaled quota on child_job_h (update.exe needs 64..256 MiB for sapphire sandbox; panes 4..128 MiB)
+                t0 = mem64[stack + frame.is_upd]
+                if t0 ~= 0 then
+                    movi @a0, 67108864
+                    a1 = 3
+                    movi @a2, 268435456
+                else
+                    movi @a0, 4194304
+                    a1 = 4
+                    movi @a2, 134217728
+                end
                 invoke overseer_scale_quota
                 addr @t0, quota_buf
                 mem64[t0 + st.JobQuotaDesc.mem_limit] = r0
                 t1 = 100
                 mem32[t0 + st.JobQuotaDesc.cpu_weight] = t1:32
                 t1 = 64
+                a0 = mem64[stack + frame.is_upd]
+                if a0 ~= 0 then
+                    t1 = 96
+                end
                 mem32[t0 + st.JobQuotaDesc.max_handles] = t1:32
                 t1 = 0
                 mem64[t0 + st.JobQuotaDesc.cpu_mask] = t1
@@ -6165,9 +6260,9 @@ _start:
                     goto .fail
                 end
 
-                // 4. Build 2 grants in grants_buf (ONLY virtual pane console & ctl; ZERO host caps!):
-                //    Slot 4 (H_PANE_CONSOLE) = k_h_rx[0] (GRANT_MOVE, RIGHT_ALL)
-                //    Slot 5 (H_PANE_CTL)     = k_h_rx[1] (GRANT_MOVE, RIGHT_ALL)
+                // 4. Build grants in grants_buf:
+                //    update.exe: Slot 4 = io_h (H_UPD_CONSOLE) + optional Slot 3 = derived GFS root (H_UPD_GFS_ROOT), no Slot 5 pane ctl
+                //    all other panes: Slot 4 = io_h (H_PANE_CONSOLE), Slot 5 = ctl_h (H_PANE_CTL); ZERO host caps!
                 addr @t0, grants_buf
                 mem64[t0 + st.HandleGrant.src_handle] = io_h
                 t1 = 4
@@ -6179,22 +6274,60 @@ _start:
                 t1 = 0
                 mem32[t0 + st.HandleGrant.pad] = t1:32
 
-                t0 += st.HandleGrant.SIZE
-                mem64[t0 + st.HandleGrant.src_handle] = ctl_h
-                t1 = 5
-                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
-                movi @t1, typ.RIGHT_ALL
-                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
-                t1 = st.GRANT_MOVE
-                mem32[t0 + st.HandleGrant.flags] = t1:32
-                t1 = 0
-                mem32[t0 + st.HandleGrant.pad] = t1:32
+                a0 = mem64[stack + frame.is_upd]
+                if a0 ~= 0 then
+                    // Close pane ctl_h so Slot 5 is NOT mistaken for H_UPD_SIGNER_CTL!
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := ctl_h
+                    invoke usys.u_syscall5
+                    ctl_h = 0
+                    t1 = 1
+                    mem64[stack + frame.gcnt] = t1
+
+                    addr @t0, k_storage_chan_h
+                    a0 = mem64[t0]
+                    if a0 ~= 0 then
+                        addr @a1, k_storage_port
+                        a2 = 1
+                        movi @a3, typ.RIGHT_READ | typ.RIGHT_WRITE | typ.RIGHT_MAP | typ.RIGHT_CONTROL | typ.RIGHT_ENUMERATE | typ.RIGHT_INSPECT | typ.RIGHT_FLUSH
+                        invoke storage.derive_root
+                        if r1 == err.OK then
+                            mem64[stack + frame.upd_gfs_h] = r0
+                            addr @t0, grants_buf
+                            t0 += st.HandleGrant.SIZE
+                            mem64[t0 + st.HandleGrant.src_handle] = r0
+                            t1 = 3
+                            mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                            movi @t1, typ.RIGHT_ALL
+                            mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                            t1 = st.GRANT_MOVE
+                            mem32[t0 + st.HandleGrant.flags] = t1:32
+                            t1 = 0
+                            mem32[t0 + st.HandleGrant.pad] = t1:32
+                            t1 = 2
+                            mem64[stack + frame.gcnt] = t1
+                        end
+                    end
+                else
+                    t0 += st.HandleGrant.SIZE
+                    mem64[t0 + st.HandleGrant.src_handle] = ctl_h
+                    t1 = 5
+                    mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                    movi @t1, typ.RIGHT_ALL
+                    mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                    t1 = st.GRANT_MOVE
+                    mem32[t0 + st.HandleGrant.flags] = t1:32
+                    t1 = 0
+                    mem32[t0 + st.HandleGrant.pad] = t1:32
+                    t1 = 2
+                    mem64[stack + frame.gcnt] = t1
+                end
 
                 // 5. Spawn child suspended via SYS_PROC_SPAWN (stack_bytes = 65536, entry_arg = 0)
                 addr @t0, desc_buf
                 addr @t1, grants_buf
                 mem64[t0 + st.ProcSpawnDesc.grants_ptr] = t1
-                t1 = 2
+                t1 = mem64[stack + frame.gcnt]
                 mem32[t0 + st.ProcSpawnDesc.grants_len] = t1:32
                 t1 = st.SPAWN_SUSPENDED
                 mem32[t0 + st.ProcSpawnDesc.flags] = t1:32
@@ -6218,9 +6351,11 @@ _start:
                     goto .fail
                 end
                 mem64[stack + frame.cproc_h] = r0
-                // Both io_h and ctl_h were GRANT_MOVE'd into the child on SYS_PROC_SPAWN success!
+                // Moved handles consumed on SYS_PROC_SPAWN success!
                 io_h = 0
                 ctl_h = 0
+                t1 = 0
+                mem64[stack + frame.upd_gfs_h] = t1
 
                 // 6. Start child via SYS_PROC_START(child_proc_h)
                 a0 = sc.SYS_PROC_START
@@ -6280,6 +6415,11 @@ _start:
                     a1 := ctl_h
                     invoke usys.u_syscall5
                 end
+                a1 = mem64[stack + frame.upd_gfs_h]
+                if a1 ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    invoke usys.u_syscall5
+                end
                 if cjob_h ~= 0 then
                     a0 = sc.SYS_JOB_KILL
                     a1 := cjob_h
@@ -6298,6 +6438,2199 @@ _start:
                 a2 = 0
                 invoke overseer_send_reply
 
+            .done:
+            end
+            ret
+        end
+
+    // ========================================================================
+    // Escrowed Supervision & Live Handover Helpers (Wave 5C)
+    // ========================================================================
+
+    // overseer_bind_proc(arg0=proc_h, arg1=key) — binds proc_h SIG_PROC_TERMINATED onto k_sup_pt_h
+    align 4
+    overseer_bind_proc:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let t0 @ abi.t0
+            frame save abi.lr, align 16
+                if a0 ~= 0 then
+                    addr @t0, k_sup_pt_h
+                    t0 = mem64[t0]
+                    if t0 ~= 0 then
+                        a4 := a1
+                        a2 := a0
+                        a1 := t0
+                        a0 = sc.SYS_PORT_BIND
+                        a3 = ipc.SIG_PROC_TERMINATED
+                        a5 = 0
+                        invoke usys.u_syscall5
+                    end
+                end
+            end
+            ret
+        end
+
+    // overseer_unbind_proc(arg0=proc_h, arg1=key) — unbinds proc_h from k_sup_pt_h before retiring
+    align 4
+    overseer_unbind_proc:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let t0 @ abi.t0
+            frame save abi.lr, align 16
+                if a0 ~= 0 then
+                    addr @t0, k_sup_pt_h
+                    t0 = mem64[t0]
+                    if t0 ~= 0 then
+                        a4 := a1
+                        a2 := a0
+                        a1 := t0
+                        a0 = sc.SYS_PORT_BIND
+                        a3 = 0
+                        a5 = ipc.PORT_BIND_UNBIND
+                        invoke usys.u_syscall5
+                    end
+                end
+            end
+            ret
+        end
+
+    // overseer_close_h_array(arg0=arr_ptr, arg1=start_idx, arg2=end_idx)
+    align 4
+    overseer_close_h_array:
+        do
+            let arr @ abi.s0, idx @ abi.s1, end_i @ abi.s2
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
+                arr := a0
+                idx := a1
+                end_i := a2
+                while idx <u end_i do
+                    t0 := idx
+                    t0 <<= 3
+                    a1 = mem64[arr + t0]
+                    if a1 ~= 0 then
+                        t1 = 0
+                        mem64[arr + t0] = t1
+                        a0 = sc.SYS_HANDLE_CLOSE
+                        invoke usys.u_syscall5
+                    end
+                    idx += 1
+                end
+            end
+            ret
+        end
+
+    // overseer_append_cstr_u64(arg0=dst_buf, arg1=off, arg2=cstr, arg3=val) -> ret0=new_off
+    align 4
+    overseer_append_cstr_u64:
+        do
+            let dst @ abi.s0, off @ abi.s1, pat @ abi.s2, val @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                dst := a0
+                off := a1
+                pat := a2
+                val := a3
+                a0 := pat
+                invoke str.len
+                a2 := r0
+                a0 := dst
+                a0 += off
+                a1 := pat
+                off += a2
+                invoke mem.copy
+                a0 := val
+                a1 := dst
+                a1 += off
+                invoke overseer_fmt_u64
+                off += r0
+                r0 := off
+            end
+            ret
+        end
+
+    // overseer_clone_ro_vmo(arg0=src_vmo, arg1=byte_len) -> ret0=cloned_ro_vmo_h (0 on error)
+    // Copies sealed RO HandoverBlob into a fresh H_ROOT_JOB-owned sealed RO VmObj (with RIGHT_DUP)
+    // strictly outside both v(N) and v(N+1) Job lifetimes! Caller closes src_vmo.
+    align 4
+    overseer_clone_ro_vmo:
+        do
+            let src_h @ abi.s0, blen @ abi.s1, mlen @ abi.s2, src_va @ abi.s3, dst_h @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(dst_va: u64), align 16
+                src_h := a0
+                blen := a1
+                src_va = 0
+                dst_h = 0
+                t0 = 0
+                mem64[stack + frame.dst_va] = t0
+
+                if src_h == 0 then
+                    goto .fail
+                end
+                if blen == 0 then
+                    movi @blen, typ.PAGE_SIZE
+                end
+                movi @t0, 16777216
+                if blen >u t0 then
+                    goto .fail
+                end
+                mlen := blen
+                movi @t0, typ.PAGE_OFFSET_MASK
+                mlen += t0
+                movi @t0, typ.PAGE_MASK
+                mlen &= t0
+
+                movi @a0, H_SELF_SPACE
+                a1 = 0
+                a2 := src_h
+                a3 = 0
+                a4 := mlen
+                a5 = mm.VM_PROT_READ
+                invoke usys.u_sys_vm_map
+                if r1 ~= err.OK then
+                    goto .fail
+                end
+                src_va := r0
+
+                a0 = sc.SYS_VMOBJ_CREATE
+                movi @a1, H_ROOT_JOB
+                a2 := mlen
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    goto .fail
+                end
+                dst_h := r0
+
+                movi @a0, H_SELF_SPACE
+                a1 = 0
+                a2 := dst_h
+                a3 = 0
+                a4 := mlen
+                a5 = mm.VM_PROT_READ | mm.VM_PROT_WRITE
+                invoke usys.u_sys_vm_map
+                if r1 ~= err.OK then
+                    goto .fail
+                end
+                mem64[stack + frame.dst_va] = r0
+
+                a0 := r0
+                a1 := src_va
+                a2 := blen
+                invoke mem.copy
+
+                a0 = sc.SYS_VM_UNMAP
+                movi @a1, H_SELF_SPACE
+                a2 = mem64[stack + frame.dst_va]
+                a3 := mlen
+                invoke usys.u_syscall5
+                t0 = 0
+                mem64[stack + frame.dst_va] = t0
+
+                a0 = sc.SYS_VM_UNMAP
+                movi @a1, H_SELF_SPACE
+                a2 := src_va
+                a3 := mlen
+                invoke usys.u_syscall5
+                src_va = 0
+
+                a0 = sc.SYS_VMOBJ_SEAL_EXEC
+                a1 := dst_h
+                a2 = mm.VMO_SEAL_FLAG_READ_ONLY
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    goto .fail
+                end
+                r0 := dst_h
+                goto .done
+
+            .fail:
+                a2 = mem64[stack + frame.dst_va]
+                if a2 ~= 0 then
+                    a0 = sc.SYS_VM_UNMAP
+                    movi @a1, H_SELF_SPACE
+                    a3 := mlen
+                    invoke usys.u_syscall5
+                end
+                if src_va ~= 0 then
+                    a0 = sc.SYS_VM_UNMAP
+                    movi @a1, H_SELF_SPACE
+                    a2 := src_va
+                    a3 := mlen
+                    invoke usys.u_syscall5
+                end
+                if dst_h ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := dst_h
+                    invoke usys.u_syscall5
+                end
+                r0 = 0
+            .done:
+            end
+            ret
+        end
+
+    // overseer_ho_send(arg0=chan_h, arg1=op, arg2=flags, arg3=epoch, arg4=aux, arg5=grants_len) -> ret0=err
+    // Sends a 32B HandoverControlMsg ("RHO1" v1.0) + optional grants in k_ho_grants[0..grants_len-1]
+    align 4
+    overseer_ho_send:
+        do
+            let chan_h @ abi.s0
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, align 16
+                chan_h := a0
+                addr @t0, k_ho_msg_tx
+                movi @t1:32, handover.HANDOVER_MAGIC
+                mem32[t0 + handover.HandoverControlMsg.magic] = t1:32
+                t1 = handover.HANDOVER_VER_MAJOR
+                mem16[t0 + handover.HandoverControlMsg.ver_major] = t1
+                t1 = handover.HANDOVER_VER_MINOR
+                mem16[t0 + handover.HandoverControlMsg.ver_minor] = t1
+                mem32[t0 + handover.HandoverControlMsg.op] = a1:32
+                mem32[t0 + handover.HandoverControlMsg.flags] = a2:32
+                mem64[t0 + handover.HandoverControlMsg.epoch] = a3
+                mem64[t0 + handover.HandoverControlMsg.aux] = a4
+
+                addr @t0, k_ho_desc
+                addr @t1, k_ho_msg_tx
+                mem64[t0 + ipc.ChanMsgDesc.bytes_ptr] = t1
+                t1 = handover.HandoverControlMsg.SIZE
+                mem32[t0 + ipc.ChanMsgDesc.bytes_len] = t1:32
+                if a5 ~= 0 then
+                    addr @t1, k_ho_grants
+                    mem64[t0 + ipc.ChanMsgDesc.handles_ptr] = t1
+                    mem32[t0 + ipc.ChanMsgDesc.handles_len] = a5:32
+                else
+                    t1 = 0
+                    mem64[t0 + ipc.ChanMsgDesc.handles_ptr] = t1
+                    mem32[t0 + ipc.ChanMsgDesc.handles_len] = t1:32
+                end
+                t1 = 0
+                mem32[t0 + ipc.ChanMsgDesc.flags] = t1:32
+                mem32[t0 + ipc.ChanMsgDesc.pad] = t1:32
+
+                a0 = sc.SYS_CHAN_SEND
+                a1 := chan_h
+                addr @a2, k_ho_desc
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                r0 := r1
+            end
+            ret
+        end
+
+    // overseer_ho_recv_wait(arg0=chan_h, arg1=timeout_ms, arg2=out_h_buf, arg3=max_h) -> (ret0=packed(hcnt<<32|nbytes), ret1=err)
+    // Receives a 32B HandoverControlMsg into k_ho_msg_rx with bounded monotonic timeout (0% idle CPU via temporary Port!)
+    align 4
+    overseer_ho_recv_wait:
+        do
+            let chan_h @ abi.s0, dline @ abi.s1, hbuf @ abi.s2, hmax @ abi.s3, tmp_pt @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(werr: u64), align 16
+                chan_h := a0
+                dline := a1
+                hbuf := a2
+                hmax := a3
+                tmp_pt = 0
+
+                // Compute absolute deadline = now_ns + timeout_ms * 1_000_000
+                a0 = sc.SYS_CLOCK_MONOTONIC
+                a1 = 0
+                a2 = 0
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                movi @t1, 1000000
+                dline *= t1
+                dline += r0
+
+            .loop:
+                addr @t0, k_ho_desc
+                addr @t1, k_ho_msg_rx
+                mem64[t0 + ipc.ChanMsgDesc.bytes_ptr] = t1
+                t1 = handover.HandoverControlMsg.SIZE
+                mem32[t0 + ipc.ChanMsgDesc.bytes_len] = t1:32
+                mem64[t0 + ipc.ChanMsgDesc.handles_ptr] = hbuf
+                mem32[t0 + ipc.ChanMsgDesc.handles_len] = hmax:32
+                t1 = 0
+                mem32[t0 + ipc.ChanMsgDesc.flags] = t1:32
+                mem32[t0 + ipc.ChanMsgDesc.pad] = t1:32
+
+                a0 = sc.SYS_CHAN_RECV
+                a1 := chan_h
+                addr @a2, k_ho_desc
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                if r1 == err.OK then
+                    goto .done
+                end
+                t0 = err.ERR_AGAIN
+                if r1 ~= t0 then
+                    r0 = 0
+                    goto .done
+                end
+
+                // Create fresh ephemeral 4-slot Port, bind chan_h, wait with deadline, close Port
+                a0 = sc.SYS_PORT_CREATE
+                movi @a1, H_ROOT_JOB
+                a2 = 4
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    r0 = 0
+                    goto .done
+                end
+                tmp_pt := r0
+
+                a0 = sc.SYS_PORT_BIND
+                a1 := tmp_pt
+                a2 := chan_h
+                a3 = ipc.SIG_READABLE | ipc.SIG_PEER_CLOSED
+                a4 = 1
+                a5 = 0
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    mem64[stack + frame.werr] = r1
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := tmp_pt
+                    invoke usys.u_syscall5
+                    r0 = 0
+                    r1 = mem64[stack + frame.werr]
+                    goto .done
+                end
+
+                a0 = sc.SYS_PORT_WAIT
+                a1 := tmp_pt
+                addr @a2, k_ho_ev_buf
+                a3 = 1
+                a4 := dline
+                a5 = 0
+                invoke usys.u_syscall5
+                mem64[stack + frame.werr] = r1
+
+                a0 = sc.SYS_HANDLE_CLOSE
+                a1 := tmp_pt
+                invoke usys.u_syscall5
+
+                r1 = mem64[stack + frame.werr]
+                if r1 ~= err.OK then
+                    r0 = 0
+                    goto .done
+                end
+                goto .loop
+
+            .done:
+            end
+            ret
+        end
+
+    // overseer_spawn_storage_escrowed(arg0=img_h, arg1=earg, arg2=out_job_p, arg3=out_proc_p, arg4=out_ho_p) -> ret0=err
+    // Spawns storage.exe in its own bounded Job with GRANT_DUP of k_blk_dev_h (Slot 3) and all escrowed
+    // client server endpoints (Slot 4..6) + fresh dedicated handover control ChannelEnd (Slot 31)!
+    align 4
+    overseer_spawn_storage_escrowed:
+        do
+            let img_h @ abi.s0, earg @ abi.s1, job_h @ abi.s2, ho_ov @ abi.s3, ho_svc @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(out_j: u64, out_p: u64, out_ho: u64, res_e: u64, gcnt: u64, pair: u64[2]), align 16
+                img_h := a0
+                earg := a1
+                mem64[stack + frame.out_j] = a2
+                mem64[stack + frame.out_p] = a3
+                mem64[stack + frame.out_ho] = a4
+                job_h = 0
+                ho_ov = 0
+                ho_svc = 0
+                t0 = err.ERR_INVAL
+                mem64[stack + frame.res_e] = t0
+
+                if img_h == 0 then
+                    goto .fail
+                end
+                addr @t0, k_blk_dev_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    goto .fail
+                end
+                addr @t0, k_stor_escrow_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    goto .fail
+                end
+
+                // Dedicated handover control channel pair: (ho_ov <-> storage.exe Slot 31)
+                a0 = sc.SYS_CHAN_CREATE
+                movi @a1, H_ROOT_JOB
+                a2 = 16
+                a3 = 0
+                addr_stack @a4, frame.pair
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res_e] = r1
+                    goto .fail
+                end
+                addr_stack @t0, frame.pair
+                ho_ov = mem64[t0 + 0]
+                ho_svc = mem64[t0 + 8]
+
+                a0 = sc.SYS_JOB_CREATE
+                movi @a1, H_ROOT_JOB
+                a2 = 0
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res_e] = r1
+                    goto .fail
+                end
+                job_h := r0
+
+                movi @a0, 33554432                      // 32..256 MiB RAM-scaled cap for storage.exe
+                a1 = 3
+                movi @a2, 268435456
+                invoke overseer_scale_quota
+                addr @t0, quota_buf
+                mem64[t0 + st.JobQuotaDesc.mem_limit] = r0
+                t1 = 100
+                mem32[t0 + st.JobQuotaDesc.cpu_weight] = t1:32
+                t1 = 128
+                mem32[t0 + st.JobQuotaDesc.max_handles] = t1:32
+                t1 = 0
+                mem64[t0 + st.JobQuotaDesc.cpu_mask] = t1
+                mem64[t0 + st.JobQuotaDesc.flags] = t1
+                a0 = sc.SYS_JOB_SET_QUOTA
+                a1 := job_h
+                addr @a2, quota_buf
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res_e] = r1
+                    goto .fail
+                end
+
+                // Build grants: Slot 3=blk (DUP), Slot 4=k_stor_escrow_h (DUP), optional Slot 5/6 (DUP), Slot 31=ho_svc (MOVE)
+                addr @t0, grants_buf
+                addr @a0, k_blk_dev_h
+                t1 = mem64[a0]
+                mem64[t0 + st.HandleGrant.src_handle] = t1
+                t1 = 3
+                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                movi @t1, typ.RIGHT_ALL
+                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                t1 = 0
+                mem32[t0 + st.HandleGrant.flags] = t1:32
+                mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                t0 += st.HandleGrant.SIZE
+                addr @a0, k_stor_escrow_h
+                t1 = mem64[a0]
+                mem64[t0 + st.HandleGrant.src_handle] = t1
+                t1 = 4
+                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                movi @t1, typ.RIGHT_ALL
+                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                t1 = 0                                  // GRANT_DUP: escrow ref_count >= 1!
+                mem32[t0 + st.HandleGrant.flags] = t1:32
+                mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                t1 = 2
+                mem64[stack + frame.gcnt] = t1
+
+                addr @a0, k_stor_shell_escrow_h
+                a1 = mem64[a0]
+                if a1 ~= 0 then
+                    t0 += st.HandleGrant.SIZE
+                    mem64[t0 + st.HandleGrant.src_handle] = a1
+                    t1 = 5
+                    mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                    movi @t1, typ.RIGHT_ALL
+                    mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                    t1 = 0                              // GRANT_DUP: shell GFS escrow!
+                    mem32[t0 + st.HandleGrant.flags] = t1:32
+                    mem32[t0 + st.HandleGrant.pad] = t1:32
+                    t1 = mem64[stack + frame.gcnt]
+                    t1 += 1
+                    mem64[stack + frame.gcnt] = t1
+                end
+
+                addr @a0, k_stor_ray_escrow_h
+                a1 = mem64[a0]
+                if a1 ~= 0 then
+                    t0 += st.HandleGrant.SIZE
+                    mem64[t0 + st.HandleGrant.src_handle] = a1
+                    t1 = 6
+                    mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                    movi @t1, typ.RIGHT_ALL
+                    mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                    t1 = 0                              // GRANT_DUP: emerald GFS escrow!
+                    mem32[t0 + st.HandleGrant.flags] = t1:32
+                    mem32[t0 + st.HandleGrant.pad] = t1:32
+                    t1 = mem64[stack + frame.gcnt]
+                    t1 += 1
+                    mem64[stack + frame.gcnt] = t1
+                end
+
+                t0 += st.HandleGrant.SIZE
+                mem64[t0 + st.HandleGrant.src_handle] = ho_svc
+                t1 = 31                                 // H_STORAGE_HANDOVER
+                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                movi @t1, typ.RIGHT_ALL
+                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                t1 = st.GRANT_MOVE
+                mem32[t0 + st.HandleGrant.flags] = t1:32
+                t1 = 0
+                mem32[t0 + st.HandleGrant.pad] = t1:32
+                t1 = mem64[stack + frame.gcnt]
+                t1 += 1
+                mem64[stack + frame.gcnt] = t1
+
+                addr @t0, desc_buf
+                addr @t1, grants_buf
+                mem64[t0 + st.ProcSpawnDesc.grants_ptr] = t1
+                t1 = mem64[stack + frame.gcnt]
+                mem32[t0 + st.ProcSpawnDesc.grants_len] = t1:32
+                t1 = 0
+                mem32[t0 + st.ProcSpawnDesc.flags] = t1:32
+                mem64[t0 + st.ProcSpawnDesc.entry_arg] = earg
+                movi @t1, 65536
+                mem64[t0 + st.ProcSpawnDesc.stack_bytes] = t1
+                t1 = 0
+                mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
+                mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
+                mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
+                mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
+                mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
+
+                a0 = sc.SYS_PROC_SPAWN
+                a1 := job_h
+                a2 := img_h
+                addr @a3, desc_buf
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res_e] = r1
+                    goto .fail
+                end
+                ho_svc = 0                              // GRANT_MOVE consumed
+
+                t0 = mem64[stack + frame.out_j]
+                mem64[t0] = job_h
+                t0 = mem64[stack + frame.out_p]
+                mem64[t0] = r0
+                t0 = mem64[stack + frame.out_ho]
+                mem64[t0] = ho_ov
+                r0 = err.OK
+                goto .done
+
+            .fail:
+                if ho_ov ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := ho_ov
+                    invoke usys.u_syscall5
+                end
+                if ho_svc ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := ho_svc
+                    invoke usys.u_syscall5
+                end
+                if job_h ~= 0 then
+                    a0 = sc.SYS_JOB_KILL
+                    a1 := job_h
+                    invoke usys.u_syscall5
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := job_h
+                    invoke usys.u_syscall5
+                end
+                r0 = mem64[stack + frame.res_e]
+            .done:
+            end
+            ret
+        end
+
+    // overseer_spawn_network_escrowed(arg0=img_h, arg1=earg, arg2=out_job_p, arg3=out_proc_p, arg4=out_ho_p) -> ret0=err
+    // Spawns network.exe in its own bounded Job with GRANT_DUP of k_net_dev_h (Slot 3) and escrowed
+    // k_net_escrow_a_h (Slot 4) + k_net_escrow_s_h (Slot 5) + dedicated handover control channel (Slot 6)!
+    align 4
+    overseer_spawn_network_escrowed:
+        do
+            let img_h @ abi.s0, earg @ abi.s1, job_h @ abi.s2, ho_ov @ abi.s3, ho_svc @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(out_j: u64, out_p: u64, out_ho: u64, res_e: u64, pair: u64[2]), align 16
+                img_h := a0
+                earg := a1
+                mem64[stack + frame.out_j] = a2
+                mem64[stack + frame.out_p] = a3
+                mem64[stack + frame.out_ho] = a4
+                job_h = 0
+                ho_ov = 0
+                ho_svc = 0
+                t0 = err.ERR_INVAL
+                mem64[stack + frame.res_e] = t0
+
+                if img_h == 0 then
+                    goto .fail
+                end
+                addr @t0, k_net_dev_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    goto .fail
+                end
+                addr @t0, k_net_escrow_a_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    goto .fail
+                end
+                addr @t0, k_net_escrow_s_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    goto .fail
+                end
+
+                // Dedicated handover control channel pair: (ho_ov <-> network.exe Slot 6)
+                a0 = sc.SYS_CHAN_CREATE
+                movi @a1, H_ROOT_JOB
+                a2 = 16
+                a3 = 0
+                addr_stack @a4, frame.pair
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res_e] = r1
+                    goto .fail
+                end
+                addr_stack @t0, frame.pair
+                ho_ov = mem64[t0 + 0]
+                ho_svc = mem64[t0 + 8]
+
+                a0 = sc.SYS_JOB_CREATE
+                movi @a1, H_ROOT_JOB
+                a2 = 0
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res_e] = r1
+                    goto .fail
+                end
+                job_h := r0
+
+                movi @a0, 16777216                      // 16..256 MiB RAM-scaled cap for network.exe
+                a1 = 4
+                movi @a2, 268435456
+                invoke overseer_scale_quota
+                addr @t0, quota_buf
+                mem64[t0 + st.JobQuotaDesc.mem_limit] = r0
+                t1 = 100
+                mem32[t0 + st.JobQuotaDesc.cpu_weight] = t1:32
+                t1 = 64
+                mem32[t0 + st.JobQuotaDesc.max_handles] = t1:32
+                t1 = 0
+                mem64[t0 + st.JobQuotaDesc.cpu_mask] = t1
+                mem64[t0 + st.JobQuotaDesc.flags] = t1
+                a0 = sc.SYS_JOB_SET_QUOTA
+                a1 := job_h
+                addr @a2, quota_buf
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res_e] = r1
+                    goto .fail
+                end
+
+                // HandleGrant[4]:
+                //   Slot 3 = k_net_dev_h      (GRANT_DUP)
+                //   Slot 4 = k_net_escrow_a_h (GRANT_DUP — escrowed!)
+                //   Slot 5 = k_net_escrow_s_h (GRANT_DUP — escrowed!)
+                //   Slot 6 = ho_svc           (GRANT_MOVE — H_NETD_HANDOVER)
+                addr @t0, grants_buf
+                addr @a0, k_net_dev_h
+                t1 = mem64[a0]
+                mem64[t0 + st.HandleGrant.src_handle] = t1
+                t1 = 3
+                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                movi @t1, typ.RIGHT_ALL
+                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                t1 = 0
+                mem32[t0 + st.HandleGrant.flags] = t1:32
+                mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                t0 += st.HandleGrant.SIZE
+                addr @a0, k_net_escrow_a_h
+                t1 = mem64[a0]
+                mem64[t0 + st.HandleGrant.src_handle] = t1
+                t1 = 4
+                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                movi @t1, typ.RIGHT_ALL
+                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                t1 = 0
+                mem32[t0 + st.HandleGrant.flags] = t1:32
+                mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                t0 += st.HandleGrant.SIZE
+                addr @a0, k_net_escrow_s_h
+                t1 = mem64[a0]
+                mem64[t0 + st.HandleGrant.src_handle] = t1
+                t1 = 5
+                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                movi @t1, typ.RIGHT_ALL
+                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                t1 = 0
+                mem32[t0 + st.HandleGrant.flags] = t1:32
+                mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                t0 += st.HandleGrant.SIZE
+                mem64[t0 + st.HandleGrant.src_handle] = ho_svc
+                t1 = 6
+                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                movi @t1, typ.RIGHT_ALL
+                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                t1 = st.GRANT_MOVE
+                mem32[t0 + st.HandleGrant.flags] = t1:32
+                t1 = 0
+                mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                addr @t0, desc_buf
+                addr @t1, grants_buf
+                mem64[t0 + st.ProcSpawnDesc.grants_ptr] = t1
+                t1 = 4
+                mem32[t0 + st.ProcSpawnDesc.grants_len] = t1:32
+                t1 = 0
+                mem32[t0 + st.ProcSpawnDesc.flags] = t1:32
+                mem64[t0 + st.ProcSpawnDesc.entry_arg] = earg
+                movi @t1, 32768
+                mem64[t0 + st.ProcSpawnDesc.stack_bytes] = t1
+                t1 = 0
+                mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
+                mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
+                mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
+                mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
+                mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
+
+                a0 = sc.SYS_PROC_SPAWN
+                a1 := job_h
+                a2 := img_h
+                addr @a3, desc_buf
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res_e] = r1
+                    goto .fail
+                end
+                ho_svc = 0
+
+                t0 = mem64[stack + frame.out_j]
+                mem64[t0] = job_h
+                t0 = mem64[stack + frame.out_p]
+                mem64[t0] = r0
+                t0 = mem64[stack + frame.out_ho]
+                mem64[t0] = ho_ov
+                r0 = err.OK
+                goto .done
+
+            .fail:
+                if ho_ov ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := ho_ov
+                    invoke usys.u_syscall5
+                end
+                if ho_svc ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := ho_svc
+                    invoke usys.u_syscall5
+                end
+                if job_h ~= 0 then
+                    a0 = sc.SYS_JOB_KILL
+                    a1 := job_h
+                    invoke usys.u_syscall5
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := job_h
+                    invoke usys.u_syscall5
+                end
+                r0 = mem64[stack + frame.res_e]
+            .done:
+            end
+            ret
+        end
+
+    // overseer_upgrade_network(arg0=path_ptr, arg1=path_len) -> ret0=err.OK or negative err
+    // Executes 2-phase escrowed baton-pass live handover for network.exe (Guardrail 1 + pre-commit rollback!)
+    align 4
+    overseer_upgrade_network:
+        do
+            let new_img @ abi.s0, own_img @ abi.s1, next_ep @ abi.s2, blob_h @ abi.s3, sock_got @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(new_job: u64, new_proc: u64, new_ho: u64, blob_len: u64, sock_tot: u64, sent_s: u64, quiesced: u64, idx: u64, bcnt: u64, dup_blob: u64), align 16
+                new_img = 0
+                own_img = 0
+                blob_h = 0
+                sock_got = 0
+                t0 = 0
+                mem64[stack + frame.new_job] = t0
+                mem64[stack + frame.new_proc] = t0
+                mem64[stack + frame.new_ho] = t0
+                mem64[stack + frame.blob_len] = t0
+                mem64[stack + frame.sock_tot] = t0
+                mem64[stack + frame.sent_s] = t0
+                mem64[stack + frame.quiesced] = t0
+                mem64[stack + frame.dup_blob] = t0
+
+                // Verify active network.exe + handover channel exist
+                addr @t0, k_netd_proc_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+                addr @t0, k_net_ho_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+
+                // 1. Stage new sealed exec image (explicit GFS path, else /System/Services/network.exe, else self-swap k_netd_img_h)
+                if a1 ~= 0 then
+                    invoke overseer_load_gfs_gex
+                    if r0 == 0 then
+                        r0 = err.ERR_NOT_FOUND
+                        goto .done
+                    end
+                    new_img := r0
+                    own_img = 1
+                else
+                    addr @a0, str_gfs_svc_net
+                    a1 = 27
+                    invoke overseer_load_gfs_gex
+                    if r0 ~= 0 then
+                        new_img := r0
+                        own_img = 1
+                    else
+                        addr @t0, k_netd_img_h
+                        new_img = mem64[t0]
+                        own_img = 0
+                    end
+                end
+                if new_img == 0 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+
+                addr @t0, k_net_epoch
+                next_ep = mem64[t0]
+                next_ep += 1
+
+                // 2. Spawn standby v(N+1) with entry_arg=100 BEFORE quiescing v(N)!
+                a0 := new_img
+                a1 = 100
+                addr_stack @a2, frame.new_job
+                addr_stack @a3, frame.new_proc
+                addr_stack @a4, frame.new_ho
+                invoke overseer_spawn_network_escrowed
+                if r0 ~= err.OK then
+                    goto .abort_clean
+                end
+
+                // 3. Quiesce & checkpoint active v(N): send HO_OP_PREPARE
+                addr @t0, k_net_ho_h
+                a0 = mem64[t0]
+                a1 = handover.HO_OP_PREPARE
+                a2 = 0
+                a3 := next_ep
+                a4 = 0
+                a5 = 0
+                invoke overseer_ho_send
+                if r0 ~= err.OK then
+                    goto .abort_clean
+                end
+
+                addr @t0, k_net_ho_h
+                a0 = mem64[t0]
+                movi @a1, 3000
+                addr @a2, k_ho_rx_h
+                a3 = 8
+                invoke overseer_ho_recv_wait
+                if r1 ~= err.OK then
+                    goto .abort_clean
+                end
+                t0 := r0
+                movi @t1, 0xffffffff
+                t0 &= t1
+                t1 := r0
+                t1 >>= 32
+                if t0 <u handover.HandoverControlMsg.SIZE then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                    goto .abort_clean
+                end
+                addr @a0, k_ho_msg_rx
+                a1:32 = mem32[a0 + handover.HandoverControlMsg.magic]
+                movi @a2:32, handover.HANDOVER_MAGIC
+                if a1:32 ~= a2:32 then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                    goto .abort_clean
+                end
+                a1:32 = mem32[a0 + handover.HandoverControlMsg.op]
+                if a1:32 ~= handover.HO_OP_CHECKPOINT_OK then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                    goto .abort_clean
+                end
+                if t1 == 0 then
+                    goto .abort_clean
+                end
+
+                // v(N) is now quiesced waiting for HO_OP_RESUME_LOCAL or HO_OP_RETIRE!
+                a1 = 1
+                mem64[stack + frame.quiesced] = a1
+
+                a1:32 = mem32[a0 + handover.HandoverControlMsg.flags]
+                mem64[stack + frame.sock_tot] = a1
+                a1 = mem64[a0 + handover.HandoverControlMsg.aux]
+                mem64[stack + frame.blob_len] = a1
+
+                // Stash primary socket handles k_ho_rx_h[1..hcnt-1] into k_ho_sock_h[]
+                a2 = 1
+                while a2 <u t1 do
+                    addr @a3, k_ho_rx_h
+                    a4 := a2
+                    a4 <<= 3
+                    a5 = mem64[a3 + a4]
+                    a0 = 0
+                    mem64[a3 + a4] = a0
+                    if sock_got <u 64 then
+                        addr @a3, k_ho_sock_h
+                        a4 := sock_got
+                        a4 <<= 3
+                        mem64[a3 + a4] = a5
+                        sock_got += 1
+                    elseif a5 ~= 0 then
+                        mem64[stack + frame.idx] = a2
+                        mem64[stack + frame.bcnt] = t1
+                        a0 = sc.SYS_HANDLE_CLOSE
+                        a1 := a5
+                        invoke usys.u_syscall5
+                        a2 = mem64[stack + frame.idx]
+                        t1 = mem64[stack + frame.bcnt]
+                    end
+                    a2 += 1
+                end
+
+                // Clone received sealed RO HandoverBlob into H_ROOT_JOB (gives RIGHT_DUP & independent lifetime!)
+                addr @a3, k_ho_rx_h
+                a0 = mem64[a3 + 0]
+                a1 = 0
+                mem64[a3 + 0] = a1
+                mem64[stack + frame.idx] = a0           // save raw blob handle to close after clone
+                a1 = mem64[stack + frame.blob_len]
+                invoke overseer_clone_ro_vmo
+                blob_h := r0
+                a0 = sc.SYS_HANDLE_CLOSE
+                a1 = mem64[stack + frame.idx]
+                invoke usys.u_syscall5
+                if blob_h == 0 then
+                    goto .abort_resume
+                end
+
+                // Drain any companion HO_OP_CHECKPOINT_OK socket handle batches if sock_tot > sock_got
+            .rx_sock_batches:
+                t0 = mem64[stack + frame.sock_tot]
+                if sock_got <u t0 then
+                    addr @t0, k_net_ho_h
+                    a0 = mem64[t0]
+                    movi @a1, 2000
+                    addr @a2, k_ho_rx_h
+                    a3 = 8
+                    invoke overseer_ho_recv_wait
+                    if r1 ~= err.OK then
+                        goto .abort_resume
+                    end
+                    t1 := r0
+                    t1 >>= 32
+                    if t1 == 0 then
+                        goto .abort_resume
+                    end
+                    a2 = 0
+                    while a2 <u t1 do
+                        addr @a3, k_ho_rx_h
+                        a4 := a2
+                        a4 <<= 3
+                        a5 = mem64[a3 + a4]
+                        a0 = 0
+                        mem64[a3 + a4] = a0
+                        if sock_got <u 64 then
+                            addr @a3, k_ho_sock_h
+                            a4 := sock_got
+                            a4 <<= 3
+                            mem64[a3 + a4] = a5
+                            sock_got += 1
+                        elseif a5 ~= 0 then
+                            mem64[stack + frame.idx] = a2
+                            mem64[stack + frame.bcnt] = t1
+                            a0 = sc.SYS_HANDLE_CLOSE
+                            a1 := a5
+                            invoke usys.u_syscall5
+                            a2 = mem64[stack + frame.idx]
+                            t1 = mem64[stack + frame.bcnt]
+                        end
+                        a2 += 1
+                    end
+                    goto .rx_sock_batches
+                end
+
+                // 4. Cutover: revoke NIC lease (best-effort), duplicate blob_h, send HO_OP_ACTIVATE to v(N+1)!
+                a0 = sc.SYS_DEV_LEASE_REVOKE
+                addr @t0, k_net_dev_h
+                a1 = mem64[t0]
+                a2 = 0
+                invoke usys.u_syscall5
+
+                a0 = sc.SYS_HANDLE_DUP
+                a1 := blob_h
+                movi @a2, typ.RIGHT_READ | typ.RIGHT_MAP | typ.RIGHT_INSPECT | typ.RIGHT_TRANSFER
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    goto .abort_resume
+                end
+                mem64[stack + frame.dup_blob] = r0
+
+                // Fill primary HO_OP_ACTIVATE grants: [0]=dup_blob, [1..min(7, sock_got)]=sockets
+                addr @t0, k_ho_grants
+                mem64[t0 + st.HandleGrant.src_handle] = r0
+                t1 = 0
+                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                movi @t1, typ.RIGHT_READ | typ.RIGHT_MAP | typ.RIGHT_INSPECT | typ.RIGHT_TRANSFER
+                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                t1 = st.GRANT_MOVE
+                mem32[t0 + st.HandleGrant.flags] = t1:32
+                t1 = 0
+                mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                a3 := sock_got
+                if a3 >u 7 then
+                    a3 = 7
+                end
+                mem64[stack + frame.bcnt] = a3
+                a2 = 0
+                while a2 <u a3 do
+                    t0 += st.HandleGrant.SIZE
+                    addr @a4, k_ho_sock_h
+                    a5 := a2
+                    a5 <<= 3
+                    t1 = mem64[a4 + a5]
+                    mem64[t0 + st.HandleGrant.src_handle] = t1
+                    t1 = 0
+                    mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                    movi @t1, typ.RIGHT_ALL
+                    mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                    t1 = st.GRANT_MOVE
+                    mem32[t0 + st.HandleGrant.flags] = t1:32
+                    t1 = 0
+                    mem32[t0 + st.HandleGrant.pad] = t1:32
+                    a2 += 1
+                end
+
+                a0 = mem64[stack + frame.new_ho]
+                a1 = handover.HO_OP_ACTIVATE
+                a2 := sock_got
+                a3 := next_ep
+                a4 = mem64[stack + frame.blob_len]
+                a5 = mem64[stack + frame.bcnt]
+                a5 += 1
+                invoke overseer_ho_send
+                if r0 ~= err.OK then
+                    goto .abort_resume
+                end
+                // Primary GRANT_MOVE succeeded: dup_blob & first bcnt sockets consumed!
+                t0 = 0
+                mem64[stack + frame.dup_blob] = t0
+                t0 = mem64[stack + frame.bcnt]
+                mem64[stack + frame.sent_s] = t0
+
+                // Send companion HO_OP_ACTIVATE socket handle batches if sock_got > sent_s
+            .tx_sock_batches:
+                t0 = mem64[stack + frame.sent_s]
+                if t0 <u sock_got then
+                    a3 := sock_got
+                    a3 -= t0
+                    if a3 >u 8 then
+                        a3 = 8
+                    end
+                    mem64[stack + frame.bcnt] = a3
+                    addr @a1, k_ho_grants
+                    a2 = 0
+                    while a2 <u a3 do
+                        addr @a4, k_ho_sock_h
+                        a5 := t0
+                        a5 += a2
+                        a5 <<= 3
+                        t1 = mem64[a4 + a5]
+                        mem64[a1 + st.HandleGrant.src_handle] = t1
+                        t1 = 0
+                        mem32[a1 + st.HandleGrant.dst_slot] = t1:32
+                        movi @t1, typ.RIGHT_ALL
+                        mem32[a1 + st.HandleGrant.rights_mask] = t1:32
+                        t1 = st.GRANT_MOVE
+                        mem32[a1 + st.HandleGrant.flags] = t1:32
+                        t1 = 0
+                        mem32[a1 + st.HandleGrant.pad] = t1:32
+                        a1 += st.HandleGrant.SIZE
+                        a2 += 1
+                    end
+                    a0 = mem64[stack + frame.new_ho]
+                    a1 = handover.HO_OP_ACTIVATE
+                    a2 := sock_got
+                    a3 := next_ep
+                    a4 = mem64[stack + frame.sent_s]
+                    a5 = mem64[stack + frame.bcnt]
+                    invoke overseer_ho_send
+                    if r0 ~= err.OK then
+                        goto .abort_resume
+                    end
+                    t0 = mem64[stack + frame.sent_s]
+                    t1 = mem64[stack + frame.bcnt]
+                    t0 += t1
+                    mem64[stack + frame.sent_s] = t0
+                    goto .tx_sock_batches
+                end
+
+                // Wait for HO_OP_READY from v(N+1) (bounded 3000 ms!)
+                a0 = mem64[stack + frame.new_ho]
+                movi @a1, 3000
+                addr @a2, k_ho_rx_h
+                a3 = 8
+                invoke overseer_ho_recv_wait
+                if r1 ~= err.OK then
+                    goto .abort_resume
+                end
+                t1 := r0
+                t1 >>= 32
+                if t1 ~= 0 then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                end
+                addr @a0, k_ho_msg_rx
+                a1:32 = mem32[a0 + handover.HandoverControlMsg.op]
+                if a1:32 ~= handover.HO_OP_READY then
+                    goto .abort_resume
+                end
+
+                // 5. Liveness probe: HO_OP_PING -> HO_OP_PONG on v(N+1)
+                a0 = mem64[stack + frame.new_ho]
+                a1 = handover.HO_OP_PING
+                a2 = 0
+                a3 := next_ep
+                a4 = 0
+                a5 = 0
+                invoke overseer_ho_send
+                if r0 ~= err.OK then
+                    goto .abort_resume
+                end
+                a0 = mem64[stack + frame.new_ho]
+                movi @a1, 2000
+                addr @a2, k_ho_rx_h
+                a3 = 8
+                invoke overseer_ho_recv_wait
+                if r1 ~= err.OK then
+                    goto .abort_resume
+                end
+                t1 := r0
+                t1 >>= 32
+                if t1 ~= 0 then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                end
+                addr @a0, k_ho_msg_rx
+                a1:32 = mem32[a0 + handover.HandoverControlMsg.op]
+                if a1:32 ~= handover.HO_OP_PONG then
+                    goto .abort_resume
+                end
+
+                // 6. Commit cutover & enter probation!
+                // Unbind old v(N) proc from pt_h BEFORE retiring so no stale SIG_PROC_TERMINATED fires!
+                addr @t0, k_netd_proc_h
+                a0 = mem64[t0]
+                a1 = 5
+                invoke overseer_unbind_proc
+
+                addr @t0, k_net_ho_h
+                a0 = mem64[t0]
+                a1 = handover.HO_OP_RETIRE
+                a2 = 0
+                a3 := next_ep
+                a4 = 0
+                a5 = 0
+                invoke overseer_ho_send
+
+                addr @a0, k_net_ho_h
+                invoke overseer_close_h
+                addr @a0, k_netd_job_h
+                addr @a1, k_netd_proc_h
+                invoke overseer_kill_job
+
+                // Retain sealed HandoverBlob in k_net_blob_h (closing prior blob)
+                addr @a0, k_net_blob_h
+                invoke overseer_close_h
+                addr @t0, k_net_blob_h
+                mem64[t0] = blob_h
+                addr @t0, k_net_blob_len
+                t1 = mem64[stack + frame.blob_len]
+                mem64[t0] = t1
+                addr @t0, k_net_blob_socks
+                mem64[t0] = sock_got
+
+                // Retain previous image in k_net_prev_img_h for probation rollback!
+                addr @t0, k_net_prev_img_h
+                a1 = mem64[t0]
+                if a1 ~= 0 then
+                    addr @a2, k_net_initrd_img_h
+                    t1 = mem64[a2]
+                    if a1 ~= t1 then
+                        addr @a2, k_netd_img_h
+                        t1 = mem64[a2]
+                        if a1 ~= t1 then
+                            a0 = sc.SYS_HANDLE_CLOSE
+                            invoke usys.u_syscall5
+                        end
+                    end
+                end
+                addr @t0, k_netd_img_h
+                t1 = mem64[t0]
+                addr @a0, k_net_prev_img_h
+                mem64[a0] = t1
+                mem64[t0] = new_img
+
+                // Install v(N+1) as active & enter probation
+                addr @t0, k_netd_job_h
+                t1 = mem64[stack + frame.new_job]
+                mem64[t0] = t1
+                addr @t0, k_netd_proc_h
+                t1 = mem64[stack + frame.new_proc]
+                mem64[t0] = t1
+                addr @t0, k_net_ho_h
+                t1 = mem64[stack + frame.new_ho]
+                mem64[t0] = t1
+                addr @t0, k_net_epoch
+                mem64[t0] = next_ep
+                addr @t0, k_net_probation
+                t1 = 1
+                mem64[t0] = t1
+
+                a0 = mem64[stack + frame.new_proc]
+                a1 = 5
+                invoke overseer_bind_proc
+
+                r0 = err.OK
+                goto .done
+
+            .abort_resume:
+                // Kill failed standby v(N+1), close temporary resources, and resume v(N) locally!
+                a1 = mem64[stack + frame.dup_blob]
+                if a1 ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    invoke usys.u_syscall5
+                end
+                addr @a0, k_ho_sock_h
+                a1 = mem64[stack + frame.sent_s]
+                a2 := sock_got
+                invoke overseer_close_h_array
+                if blob_h ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := blob_h
+                    invoke usys.u_syscall5
+                end
+                a1 = mem64[stack + frame.new_ho]
+                if a1 ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    invoke usys.u_syscall5
+                    t0 = 0
+                    mem64[stack + frame.new_ho] = t0
+                end
+                addr_stack @a0, frame.new_job
+                addr_stack @a1, frame.new_proc
+                invoke overseer_kill_job
+
+                t0 = mem64[stack + frame.quiesced]
+                if t0 ~= 0 then
+                    a0 = sc.SYS_DEV_LEASE_REVOKE
+                    addr @t0, k_net_dev_h
+                    a1 = mem64[t0]
+                    a2 = 0
+                    invoke usys.u_syscall5
+
+                    addr @t0, k_net_ho_h
+                    a0 = mem64[t0]
+                    a1 = handover.HO_OP_RESUME_LOCAL
+                    a2 = 0
+                    a3 := next_ep
+                    a4 = 0
+                    a5 = 0
+                    invoke overseer_ho_send
+
+                    addr @t0, k_net_ho_h
+                    a0 = mem64[t0]
+                    movi @a1, 2000
+                    addr @a2, k_ho_rx_h
+                    a3 = 8
+                    invoke overseer_ho_recv_wait
+                    if r1 == err.OK then
+                        t1 := r0
+                        t1 >>= 32
+                        if t1 ~= 0 then
+                            addr @a0, k_ho_rx_h
+                            a1 = 0
+                            a2 := t1
+                            invoke overseer_close_h_array
+                        end
+                    end
+                end
+                if own_img ~= 0 then
+                    if new_img ~= 0 then
+                        a0 = sc.SYS_HANDLE_CLOSE
+                        a1 := new_img
+                        invoke usys.u_syscall5
+                    end
+                end
+                r0 = err.ERR_INVAL
+                goto .done
+
+            .abort_clean:
+                a1 = mem64[stack + frame.new_ho]
+                if a1 ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    invoke usys.u_syscall5
+                end
+                addr_stack @a0, frame.new_job
+                addr_stack @a1, frame.new_proc
+                invoke overseer_kill_job
+                if own_img ~= 0 then
+                    if new_img ~= 0 then
+                        a0 = sc.SYS_HANDLE_CLOSE
+                        a1 := new_img
+                        invoke usys.u_syscall5
+                    end
+                end
+                r0 = err.ERR_INVAL
+            .done:
+            end
+            ret
+        end
+
+    // overseer_upgrade_storage(arg0=path_ptr, arg1=path_len) -> ret0=err.OK or negative err
+    // Pre-stages new storage.exe into sealed RAM VmObj BEFORE quiescing v(N), then executes 2-phase
+    // escrowed baton-pass (entry_arg=2, Slot 31 H_STORAGE_HANDOVER) with HO_OP_RESUME_LOCAL rollback!
+    align 4
+    overseer_upgrade_storage:
+        do
+            let new_img @ abi.s0, own_img @ abi.s1, next_ep @ abi.s2, blob_h @ abi.s3, quiesced @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(new_job: u64, new_proc: u64, new_ho: u64, blob_len: u64, dup_blob: u64, raw_blob: u64), align 16
+                new_img = 0
+                own_img = 0
+                blob_h = 0
+                quiesced = 0
+                t0 = 0
+                mem64[stack + frame.new_job] = t0
+                mem64[stack + frame.new_proc] = t0
+                mem64[stack + frame.new_ho] = t0
+                mem64[stack + frame.blob_len] = t0
+                mem64[stack + frame.dup_blob] = t0
+
+                addr @t0, k_storage_proc_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+                addr @t0, k_stor_ho_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+
+                // 1. Pre-stage new storage.exe in sealed RAM VmObj BEFORE sending HO_OP_PREPARE!
+                if a1 ~= 0 then
+                    invoke overseer_load_gfs_gex
+                    if r0 == 0 then
+                        r0 = err.ERR_NOT_FOUND
+                        goto .done
+                    end
+                    new_img := r0
+                    own_img = 1
+                else
+                    addr @a0, str_gfs_svc_stor
+                    a1 = 27
+                    invoke overseer_load_gfs_gex
+                    if r0 ~= 0 then
+                        new_img := r0
+                        own_img = 1
+                    else
+                        addr @t0, k_storage_img_h
+                        new_img = mem64[t0]
+                        own_img = 0
+                    end
+                end
+                if new_img == 0 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+
+                addr @t0, k_stor_epoch
+                next_ep = mem64[t0]
+                next_ep += 1
+
+                // 2. Spawn standby storage.exe v(N+1) (entry_arg = 2) with escrowed client endpoints!
+                a0 := new_img
+                a1 = 2
+                addr_stack @a2, frame.new_job
+                addr_stack @a3, frame.new_proc
+                addr_stack @a4, frame.new_ho
+                invoke overseer_spawn_storage_escrowed
+                if r0 ~= err.OK then
+                    goto .abort_clean
+                end
+
+                // 3. Quiesce & flush v(N): send HO_OP_PREPARE
+                addr @t0, k_stor_ho_h
+                a0 = mem64[t0]
+                a1 = handover.HO_OP_PREPARE
+                a2 = 0
+                a3 := next_ep
+                a4 = 0
+                a5 = 0
+                invoke overseer_ho_send
+                if r0 ~= err.OK then
+                    goto .abort_clean
+                end
+
+                addr @t0, k_stor_ho_h
+                a0 = mem64[t0]
+                movi @a1, 5000
+                addr @a2, k_ho_rx_h
+                a3 = 8
+                invoke overseer_ho_recv_wait
+                if r1 ~= err.OK then
+                    goto .abort_clean
+                end
+                t0 := r0
+                movi @t1, 0xffffffff
+                t0 &= t1
+                t1 := r0
+                t1 >>= 32
+                if t0 <u handover.HandoverControlMsg.SIZE then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                    goto .abort_clean
+                end
+                addr @a0, k_ho_msg_rx
+                a1:32 = mem32[a0 + handover.HandoverControlMsg.magic]
+                movi @a2:32, handover.HANDOVER_MAGIC
+                if a1:32 ~= a2:32 then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                    goto .abort_clean
+                end
+                a1:32 = mem32[a0 + handover.HandoverControlMsg.op]
+                if a1:32 ~= handover.HO_OP_CHECKPOINT_OK then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                    goto .abort_clean
+                end
+                if t1 == 0 then
+                    goto .abort_clean
+                end
+
+                quiesced = 1
+                a1 = mem64[a0 + handover.HandoverControlMsg.aux]
+                mem64[stack + frame.blob_len] = a1
+
+                // Close any unexpected extra handles beyond [0]
+                if t1 >u 1 then
+                    addr @a0, k_ho_rx_h
+                    a1 = 1
+                    a2 := t1
+                    invoke overseer_close_h_array
+                end
+
+                // Clone sealed RO HandoverBlob into H_ROOT_JOB so it outlives both v(N) and v(N+1)!
+                addr @a3, k_ho_rx_h
+                a0 = mem64[a3 + 0]
+                t1 = 0
+                mem64[a3 + 0] = t1
+                mem64[stack + frame.raw_blob] = a0
+                a1 = mem64[stack + frame.blob_len]
+                invoke overseer_clone_ro_vmo
+                blob_h := r0
+                a0 = sc.SYS_HANDLE_CLOSE
+                a1 = mem64[stack + frame.raw_blob]
+                invoke usys.u_syscall5
+                if blob_h == 0 then
+                    goto .abort_resume
+                end
+
+                // 4. Cutover: duplicate blob_h and send HO_OP_ACTIVATE to standby v(N+1)!
+                a0 = sc.SYS_HANDLE_DUP
+                a1 := blob_h
+                movi @a2, typ.RIGHT_READ | typ.RIGHT_MAP | typ.RIGHT_INSPECT | typ.RIGHT_TRANSFER
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    goto .abort_resume
+                end
+                mem64[stack + frame.dup_blob] = r0
+
+                addr @t0, k_ho_grants
+                mem64[t0 + st.HandleGrant.src_handle] = r0
+                t1 = 0
+                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                movi @t1, typ.RIGHT_READ | typ.RIGHT_MAP | typ.RIGHT_INSPECT | typ.RIGHT_TRANSFER
+                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                t1 = st.GRANT_MOVE
+                mem32[t0 + st.HandleGrant.flags] = t1:32
+                t1 = 0
+                mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                a0 = mem64[stack + frame.new_ho]
+                a1 = handover.HO_OP_ACTIVATE
+                a2 = 0
+                a3 := next_ep
+                a4 = mem64[stack + frame.blob_len]
+                a5 = 1
+                invoke overseer_ho_send
+                if r0 ~= err.OK then
+                    goto .abort_resume
+                end
+                t0 = 0
+                mem64[stack + frame.dup_blob] = t0
+
+                a0 = mem64[stack + frame.new_ho]
+                movi @a1, 5000
+                addr @a2, k_ho_rx_h
+                a3 = 8
+                invoke overseer_ho_recv_wait
+                if r1 ~= err.OK then
+                    goto .abort_resume
+                end
+                t1 := r0
+                t1 >>= 32
+                if t1 ~= 0 then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                end
+                addr @a0, k_ho_msg_rx
+                a1:32 = mem32[a0 + handover.HandoverControlMsg.op]
+                if a1:32 ~= handover.HO_OP_READY then
+                    goto .abort_resume
+                end
+
+                // 5. Liveness probe: HO_OP_PING -> HO_OP_PONG on v(N+1)
+                a0 = mem64[stack + frame.new_ho]
+                a1 = handover.HO_OP_PING
+                a2 = 0
+                a3 := next_ep
+                a4 = 0
+                a5 = 0
+                invoke overseer_ho_send
+                if r0 ~= err.OK then
+                    goto .abort_resume
+                end
+                a0 = mem64[stack + frame.new_ho]
+                movi @a1, 2000
+                addr @a2, k_ho_rx_h
+                a3 = 8
+                invoke overseer_ho_recv_wait
+                if r1 ~= err.OK then
+                    goto .abort_resume
+                end
+                t1 := r0
+                t1 >>= 32
+                if t1 ~= 0 then
+                    addr @a0, k_ho_rx_h
+                    a1 = 0
+                    a2 := t1
+                    invoke overseer_close_h_array
+                end
+                addr @a0, k_ho_msg_rx
+                a1:32 = mem32[a0 + handover.HandoverControlMsg.op]
+                if a1:32 ~= handover.HO_OP_PONG then
+                    goto .abort_resume
+                end
+
+                // 6. Commit cutover & enter probation!
+                addr @t0, k_storage_proc_h
+                a0 = mem64[t0]
+                a1 = 4
+                invoke overseer_unbind_proc
+
+                addr @t0, k_stor_ho_h
+                a0 = mem64[t0]
+                a1 = handover.HO_OP_RETIRE
+                a2 = 0
+                a3 := next_ep
+                a4 = 0
+                a5 = 0
+                invoke overseer_ho_send
+
+                addr @a0, k_stor_ho_h
+                invoke overseer_close_h
+                addr @a0, k_storage_job_h
+                addr @a1, k_storage_proc_h
+                invoke overseer_kill_job
+
+                addr @a0, k_stor_blob_h
+                invoke overseer_close_h
+                addr @t0, k_stor_blob_h
+                mem64[t0] = blob_h
+                addr @t0, k_stor_blob_len
+                t1 = mem64[stack + frame.blob_len]
+                mem64[t0] = t1
+
+                addr @t0, k_stor_prev_img_h
+                a1 = mem64[t0]
+                if a1 ~= 0 then
+                    addr @a2, k_stor_initrd_img_h
+                    t1 = mem64[a2]
+                    if a1 ~= t1 then
+                        addr @a2, k_storage_img_h
+                        t1 = mem64[a2]
+                        if a1 ~= t1 then
+                            a0 = sc.SYS_HANDLE_CLOSE
+                            invoke usys.u_syscall5
+                        end
+                    end
+                end
+                addr @t0, k_storage_img_h
+                t1 = mem64[t0]
+                addr @a0, k_stor_prev_img_h
+                mem64[a0] = t1
+                mem64[t0] = new_img
+
+                addr @t0, k_storage_job_h
+                t1 = mem64[stack + frame.new_job]
+                mem64[t0] = t1
+                addr @t0, k_storage_proc_h
+                t1 = mem64[stack + frame.new_proc]
+                mem64[t0] = t1
+                addr @t0, k_stor_ho_h
+                t1 = mem64[stack + frame.new_ho]
+                mem64[t0] = t1
+                addr @t0, k_stor_epoch
+                mem64[t0] = next_ep
+                addr @t0, k_stor_probation
+                t1 = 1
+                mem64[t0] = t1
+
+                a0 = mem64[stack + frame.new_proc]
+                a1 = 4
+                invoke overseer_bind_proc
+
+                r0 = err.OK
+                goto .done
+
+            .abort_resume:
+                a1 = mem64[stack + frame.dup_blob]
+                if a1 ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    invoke usys.u_syscall5
+                end
+                if blob_h ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := blob_h
+                    invoke usys.u_syscall5
+                end
+                a1 = mem64[stack + frame.new_ho]
+                if a1 ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    invoke usys.u_syscall5
+                    t0 = 0
+                    mem64[stack + frame.new_ho] = t0
+                end
+                addr_stack @a0, frame.new_job
+                addr_stack @a1, frame.new_proc
+                invoke overseer_kill_job
+
+                if quiesced ~= 0 then
+                    addr @t0, k_stor_ho_h
+                    a0 = mem64[t0]
+                    a1 = handover.HO_OP_RESUME_LOCAL
+                    a2 = 0
+                    a3 := next_ep
+                    a4 = 0
+                    a5 = 0
+                    invoke overseer_ho_send
+
+                    addr @t0, k_stor_ho_h
+                    a0 = mem64[t0]
+                    movi @a1, 2000
+                    addr @a2, k_ho_rx_h
+                    a3 = 8
+                    invoke overseer_ho_recv_wait
+                    if r1 == err.OK then
+                        t1 := r0
+                        t1 >>= 32
+                        if t1 ~= 0 then
+                            addr @a0, k_ho_rx_h
+                            a1 = 0
+                            a2 := t1
+                            invoke overseer_close_h_array
+                        end
+                    end
+                end
+                if own_img ~= 0 then
+                    if new_img ~= 0 then
+                        a0 = sc.SYS_HANDLE_CLOSE
+                        a1 := new_img
+                        invoke usys.u_syscall5
+                    end
+                end
+                r0 = err.ERR_INVAL
+                goto .done
+
+            .abort_clean:
+                a1 = mem64[stack + frame.new_ho]
+                if a1 ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    invoke usys.u_syscall5
+                end
+                addr_stack @a0, frame.new_job
+                addr_stack @a1, frame.new_proc
+                invoke overseer_kill_job
+                if own_img ~= 0 then
+                    if new_img ~= 0 then
+                        a0 = sc.SYS_HANDLE_CLOSE
+                        a1 := new_img
+                        invoke usys.u_syscall5
+                    end
+                end
+                r0 = err.ERR_INVAL
+            .done:
+            end
+            ret
+        end
+
+    // overseer_recover_network() — automatic escrowed crash recovery (with probation rollback!)
+    align 4
+    overseer_recover_network:
+        do
+            let is_rb @ abi.s0, dup_b @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                is_rb = 0
+                dup_b = 0
+
+                addr @t0, k_netd_proc_h
+                a1 = mem64[t0]
+                if a1 == 0 then
+                    goto .done
+                end
+                // Verify process actually terminated (ignore stale events from retired v(N))
+                a0 = sc.SYS_PROC_FAULT_INFO
+                addr @a2, frec1_buf
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    goto .done
+                end
+
+                addr @t0, k_net_escrow_a_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    goto .done
+                end
+                addr @t0, k_net_escrow_s_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    goto .done
+                end
+
+                // Clean up dead process & handover channel (KEEP escrowed endpoints & k_net_blob_h!)
+                addr @a0, k_net_ho_h
+                invoke overseer_close_h
+                addr @a0, k_netd_job_h
+                addr @a1, k_netd_proc_h
+                invoke overseer_kill_job
+
+                // Probation rollback: restore previous good image (or immutable initrd fallback!)
+                addr @t0, k_net_probation
+                t1 = mem64[t0]
+                if t1 ~= 0 then
+                    is_rb = 1
+                    t1 = 0
+                    mem64[t0] = t1
+                    addr @t0, k_net_prev_img_h
+                    a2 = mem64[t0]
+                    if a2 == 0 then
+                        addr @a2, k_net_initrd_img_h
+                        a2 = mem64[a2]
+                    end
+                    addr @t0, k_netd_img_h
+                    a1 = mem64[t0]
+                    mem64[t0] = a2
+                    if a1 ~= 0 then
+                        if a1 ~= a2 then
+                            addr @t1, k_net_initrd_img_h
+                            t1 = mem64[t1]
+                            if a1 ~= t1 then
+                                a0 = sc.SYS_HANDLE_CLOSE
+                                invoke usys.u_syscall5
+                            end
+                        end
+                    end
+                end
+
+                addr @t0, k_netd_img_h
+                t1 = mem64[t0]
+                if t1 == 0 then
+                    addr @a0, k_net_initrd_img_h
+                    t1 = mem64[a0]
+                    mem64[t0] = t1
+                end
+
+                // Revoke stale NIC lease so respawned network.exe acquires cleanly
+                a0 = sc.SYS_DEV_LEASE_REVOKE
+                addr @t0, k_net_dev_h
+                a1 = mem64[t0]
+                a2 = 0
+                invoke usys.u_syscall5
+
+                // Warm recovery via cached sealed k_net_blob_h (when zero open TCP ByteStreams needed), else cold attach!
+                addr @t0, k_net_blob_h
+                t0 = mem64[t0]
+                if t0 ~= 0 then
+                    addr @t1, k_net_blob_socks
+                    t1 = mem64[t1]
+                    if t1 == 0 then
+                        addr @a0, k_netd_img_h
+                        a0 = mem64[a0]
+                        a1 = 100
+                        addr @a2, k_netd_job_h
+                        addr @a3, k_netd_proc_h
+                        addr @a4, k_net_ho_h
+                        invoke overseer_spawn_network_escrowed
+                        if r0 == err.OK then
+                            a0 = sc.SYS_HANDLE_DUP
+                            addr @t0, k_net_blob_h
+                            a1 = mem64[t0]
+                            movi @a2, typ.RIGHT_READ | typ.RIGHT_MAP | typ.RIGHT_INSPECT | typ.RIGHT_TRANSFER
+                            a3 = 0
+                            a4 = 0
+                            a5 = 0
+                            invoke usys.u_syscall5
+                            if r1 == err.OK then
+                                dup_b := r0
+                                addr @t0, k_ho_grants
+                                mem64[t0 + st.HandleGrant.src_handle] = dup_b
+                                t1 = 0
+                                mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                                movi @t1, typ.RIGHT_READ | typ.RIGHT_MAP | typ.RIGHT_INSPECT | typ.RIGHT_TRANSFER
+                                mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                                t1 = st.GRANT_MOVE
+                                mem32[t0 + st.HandleGrant.flags] = t1:32
+                                t1 = 0
+                                mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                                addr @t0, k_net_ho_h
+                                a0 = mem64[t0]
+                                a1 = handover.HO_OP_ACTIVATE
+                                a2 = 0
+                                addr @t0, k_net_epoch
+                                a3 = mem64[t0]
+                                addr @t0, k_net_blob_len
+                                a4 = mem64[t0]
+                                a5 = 1
+                                invoke overseer_ho_send
+                                if r0 == err.OK then
+                                    dup_b = 0
+                                    addr @t0, k_net_ho_h
+                                    a0 = mem64[t0]
+                                    movi @a1, 3000
+                                    addr @a2, k_ho_rx_h
+                                    a3 = 8
+                                    invoke overseer_ho_recv_wait
+                                    if r1 == err.OK then
+                                        t1 := r0
+                                        t1 >>= 32
+                                        if t1 ~= 0 then
+                                            addr @a0, k_ho_rx_h
+                                            a1 = 0
+                                            a2 := t1
+                                            invoke overseer_close_h_array
+                                        end
+                                        addr @t0, k_ho_msg_rx
+                                        t1:32 = mem32[t0 + handover.HandoverControlMsg.op]
+                                        if t1:32 == handover.HO_OP_READY then
+                                            goto .rec_ok
+                                        end
+                                    end
+                                end
+                                if dup_b ~= 0 then
+                                    a0 = sc.SYS_HANDLE_CLOSE
+                                    a1 := dup_b
+                                    invoke usys.u_syscall5
+                                end
+                            end
+                            // Warm activation failed -> clean up & fall through to cold attach
+                            addr @a0, k_net_ho_h
+                            invoke overseer_close_h
+                            addr @a0, k_netd_job_h
+                            addr @a1, k_netd_proc_h
+                            invoke overseer_kill_job
+                        end
+                    end
+                end
+
+                // Cold attach onto escrowed CTL0/CTL1 endpoints (zero ERR_PEER_CLOSED!)
+                addr @a0, k_netd_img_h
+                a0 = mem64[a0]
+                a1 = 0
+                addr @a2, k_netd_job_h
+                addr @a3, k_netd_proc_h
+                addr @a4, k_net_ho_h
+                invoke overseer_spawn_network_escrowed
+                if r0 ~= err.OK then
+                    goto .done
+                end
+
+            .rec_ok:
+                addr @t0, k_netd_proc_h
+                a0 = mem64[t0]
+                a1 = 5
+                invoke overseer_bind_proc
+
+                addr @t0, k_net_recoveries
+                t1 = mem64[t0]
+                t1 += 1
+                mem64[t0] = t1
+
+                if is_rb ~= 0 then
+                    addr @a0, msg_k_rec_net_1
+                else
+                    addr @a0, msg_k_rec_net_0
+                end
+                invoke log_cstr
+            .done:
+            end
+            ret
+        end
+
+    // overseer_recover_storage() — automatic escrowed crash recovery for storage.exe (with probation rollback!)
+    align 4
+    overseer_recover_storage:
+        do
+            let is_rb @ abi.s0, dup_b @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                is_rb = 0
+                dup_b = 0
+
+                addr @t0, k_storage_proc_h
+                a1 = mem64[t0]
+                if a1 == 0 then
+                    goto .done
+                end
+                a0 = sc.SYS_PROC_FAULT_INFO
+                addr @a2, frec1_buf
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    goto .done
+                end
+
+                addr @t0, k_stor_escrow_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    goto .done
+                end
+
+                // Clean up dead process & handover channel (KEEP escrowed endpoints & k_stor_blob_h!)
+                addr @a0, k_stor_ho_h
+                invoke overseer_close_h
+                addr @a0, k_storage_job_h
+                addr @a1, k_storage_proc_h
+                invoke overseer_kill_job
+
+                // Probation rollback: restore previous good image (or immutable initrd fallback!)
+                addr @t0, k_stor_probation
+                t1 = mem64[t0]
+                if t1 ~= 0 then
+                    is_rb = 1
+                    t1 = 0
+                    mem64[t0] = t1
+                    addr @t0, k_stor_prev_img_h
+                    a2 = mem64[t0]
+                    if a2 == 0 then
+                        addr @a2, k_stor_initrd_img_h
+                        a2 = mem64[a2]
+                    end
+                    addr @t0, k_storage_img_h
+                    a1 = mem64[t0]
+                    mem64[t0] = a2
+                    if a1 ~= 0 then
+                        if a1 ~= a2 then
+                            addr @t1, k_stor_initrd_img_h
+                            t1 = mem64[t1]
+                            if a1 ~= t1 then
+                                a0 = sc.SYS_HANDLE_CLOSE
+                                invoke usys.u_syscall5
+                            end
+                        end
+                    end
+                end
+
+                addr @t0, k_storage_img_h
+                t1 = mem64[t0]
+                if t1 == 0 then
+                    addr @a0, k_stor_initrd_img_h
+                    t1 = mem64[a0]
+                    mem64[t0] = t1
+                end
+
+                // Warm recovery via cached sealed k_stor_blob_h (entry_arg = 2 + HO_OP_ACTIVATE!), else cold mount (entry_arg = 0)!
+                addr @t0, k_stor_blob_h
+                t0 = mem64[t0]
+                if t0 ~= 0 then
+                    addr @a0, k_storage_img_h
+                    a0 = mem64[a0]
+                    a1 = 2
+                    addr @a2, k_storage_job_h
+                    addr @a3, k_storage_proc_h
+                    addr @a4, k_stor_ho_h
+                    invoke overseer_spawn_storage_escrowed
+                    if r0 == err.OK then
+                        a0 = sc.SYS_HANDLE_DUP
+                        addr @t0, k_stor_blob_h
+                        a1 = mem64[t0]
+                        movi @a2, typ.RIGHT_READ | typ.RIGHT_MAP | typ.RIGHT_INSPECT | typ.RIGHT_TRANSFER
+                        a3 = 0
+                        a4 = 0
+                        a5 = 0
+                        invoke usys.u_syscall5
+                        if r1 == err.OK then
+                            dup_b := r0
+                            addr @t0, k_ho_grants
+                            mem64[t0 + st.HandleGrant.src_handle] = dup_b
+                            t1 = 0
+                            mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                            movi @t1, typ.RIGHT_READ | typ.RIGHT_MAP | typ.RIGHT_INSPECT | typ.RIGHT_TRANSFER
+                            mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                            t1 = st.GRANT_MOVE
+                            mem32[t0 + st.HandleGrant.flags] = t1:32
+                            t1 = 0
+                            mem32[t0 + st.HandleGrant.pad] = t1:32
+
+                            addr @t0, k_stor_ho_h
+                            a0 = mem64[t0]
+                            a1 = handover.HO_OP_ACTIVATE
+                            a2 = 0
+                            addr @t0, k_stor_epoch
+                            a3 = mem64[t0]
+                            addr @t0, k_stor_blob_len
+                            a4 = mem64[t0]
+                            a5 = 1
+                            invoke overseer_ho_send
+                            if r0 == err.OK then
+                                dup_b = 0
+                                addr @t0, k_stor_ho_h
+                                a0 = mem64[t0]
+                                movi @a1, 5000
+                                addr @a2, k_ho_rx_h
+                                a3 = 8
+                                invoke overseer_ho_recv_wait
+                                if r1 == err.OK then
+                                    t1 := r0
+                                    t1 >>= 32
+                                    if t1 ~= 0 then
+                                        addr @a0, k_ho_rx_h
+                                        a1 = 0
+                                        a2 := t1
+                                        invoke overseer_close_h_array
+                                    end
+                                    addr @t0, k_ho_msg_rx
+                                    t1:32 = mem32[t0 + handover.HandoverControlMsg.op]
+                                    if t1:32 == handover.HO_OP_READY then
+                                        goto .rec_ok
+                                    end
+                                end
+                            end
+                            if dup_b ~= 0 then
+                                a0 = sc.SYS_HANDLE_CLOSE
+                                a1 := dup_b
+                                invoke usys.u_syscall5
+                            end
+                        end
+                        addr @a0, k_stor_ho_h
+                        invoke overseer_close_h
+                        addr @a0, k_storage_job_h
+                        addr @a1, k_storage_proc_h
+                        invoke overseer_kill_job
+                    end
+                end
+
+                // Cold attach onto escrowed client endpoints (entry_arg = 0, auto-discovers Slots 4..6!)
+                addr @a0, k_storage_img_h
+                a0 = mem64[a0]
+                a1 = 0
+                addr @a2, k_storage_job_h
+                addr @a3, k_storage_proc_h
+                addr @a4, k_stor_ho_h
+                invoke overseer_spawn_storage_escrowed
+                if r0 ~= err.OK then
+                    goto .done
+                end
+
+            .rec_ok:
+                addr @t0, k_storage_proc_h
+                a0 = mem64[t0]
+                a1 = 4
+                invoke overseer_bind_proc
+
+                addr @t0, k_stor_recoveries
+                t1 = mem64[t0]
+                t1 += 1
+                mem64[t0] = t1
+
+                if is_rb ~= 0 then
+                    addr @a0, msg_k_rec_stor_1
+                else
+                    addr @a0, msg_k_rec_stor_0
+                end
+                invoke log_cstr
             .done:
             end
             ret
@@ -6387,6 +8720,56 @@ _start:
                 mem64[t0] = t1
                 addr @t0, k_ray_sh_con
                 mem64[t0] = t1
+                addr @t0, k_sup_pt_h
+                mem64[t0] = t1
+                addr @t0, k_stor_initrd_img_h
+                mem64[t0] = t1
+                addr @t0, k_stor_prev_img_h
+                mem64[t0] = t1
+                addr @t0, k_stor_escrow_h
+                mem64[t0] = t1
+                addr @t0, k_stor_shell_escrow_h
+                mem64[t0] = t1
+                addr @t0, k_stor_shell_cli_h
+                mem64[t0] = t1
+                addr @t0, k_stor_ray_escrow_h
+                mem64[t0] = t1
+                addr @t0, k_stor_ray_cli_h
+                mem64[t0] = t1
+                addr @t0, k_stor_ho_h
+                mem64[t0] = t1
+                addr @t0, k_stor_blob_h
+                mem64[t0] = t1
+                addr @t0, k_stor_blob_len
+                mem64[t0] = t1
+                addr @t0, k_stor_epoch
+                mem64[t0] = t1
+                addr @t0, k_stor_probation
+                mem64[t0] = t1
+                addr @t0, k_stor_recoveries
+                mem64[t0] = t1
+                addr @t0, k_net_initrd_img_h
+                mem64[t0] = t1
+                addr @t0, k_net_prev_img_h
+                mem64[t0] = t1
+                addr @t0, k_net_escrow_a_h
+                mem64[t0] = t1
+                addr @t0, k_net_escrow_s_h
+                mem64[t0] = t1
+                addr @t0, k_net_ho_h
+                mem64[t0] = t1
+                addr @t0, k_net_blob_h
+                mem64[t0] = t1
+                addr @t0, k_net_blob_len
+                mem64[t0] = t1
+                addr @t0, k_net_blob_socks
+                mem64[t0] = t1
+                addr @t0, k_net_epoch
+                mem64[t0] = t1
+                addr @t0, k_net_probation
+                mem64[t0] = t1
+                addr @t0, k_net_recoveries
+                mem64[t0] = t1
 
                 // Pre-carve & cache sealed agent.exe, network.exe, and NX data VMO init.lua from Slot 5 RO initrd!
                 addr @a0, str_agent_gex
@@ -6398,10 +8781,14 @@ _start:
                 invoke overseer_load_initrd_gex
                 addr @t0, k_netd_img_h
                 mem64[t0] = r0
+                addr @t0, k_net_initrd_img_h
+                mem64[t0] = r0
 
                 addr @a0, str_storage_gex
                 invoke overseer_load_initrd_gex
                 addr @t0, k_storage_img_h
+                mem64[t0] = r0
+                addr @t0, k_stor_initrd_img_h
                 mem64[t0] = r0
 
                 addr @a0, str_init_lua
@@ -6424,55 +8811,6 @@ _start:
                 invoke overseer_load_initrd_gex
                 addr @t0, k_ray_img_h
                 mem64[t0] = r0
-
-                // Open DEV_KIND_BLK ONCE with flags = 0 (non-exclusive; NEVER auto-format!)
-                // Spawn long-lived userspace storage.exe (entry_arg = 0 read-only probe/mount) & probe get_volume_info!
-                a0 = sc.SYS_DEV_OPEN
-                a1 = devt.DEV_KIND_BLK
-                a2 = 0
-                invoke usys.u_syscall5
-                if r1 == err.OK then
-                    addr @t0, k_blk_dev_h
-                    mem64[t0] = r0
-                    a0 := r0
-                    addr @t0, k_storage_img_h
-                    a1 = mem64[t0]
-                    a2 = 0                                  // entry_arg = 0: read-only blank-disk probe!
-                    addr @a3, k_storage_job_h
-                    addr @a4, k_storage_proc_h
-                    invoke overseer_spawn_storage
-                    if r1 == err.OK then
-                        r_b := r0                           // stor_cli
-                        a0 := r_b
-                        addr @a1, k_storage_port
-                        addr @a2, k_storage_vinfo
-                        invoke storage.get_volume_info
-                        if r0 == err.OK then
-                            addr @t0, k_storage_chan_h
-                            mem64[t0] = r_b
-                            addr @a0, msg_k_gfs_ok
-                            invoke log_cstr
-                        else
-                            a0 = sc.SYS_HANDLE_CLOSE
-                            a1 := r_b
-                            invoke usys.u_syscall5
-                            addr @a0, k_storage_job_h
-                            addr @a1, k_storage_proc_h
-                            invoke overseer_kill_job
-                            addr @t0, k_storage_chan_h
-                            t1 = 0
-                            mem64[t0] = t1
-                            addr @a0, msg_k_gfs_eph
-                            invoke log_cstr
-                        end
-                    else
-                        addr @a0, msg_k_gfs_eph
-                        invoke log_cstr
-                    end
-                else
-                    addr @a0, msg_k_gfs_eph
-                    invoke log_cstr
-                end
 
                 // Open DEV_KIND_RNG ONCE (0 if unavailable -> agent runs without HW entropy seed)
                 a0 = sc.SYS_DEV_OPEN
@@ -6504,7 +8842,7 @@ _start:
                     mem64[t0] = r0
                 end
 
-                // Open canonical seat DEV_KIND_INPUT ONCE (granted to fbterm.exe as Slot 6!)
+                // Open canonical seat DEV_KIND_INPUT ONCE (granted to emerald.exe as Slot 4!)
                 a0 = sc.SYS_DEV_OPEN
                 a1 = devt.DEV_KIND_INPUT
                 a2 = 0
@@ -6514,13 +8852,172 @@ _start:
                     mem64[t0] = r0
                 end
 
-                // Create overseer's single supervision Port!
+                // Open DEV_KIND_BLK ONCE with flags = 0 (non-exclusive; NEVER auto-format!)
+                // Create unbound escrowed server endpoints (Slot 4=overseer, Slot 5=shell, optional Slot 6=emerald)
+                // and spawn long-lived userspace storage.exe (entry_arg = 0 read-only probe/mount) with Slot 31 handover!
+                a0 = sc.SYS_DEV_OPEN
+                a1 = devt.DEV_KIND_BLK
+                a2 = 0
+                invoke usys.u_syscall5
+                if r1 == err.OK then
+                    addr @t0, k_blk_dev_h
+                    mem64[t0] = r0
+
+                    // Escrow pair 1 (Slot 4): overseer's own GFS channel
+                    a0 = sc.SYS_CHAN_CREATE
+                    movi @a1, H_ROOT_JOB
+                    a2 = 16
+                    a3 = 0
+                    addr @a4, m5_ends
+                    invoke usys.u_syscall5
+                    if r1 ~= err.OK then
+                        addr @a0, msg_k_gfs_eph
+                        invoke log_cstr
+                        goto .gfs_boot_done
+                    end
+                    addr @t0, m5_ends
+                    r_b = mem64[t0 + 0]                     // stor_cli
+                    t1 = mem64[t0 + 8]                      // k_stor_escrow_h (NEVER bound to pt_h!)
+                    addr @a0, k_stor_escrow_h
+                    mem64[a0] = t1
+
+                    // Escrow pair 2 (Slot 5): shell's GFS channel
+                    a0 = sc.SYS_CHAN_CREATE
+                    movi @a1, H_ROOT_JOB
+                    a2 = 16
+                    a3 = 0
+                    addr @a4, m5_ends
+                    invoke usys.u_syscall5
+                    if r1 == err.OK then
+                        addr @t0, m5_ends
+                        t1 = mem64[t0 + 0]
+                        addr @a0, k_stor_shell_cli_h
+                        mem64[a0] = t1
+                        t1 = mem64[t0 + 8]
+                        addr @a0, k_stor_shell_escrow_h
+                        mem64[a0] = t1
+                    end
+
+                    // Optional Escrow pair 3 (Slot 6): emerald's GFS channel if display & emerald.exe present
+                    addr @t0, k_ray_img_h
+                    t1 = mem64[t0]
+                    if t1 ~= 0 then
+                        addr @t0, k_disp_dev_h
+                        t1 = mem64[t0]
+                        if t1 ~= 0 then
+                            a0 = sc.SYS_CHAN_CREATE
+                            movi @a1, H_ROOT_JOB
+                            a2 = 16
+                            a3 = 0
+                            addr @a4, m5_ends
+                            invoke usys.u_syscall5
+                            if r1 == err.OK then
+                                addr @t0, m5_ends
+                                t1 = mem64[t0 + 0]
+                                addr @a0, k_stor_ray_cli_h
+                                mem64[a0] = t1
+                                t1 = mem64[t0 + 8]
+                                addr @a0, k_stor_ray_escrow_h
+                                mem64[a0] = t1
+                            end
+                        end
+                    end
+
+                    addr @t0, k_storage_img_h
+                    a0 = mem64[t0]
+                    a1 = 0                                  // entry_arg = 0: read-only blank-disk probe!
+                    addr @a2, k_storage_job_h
+                    addr @a3, k_storage_proc_h
+                    addr @a4, k_stor_ho_h
+                    invoke overseer_spawn_storage_escrowed
+                    if r0 == err.OK then
+                        a0 := r_b
+                        addr @a1, k_storage_port
+                        addr @a2, k_storage_vinfo
+                        invoke storage.get_volume_info
+                        if r0 == err.OK then
+                            addr @t0, k_storage_chan_h
+                            mem64[t0] = r_b
+                            addr @a0, msg_k_gfs_ok
+                            invoke log_cstr
+
+                            // Boot-from-GFS /System/Services/ (keep k_net_initrd_img_h as immutable recovery fallback!)
+                            addr @a0, str_gfs_svc_net
+                            a1 = 27
+                            invoke overseer_load_gfs_gex
+                            if r0 == 0 then
+                                addr @a0, str_gfs_act_net
+                                a1 = 25
+                                invoke overseer_load_gfs_gex
+                            end
+                            if r0 ~= 0 then
+                                addr @t0, k_netd_img_h
+                                mem64[t0] = r0
+                                addr @a0, msg_k_svc_net_gfs
+                                invoke log_cstr
+                            end
+                        else
+                            a0 = sc.SYS_HANDLE_CLOSE
+                            a1 := r_b
+                            invoke usys.u_syscall5
+                            addr @a0, k_stor_ho_h
+                            invoke overseer_close_h
+                            addr @a0, k_storage_job_h
+                            addr @a1, k_storage_proc_h
+                            invoke overseer_kill_job
+                            addr @a0, k_stor_escrow_h
+                            invoke overseer_close_h
+                            addr @a0, k_stor_shell_cli_h
+                            invoke overseer_close_h
+                            addr @a0, k_stor_shell_escrow_h
+                            invoke overseer_close_h
+                            addr @a0, k_stor_ray_cli_h
+                            invoke overseer_close_h
+                            addr @a0, k_stor_ray_escrow_h
+                            invoke overseer_close_h
+                            addr @t0, k_storage_chan_h
+                            t1 = 0
+                            mem64[t0] = t1
+                            addr @a0, msg_k_gfs_eph
+                            invoke log_cstr
+                        end
+                    else
+                        a0 = sc.SYS_HANDLE_CLOSE
+                        a1 := r_b
+                        invoke usys.u_syscall5
+                        addr @a0, k_stor_escrow_h
+                        invoke overseer_close_h
+                        addr @a0, k_stor_shell_cli_h
+                        invoke overseer_close_h
+                        addr @a0, k_stor_shell_escrow_h
+                        invoke overseer_close_h
+                        addr @a0, k_stor_ray_cli_h
+                        invoke overseer_close_h
+                        addr @a0, k_stor_ray_escrow_h
+                        invoke overseer_close_h
+                        addr @a0, msg_k_gfs_eph
+                        invoke log_cstr
+                    end
+                else
+                    addr @a0, msg_k_gfs_eph
+                    invoke log_cstr
+                end
+            .gfs_boot_done:
+
+                // Create overseer's single supervision Port & bind storage.exe (key=4) if online!
                 a0 = sc.SYS_PORT_CREATE
                 movi @a1, H_ROOT_JOB
                 a2 = 16
                 a3 = 0
                 invoke usys.u_syscall5
                 pt_h := r0
+                addr @t0, k_sup_pt_h
+                mem64[t0] = pt_h
+
+                addr @t0, k_storage_proc_h
+                a0 = mem64[t0]
+                a1 = 4
+                invoke overseer_bind_proc
 
             .spawn_shell:
                 // Ensure any prior cohort (agent + netd) is cleanly killed & closed before spawning fresh cohort!
@@ -6529,14 +9026,14 @@ _start:
                 addr @a0, msg_k_spawn
                 invoke log_cstr
 
-                // 0a. If network.exe and DEV_KIND_NET are both available, spawn netd in its own 16 MiB Job!
+                // 0a. If network.exe and DEV_KIND_NET are both available, spawn netd with unbound escrowed endpoints!
                 addr @t0, k_netd_img_h
                 a0 = mem64[t0]
                 addr @t0, k_net_dev_h
                 a1 = mem64[t0]
                 if a0 ~= 0 then
                     if a1 ~= 0 then
-                        // Create channel pair 1: (net_a_cli, net_a_srv) for agent
+                        // Create channel pair 1: (net_a_cli, k_net_escrow_a_h) for agent
                         a0 = sc.SYS_CHAN_CREATE
                         movi @a1, H_ROOT_JOB
                         a2 = 16
@@ -6548,9 +9045,9 @@ _start:
                         end
                         addr @t0, m5_ends
                         r_b = mem64[t0 + 0]                 // net_a_cli -> agent Slot 4
-                        r_c = mem64[t0 + 8]                 // net_a_srv -> netd Slot 4
+                        r_c = mem64[t0 + 8]                 // k_net_escrow_a_h -> escrowed (NEVER bound to pt_h!)
 
-                        // Create channel pair 2: (net_s_cli, net_s_srv) for shell
+                        // Create channel pair 2: (net_s_cli, k_net_escrow_s_h) for shell
                         a0 = sc.SYS_CHAN_CREATE
                         movi @a1, H_ROOT_JOB
                         a2 = 16
@@ -6568,119 +9065,29 @@ _start:
                         end
                         addr @t0, m5_ends
                         r_d = mem64[t0 + 0]                 // net_s_cli -> shell Slot 6
-                        r_e = mem64[t0 + 8]                 // net_s_srv -> netd Slot 5
+                        r_e = mem64[t0 + 8]                 // k_net_escrow_s_h -> escrowed (NEVER bound to pt_h!)
 
-                        // Create bounded 16 MiB Job for netd
-                        a0 = sc.SYS_JOB_CREATE
-                        movi @a1, H_ROOT_JOB
-                        a2 = 0
-                        invoke usys.u_syscall5
-                        if r1 ~= err.OK then
-                            a0 = sc.SYS_HANDLE_CLOSE
-                            a1 := r_b
-                            invoke usys.u_syscall5
-                            a0 = sc.SYS_HANDLE_CLOSE
-                            a1 := r_c
-                            invoke usys.u_syscall5
-                            a0 = sc.SYS_HANDLE_CLOSE
-                            a1 := r_d
-                            invoke usys.u_syscall5
-                            a0 = sc.SYS_HANDLE_CLOSE
-                            a1 := r_e
-                            invoke usys.u_syscall5
-                            goto .netd_done
-                        end
-                        addr @t0, k_netd_job_h
-                        mem64[t0] = r0
+                        addr @t0, k_net_escrow_a_h
+                        mem64[t0] = r_c
+                        addr @t0, k_net_escrow_s_h
+                        mem64[t0] = r_e
 
-                        movi @a0, 16777216                  // 16..256 MiB RAM-scaled cap for netd
-                        a1 = 4
-                        movi @a2, 268435456
-                        invoke overseer_scale_quota
-                        addr @t0, quota_buf
-                        mem64[t0 + st.JobQuotaDesc.mem_limit] = r0
-                        t1 = 100
-                        mem32[t0 + st.JobQuotaDesc.cpu_weight] = t1:32
-                        t1 = 64
-                        mem32[t0 + st.JobQuotaDesc.max_handles] = t1:32
-                        t1 = 0
-                        mem64[t0 + st.JobQuotaDesc.cpu_mask] = t1
-                        mem64[t0 + st.JobQuotaDesc.flags] = t1
-                        a0 = sc.SYS_JOB_SET_QUOTA
-                        addr @t0, k_netd_job_h
-                        a1 = mem64[t0]
-                        addr @a2, quota_buf
-                        invoke usys.u_syscall5
-
-                        // Pre-wire netd HandleGrant[3]:
-                        //   Slot 3 = k_net_dev_h (GRANT_DUP, RIGHT_ALL)
-                        //   Slot 4 = net_a_srv   (GRANT_MOVE, RIGHT_ALL)
-                        //   Slot 5 = net_s_srv   (GRANT_MOVE, RIGHT_ALL)
-                        addr @t0, grants_buf
-                        addr @a0, k_net_dev_h
-                        t1 = mem64[a0]
-                        mem64[t0 + st.HandleGrant.src_handle] = t1
-                        t1 = 3
-                        mem32[t0 + st.HandleGrant.dst_slot] = t1:32
-                        movi @t1, typ.RIGHT_ALL
-                        mem32[t0 + st.HandleGrant.rights_mask] = t1:32
-                        t1 = 0                              // GRANT_DUP (retain k_net_dev_h across respawns!)
-                        mem32[t0 + st.HandleGrant.flags] = t1:32
-                        mem32[t0 + st.HandleGrant.pad] = t1:32
-
-                        t0 += st.HandleGrant.SIZE
-                        mem64[t0 + st.HandleGrant.src_handle] = r_c
-                        t1 = 4
-                        mem32[t0 + st.HandleGrant.dst_slot] = t1:32
-                        movi @t1, typ.RIGHT_ALL
-                        mem32[t0 + st.HandleGrant.rights_mask] = t1:32
-                        t1 = st.GRANT_MOVE
-                        mem32[t0 + st.HandleGrant.flags] = t1:32
-                        t1 = 0
-                        mem32[t0 + st.HandleGrant.pad] = t1:32
-
-                        t0 += st.HandleGrant.SIZE
-                        mem64[t0 + st.HandleGrant.src_handle] = r_e
-                        t1 = 5
-                        mem32[t0 + st.HandleGrant.dst_slot] = t1:32
-                        movi @t1, typ.RIGHT_ALL
-                        mem32[t0 + st.HandleGrant.rights_mask] = t1:32
-                        t1 = st.GRANT_MOVE
-                        mem32[t0 + st.HandleGrant.flags] = t1:32
-                        t1 = 0
-                        mem32[t0 + st.HandleGrant.pad] = t1:32
-
-                        addr @t0, desc_buf
-                        addr @t1, grants_buf
-                        mem64[t0 + st.ProcSpawnDesc.grants_ptr] = t1
-                        t1 = 3
-                        mem32[t0 + st.ProcSpawnDesc.grants_len] = t1:32
-                        t1 = 0
-                        mem32[t0 + st.ProcSpawnDesc.flags] = t1:32
-                        mem64[t0 + st.ProcSpawnDesc.entry_arg] = t1
-                        movi @t1, 32768
-                        mem64[t0 + st.ProcSpawnDesc.stack_bytes] = t1
-                        t1 = 0
-                        mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
-                        mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
-                        mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
-                        mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
-                        mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
-
-                        a0 = sc.SYS_PROC_SPAWN
-                        addr @t0, k_netd_job_h
-                        a1 = mem64[t0]
                         addr @t0, k_netd_img_h
-                        a2 = mem64[t0]
-                        addr @a3, desc_buf
-                        invoke usys.u_syscall5
-                        if r1 == err.OK then
-                            addr @t0, k_netd_proc_h
-                            mem64[t0] = r0
+                        a0 = mem64[t0]
+                        a1 = 0
+                        addr @a2, k_netd_job_h
+                        addr @a3, k_netd_proc_h
+                        addr @a4, k_net_ho_h
+                        invoke overseer_spawn_network_escrowed
+                        if r0 == err.OK then
                             addr @t0, k_net_a_cli
                             mem64[t0] = r_b
                             addr @t0, k_net_s_cli
                             mem64[t0] = r_d
+                            addr @t0, k_netd_proc_h
+                            a0 = mem64[t0]
+                            a1 = 5
+                            invoke overseer_bind_proc
                             addr @a0, msg_k_netd
                             invoke log_cstr
                         else
@@ -6688,17 +9095,12 @@ _start:
                             a1 := r_b
                             invoke usys.u_syscall5
                             a0 = sc.SYS_HANDLE_CLOSE
-                            a1 := r_c
-                            invoke usys.u_syscall5
-                            a0 = sc.SYS_HANDLE_CLOSE
                             a1 := r_d
                             invoke usys.u_syscall5
-                            a0 = sc.SYS_HANDLE_CLOSE
-                            a1 := r_e
-                            invoke usys.u_syscall5
-                            addr @a0, k_netd_job_h
-                            addr @a1, k_netd_proc_h
-                            invoke overseer_kill_job
+                            addr @a0, k_net_escrow_a_h
+                            invoke overseer_close_h
+                            addr @a0, k_net_escrow_s_h
+                            invoke overseer_close_h
                         end
                     end
                 end
@@ -6848,6 +9250,10 @@ _start:
                         mem64[t0] = t1                      // moved into agent Slot 4
                         addr @t0, k_ent_vmo_h
                         mem64[t0] = t1                      // moved into agent Slot 5
+                        addr @t0, k_agent_proc_h
+                        a0 = mem64[t0]
+                        a1 = 6
+                        invoke overseer_bind_proc
                         addr @a0, msg_k_agent
                         invoke log_cstr
                     else
@@ -6954,20 +9360,27 @@ _start:
                         addr @a2, quota_buf
                         invoke usys.u_syscall5
 
-                        // Derive a fresh Storage Protocol v1 ChannelEnd for emerald.exe Slot 6 if disk is ready!
+                        // Use pre-wired escrowed Storage Protocol v1 ChannelEnd for emerald.exe Slot 6 (fallback derive_root)!
                         addr @t0, k_ray_gfs_cli
                         t1 = 0
                         mem64[t0] = t1
-                        addr @t0, k_storage_chan_h
-                        a0 = mem64[t0]
-                        if a0 ~= 0 then
-                            addr @a1, k_storage_port
-                            a2 = 1
-                            movi @a3, typ.RIGHT_READ | typ.RIGHT_WRITE | typ.RIGHT_ENUMERATE | typ.RIGHT_INSPECT | typ.RIGHT_FLUSH
-                            invoke storage.derive_root
-                            if r1 == err.OK then
-                                addr @t0, k_ray_gfs_cli
-                                mem64[t0] = r0
+                        addr @a0, k_stor_ray_cli_h
+                        a1 = mem64[a0]
+                        if a1 ~= 0 then
+                            mem64[t0] = a1
+                            mem64[a0] = t1
+                        else
+                            addr @t0, k_storage_chan_h
+                            a0 = mem64[t0]
+                            if a0 ~= 0 then
+                                addr @a1, k_storage_port
+                                a2 = 1
+                                movi @a3, typ.RIGHT_READ | typ.RIGHT_WRITE | typ.RIGHT_ENUMERATE | typ.RIGHT_INSPECT | typ.RIGHT_FLUSH
+                                invoke storage.derive_root
+                                if r1 == err.OK then
+                                    addr @t0, k_ray_gfs_cli
+                                    mem64[t0] = r0
+                                end
                             end
                         end
 
@@ -7094,6 +9507,10 @@ _start:
                             addr @t0, k_ray_gfs_cli
                             t1 = 0
                             mem64[t0] = t1                  // moved into emerald Slot 6
+                            addr @t0, k_ray_proc_h
+                            a0 = mem64[t0]
+                            a1 = 7
+                            invoke overseer_bind_proc
                             addr @a0, msg_k_ray
                             invoke log_cstr
                         else
@@ -7130,7 +9547,7 @@ _start:
                 addr @t0, k_job_h
                 mem64[t0] = r0
 
-                movi @a0, 50331648                          // 48..512 MiB RAM-scaled cap for shell.exe
+                movi @a0, 83886080                          // 80..512 MiB RAM-scaled cap for shell.exe (+ update.exe 64 MiB sapphire sandbox!)
                 a1 = 3
                 movi @a2, 536870912
                 invoke overseer_scale_quota
@@ -7166,20 +9583,27 @@ _start:
                 addr @t0, k_ctl_h
                 mem64[t0] = r_b
 
-                // Derive a fresh Storage Protocol v1 ChannelEnd for shell.exe Slot 7 if disk is ready!
+                // Use pre-wired escrowed Storage Protocol v1 ChannelEnd for shell.exe Slot 7 (fallback derive_root on restart)!
                 addr @t0, k_shell_gfs_cli
                 t1 = 0
                 mem64[t0] = t1
-                addr @t0, k_storage_chan_h
-                a0 = mem64[t0]
-                if a0 ~= 0 then
-                    addr @a1, k_storage_port
-                    a2 = 1
-                    movi @a3, typ.RIGHT_READ | typ.RIGHT_WRITE | typ.RIGHT_ENUMERATE | typ.RIGHT_INSPECT | typ.RIGHT_FLUSH
-                    invoke storage.derive_root
-                    if r1 == err.OK then
-                        addr @t0, k_shell_gfs_cli
-                        mem64[t0] = r0
+                addr @a0, k_stor_shell_cli_h
+                a1 = mem64[a0]
+                if a1 ~= 0 then
+                    mem64[t0] = a1
+                    mem64[a0] = t1
+                else
+                    addr @t0, k_storage_chan_h
+                    a0 = mem64[t0]
+                    if a0 ~= 0 then
+                        addr @a1, k_storage_port
+                        a2 = 1
+                        movi @a3, typ.RIGHT_READ | typ.RIGHT_WRITE | typ.RIGHT_ENUMERATE | typ.RIGHT_INSPECT | typ.RIGHT_FLUSH
+                        invoke storage.derive_root
+                        if r1 == err.OK then
+                            addr @t0, k_shell_gfs_cli
+                            mem64[t0] = r0
+                        end
                     end
                 end
 
@@ -7408,6 +9832,71 @@ _start:
                             invoke log_cstr
                             goto .sup_exit
                         end
+                        addr @a0, k_msg_buf
+                        a1 := r_e
+                        addr @a2, str_verb_reboot
+                        invoke overseer_streq
+                        if r0 ~= 0 then
+                            invoke overseer_kill_all_jobs
+                            addr @a0, msg_k_reboot
+                            invoke log_cstr
+                            a0 = sc.SYS_POWER_CONTROL
+                            a1 = sc.POWER_OP_REBOOT
+                            a2 = 0
+                            a3 = 0
+                            a4 = 0
+                            a5 = 0
+                            invoke usys.u_syscall5
+                            goto .sup_exit
+                        end
+                    end
+                    goto .sup_loop
+                end
+
+                if r_d == 4 then
+                    invoke overseer_recover_storage
+                    goto .sup_loop
+                end
+
+                if r_d == 5 then
+                    invoke overseer_recover_network
+                    goto .sup_loop
+                end
+
+                if r_d == 6 then
+                    addr @t0, k_agent_proc_h
+                    a1 = mem64[t0]
+                    if a1 ~= 0 then
+                        a0 = sc.SYS_PROC_FAULT_INFO
+                        addr @a2, frec1_buf
+                        invoke usys.u_syscall5
+                        if r1 == err.OK then
+                            addr @a0, k_agent_job_h
+                            addr @a1, k_agent_proc_h
+                            invoke overseer_kill_job
+                            addr @a0, msg_k_agent_dead
+                            invoke log_cstr
+                        end
+                    end
+                    goto .sup_loop
+                end
+
+                if r_d == 7 then
+                    addr @t0, k_ray_proc_h
+                    a1 = mem64[t0]
+                    if a1 ~= 0 then
+                        a0 = sc.SYS_PROC_FAULT_INFO
+                        addr @a2, frec1_buf
+                        invoke usys.u_syscall5
+                        if r1 == err.OK then
+                            addr @a0, k_ray_ctl_h
+                            invoke overseer_close_h
+                            addr @a0, k_ray_job_h
+                            addr @a1, k_ray_proc_h
+                            invoke overseer_kill_job
+                            addr @a0, msg_k_ray_dead
+                            invoke log_cstr
+                        end
                     end
                     goto .sup_loop
                 end
@@ -7491,20 +9980,63 @@ _start:
                     addr @a2, str_verb_status
                     invoke overseer_streq
                     if r0 ~= 0 then
-                        // Build "pid1=overseer shell=ready restarts=<N>\n"
-                        addr @a0, msg_k_st_pre
-                        invoke str.len
-                        r_c := r0
+                        // Build "overseer=ready shell=ready restarts=<R> stor_epoch=<SE> stor_prob=<SP> stor_rec=<SR> net_epoch=<NE> net_prob=<NP> net_rec=<NR>\n"
                         addr @a0, k_rep_buf
-                        addr @a1, msg_k_st_pre
-                        a2 := r_c
-                        invoke mem.copy
+                        a1 = 0
+                        addr @a2, msg_k_st_pre
                         addr @t0, k_restarts
-                        a0 = mem64[t0]
-                        addr @a1, k_rep_buf
-                        a1 += r_c
-                        invoke overseer_fmt_u64
-                        r_c += r0
+                        a3 = mem64[t0]
+                        invoke overseer_append_cstr_u64
+                        r_c := r0
+
+                        addr @a0, k_rep_buf
+                        a1 := r_c
+                        addr @a2, msg_k_st_stor
+                        addr @t0, k_stor_epoch
+                        a3 = mem64[t0]
+                        invoke overseer_append_cstr_u64
+                        r_c := r0
+
+                        addr @a0, k_rep_buf
+                        a1 := r_c
+                        addr @a2, msg_k_st_sprob
+                        addr @t0, k_stor_probation
+                        a3 = mem64[t0]
+                        invoke overseer_append_cstr_u64
+                        r_c := r0
+
+                        addr @a0, k_rep_buf
+                        a1 := r_c
+                        addr @a2, msg_k_st_srec
+                        addr @t0, k_stor_recoveries
+                        a3 = mem64[t0]
+                        invoke overseer_append_cstr_u64
+                        r_c := r0
+
+                        addr @a0, k_rep_buf
+                        a1 := r_c
+                        addr @a2, msg_k_st_net
+                        addr @t0, k_net_epoch
+                        a3 = mem64[t0]
+                        invoke overseer_append_cstr_u64
+                        r_c := r0
+
+                        addr @a0, k_rep_buf
+                        a1 := r_c
+                        addr @a2, msg_k_st_nprob
+                        addr @t0, k_net_probation
+                        a3 = mem64[t0]
+                        invoke overseer_append_cstr_u64
+                        r_c := r0
+
+                        addr @a0, k_rep_buf
+                        a1 := r_c
+                        addr @a2, msg_k_st_nrec
+                        addr @t0, k_net_recoveries
+                        a3 = mem64[t0]
+                        invoke overseer_append_cstr_u64
+                        r_c := r0
+
                         addr @a1, k_rep_buf
                         t1 = 10
                         mem8[a1 + r_c] = t1
@@ -7512,6 +10044,170 @@ _start:
                         t1 = 0
                         mem8[a1 + r_c] = t1
                         addr @a0, k_rep_buf
+                        a1 = 0
+                        a2 = 0
+                        invoke overseer_send_reply
+                        goto .drain_ctl
+                    end
+
+                    // 1b. "upgrade network [path]" — live 2-phase escrowed handover for network.exe
+                    r_c = 0
+                    if r_e >=u 15 then
+                        addr @a0, k_msg_buf
+                        a1 = 15
+                        addr @a2, str_verb_upg_net
+                        invoke overseer_streq
+                        if r0 ~= 0 then
+                            if r_e == 15 then
+                                r_c = 1
+                                a0 = 0
+                                a1 = 0
+                            else
+                                addr @t0, k_msg_buf
+                                t1 = mem8[t0 + 15]
+                                if t1 == ' ' then
+                                    r_c = 1
+                                    a0 := t0
+                                    a0 += 16
+                                    a1 := r_e
+                                    a1 -= 16
+                                    if a1 ~= 0 then
+                                        t1 = mem8[a0]
+                                        if t1 == '/' then
+                                            a0 += 1
+                                            a1 -= 1
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    if r_c ~= 0 then
+                        invoke overseer_upgrade_network
+                        if r0 == err.OK then
+                            addr @a0, k_rep_buf
+                            a1 = 0
+                            addr @a2, msg_k_upg_net_ok
+                            addr @t0, k_net_epoch
+                            a3 = mem64[t0]
+                            invoke overseer_append_cstr_u64
+                            r_c := r0
+                            addr @a1, k_rep_buf
+                            t1 = 10
+                            mem8[a1 + r_c] = t1
+                            r_c += 1
+                            t1 = 0
+                            mem8[a1 + r_c] = t1
+                            addr @a0, k_rep_buf
+                            a1 = 0
+                            a2 = 0
+                            invoke overseer_send_reply
+                        else
+                            addr @a0, msg_k_upg_err
+                            a1 = 0
+                            a2 = 0
+                            invoke overseer_send_reply
+                        end
+                        goto .drain_ctl
+                    end
+
+                    // 1c. "upgrade storage [path]" — live 2-phase escrowed handover for storage.exe
+                    r_c = 0
+                    if r_e >=u 15 then
+                        addr @a0, k_msg_buf
+                        a1 = 15
+                        addr @a2, str_verb_upg_stor
+                        invoke overseer_streq
+                        if r0 ~= 0 then
+                            if r_e == 15 then
+                                r_c = 1
+                                a0 = 0
+                                a1 = 0
+                            else
+                                addr @t0, k_msg_buf
+                                t1 = mem8[t0 + 15]
+                                if t1 == ' ' then
+                                    r_c = 1
+                                    a0 := t0
+                                    a0 += 16
+                                    a1 := r_e
+                                    a1 -= 16
+                                    if a1 ~= 0 then
+                                        t1 = mem8[a0]
+                                        if t1 == '/' then
+                                            a0 += 1
+                                            a1 -= 1
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    if r_c ~= 0 then
+                        invoke overseer_upgrade_storage
+                        if r0 == err.OK then
+                            addr @a0, k_rep_buf
+                            a1 = 0
+                            addr @a2, msg_k_upg_stor_ok
+                            addr @t0, k_stor_epoch
+                            a3 = mem64[t0]
+                            invoke overseer_append_cstr_u64
+                            r_c := r0
+                            addr @a1, k_rep_buf
+                            t1 = 10
+                            mem8[a1 + r_c] = t1
+                            r_c += 1
+                            t1 = 0
+                            mem8[a1 + r_c] = t1
+                            addr @a0, k_rep_buf
+                            a1 = 0
+                            a2 = 0
+                            invoke overseer_send_reply
+                        else
+                            addr @a0, msg_k_upg_err
+                            a1 = 0
+                            a2 = 0
+                            invoke overseer_send_reply
+                        end
+                        goto .drain_ctl
+                    end
+
+                    // 1d. "fault-kill-net" — deterministic fault injection on active network.exe
+                    addr @a0, k_msg_buf
+                    a1 := r_e
+                    addr @a2, str_verb_fk_net
+                    invoke overseer_streq
+                    if r0 ~= 0 then
+                        addr @t0, k_netd_proc_h
+                        a1 = mem64[t0]
+                        if a1 ~= 0 then
+                            a0 = sc.SYS_PROC_KILL
+                            invoke usys.u_syscall5
+                            addr @a0, msg_k_fk_ok
+                        else
+                            addr @a0, msg_k_err
+                        end
+                        a1 = 0
+                        a2 = 0
+                        invoke overseer_send_reply
+                        goto .drain_ctl
+                    end
+
+                    // 1e. "fault-kill-storage" — deterministic fault injection on active storage.exe
+                    addr @a0, k_msg_buf
+                    a1 := r_e
+                    addr @a2, str_verb_fk_stor
+                    invoke overseer_streq
+                    if r0 ~= 0 then
+                        addr @t0, k_storage_proc_h
+                        a1 = mem64[t0]
+                        if a1 ~= 0 then
+                            a0 = sc.SYS_PROC_KILL
+                            invoke usys.u_syscall5
+                            addr @a0, msg_k_fk_ok
+                        else
+                            addr @a0, msg_k_err
+                        end
                         a1 = 0
                         a2 = 0
                         invoke overseer_send_reply
@@ -7630,6 +10326,10 @@ _start:
             .sup_exit:
                 // Cleanly unmount & shut down storage.exe on system power-off so all pending frees
                 // and dirty checkpoints flush durably to media before PID 1 exits!
+                addr @t0, k_storage_proc_h
+                a0 = mem64[t0]
+                a1 = 4
+                invoke overseer_unbind_proc
                 addr @t0, k_storage_chan_h
                 a0 = mem64[t0]
                 if a0 ~= 0 then
@@ -7640,9 +10340,23 @@ _start:
                 end
                 addr @a0, k_storage_port
                 invoke overseer_close_h
+                addr @a0, k_stor_ho_h
+                invoke overseer_close_h
                 addr @a0, k_storage_job_h
                 addr @a1, k_storage_proc_h
                 invoke overseer_kill_job
+                addr @a0, k_stor_escrow_h
+                invoke overseer_close_h
+                addr @a0, k_stor_shell_escrow_h
+                invoke overseer_close_h
+                addr @a0, k_stor_shell_cli_h
+                invoke overseer_close_h
+                addr @a0, k_stor_ray_escrow_h
+                invoke overseer_close_h
+                addr @a0, k_stor_ray_cli_h
+                invoke overseer_close_h
+                addr @a0, k_stor_blob_h
+                invoke overseer_close_h
             end
             ret
         end
