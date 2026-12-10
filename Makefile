@@ -76,6 +76,8 @@ GFS_ARM64        := $(BUILD_DIR)/arm64/gfs.exe
 GFS_TOOL         := $(BUILD_DIR)/gfs-tool
 SIGNER_X64       := $(BUILD_DIR)/x64/signer.exe
 SIGNER_ARM64     := $(BUILD_DIR)/arm64/signer.exe
+UPDATE_X64       := $(BUILD_DIR)/x64/update.exe
+UPDATE_ARM64     := $(BUILD_DIR)/arm64/update.exe
 SAPPHIRE_X64     := $(BUILD_DIR)/x64/sapphire.exe
 SAPPHIRE_ARM64   := $(BUILD_DIR)/arm64/sapphire.exe
 HYDRO_X64        := $(BUILD_DIR)/x64/hydro.exe
@@ -221,7 +223,7 @@ define BUILD_USER_ARM64
 	$(KYOGRE) build --emit exe --target aapcs64 --prune -o $@ $<
 endef
 
-user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(GPACK_X64) $(GPACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
+user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(GPACK_X64) $(GPACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(UPDATE_X64) $(UPDATE_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
 
 # ---- Userspace Hydro -> Portable Kyogre .asm Modules ----
 user/network/tcp_core.asm: user/network/tcp_core.hydro
@@ -414,6 +416,14 @@ $(SIGNER_X64): user/signer/signer.asm $(wildcard exe/*.asm exe/abi/*.asm) user/l
 	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
 
 $(SIGNER_ARM64): user/signer/signer.asm $(wildcard exe/*.asm exe/abi/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_ARM64)
+	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+
+$(UPDATE_X64): user/updater/updater.asm $(wildcard exe/*.asm exe/abi/*.asm) user/lib/storage.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_X64)
+	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+
+$(UPDATE_ARM64): user/updater/updater.asm $(wildcard exe/*.asm exe/abi/*.asm) user/lib/storage.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
 	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
 
@@ -945,7 +955,7 @@ define MKGFS_DISK_RECIPE
 			Home/Pictures/calculator-icon.vex=user/apps/calculator/icon.vex \
 			$(LOCAL_WP_SEEDS) \
 		--seed-ro System/Commands/hello.exe=$(1) System/Commands/info.exe=$(2) System/Commands/lua.exe=$(3) \
-			System/Commands/glyf.exe=$(6) System/Commands/gimg.exe=$(7) System/Commands/vex.exe=$(8) System/Commands/gpack.exe=$(9) System/Commands/gfs.exe=$(10) \
+			System/Commands/glyf.exe=$(6) System/Commands/gimg.exe=$(7) System/Commands/vex.exe=$(8) System/Commands/gpack.exe=$(9) System/Commands/gfs.exe=$(10) System/Commands/update.exe=$(14) \
 			System/Toolchain/sapphire.exe=$(11) System/Toolchain/hydro.exe=$(12) System/Toolchain/signer.exe=$(13) \
 			System/Fonts/default.glyf=assets/emerald/fonts/fonts.glyf \
 			System/Fonts/RobotoMono-Regular.ttf=assets/emerald/fonts/RobotoMono-Regular.ttf \
@@ -961,11 +971,11 @@ define MKGFS_DISK_RECIPE
 			Applications/ImageViewer.app=user/apps/viewer
 endef
 
-$(DISK_IMG_X64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_X64) $(INFO_X64) $(LUA_X64) $(GLYF_X64) $(GIMG_X64) $(VEX_X64) $(GPACK_X64) $(GFS_X64) $(SAPPHIRE_X64) $(HYDRO_X64) $(SIGNER_X64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_X64) $(CODE_APP_X64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
-	$(call MKGFS_DISK_RECIPE,$(HELLO_X64),$(INFO_X64),$(LUA_X64),$(BUILD_DIR)/stage/x64/Terminal.app,$(BUILD_DIR)/stage/x64/Code.app,$(GLYF_X64),$(GIMG_X64),$(VEX_X64),$(GPACK_X64),$(GFS_X64),$(SAPPHIRE_X64),$(HYDRO_X64),$(SIGNER_X64))
+$(DISK_IMG_X64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_X64) $(INFO_X64) $(LUA_X64) $(GLYF_X64) $(GIMG_X64) $(VEX_X64) $(GPACK_X64) $(GFS_X64) $(UPDATE_X64) $(SAPPHIRE_X64) $(HYDRO_X64) $(SIGNER_X64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_X64) $(CODE_APP_X64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
+	$(call MKGFS_DISK_RECIPE,$(HELLO_X64),$(INFO_X64),$(LUA_X64),$(BUILD_DIR)/stage/x64/Terminal.app,$(BUILD_DIR)/stage/x64/Code.app,$(GLYF_X64),$(GIMG_X64),$(VEX_X64),$(GPACK_X64),$(GFS_X64),$(SAPPHIRE_X64),$(HYDRO_X64),$(SIGNER_X64),$(UPDATE_X64))
 
-$(DISK_IMG_ARM64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_ARM64) $(INFO_ARM64) $(LUA_ARM64) $(GLYF_ARM64) $(GIMG_ARM64) $(VEX_ARM64) $(GPACK_ARM64) $(GFS_ARM64) $(SAPPHIRE_ARM64) $(HYDRO_ARM64) $(SIGNER_ARM64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_ARM64) $(CODE_APP_ARM64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
-	$(call MKGFS_DISK_RECIPE,$(HELLO_ARM64),$(INFO_ARM64),$(LUA_ARM64),$(BUILD_DIR)/stage/arm64/Terminal.app,$(BUILD_DIR)/stage/arm64/Code.app,$(GLYF_ARM64),$(GIMG_ARM64),$(VEX_ARM64),$(GPACK_ARM64),$(GFS_ARM64),$(SAPPHIRE_ARM64),$(HYDRO_ARM64),$(SIGNER_ARM64))
+$(DISK_IMG_ARM64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_ARM64) $(INFO_ARM64) $(LUA_ARM64) $(GLYF_ARM64) $(GIMG_ARM64) $(VEX_ARM64) $(GPACK_ARM64) $(GFS_ARM64) $(UPDATE_ARM64) $(SAPPHIRE_ARM64) $(HYDRO_ARM64) $(SIGNER_ARM64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_ARM64) $(CODE_APP_ARM64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
+	$(call MKGFS_DISK_RECIPE,$(HELLO_ARM64),$(INFO_ARM64),$(LUA_ARM64),$(BUILD_DIR)/stage/arm64/Terminal.app,$(BUILD_DIR)/stage/arm64/Code.app,$(GLYF_ARM64),$(GIMG_ARM64),$(VEX_ARM64),$(GPACK_ARM64),$(GFS_ARM64),$(SAPPHIRE_ARM64),$(HYDRO_ARM64),$(SIGNER_ARM64),$(UPDATE_ARM64))
 
 _HOST_OS   := $(shell uname -s)
 _HOST_M    := $(shell uname -m)
