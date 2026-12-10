@@ -36,6 +36,7 @@ KTEST_ID_BOOT_INFO_SANITY = 1
 KTEST_SUITE_SEC           = 10
 KTEST_SUITE_K3            = 11
 KTEST_SUITE_K4            = 12
+KTEST_SUITE_UPDATE        = 13
 
 region rodata
     align 8
@@ -114,6 +115,12 @@ name_k3_tickless:
     byte "k3_tickless_idle_and_ext_irq", 0
 name_k4_baremetal:
     byte "k4_baremetal_triad_nvme_xhci_e1000e_rtc_rng", 0
+name_update_port_unbind:
+    byte "update_port_unbind_and_cq_accounting", 0
+name_update_chan_escrow:
+    byte "update_channel_escrow_and_handover", 0
+name_update_vmo_rel0:
+    byte "update_zero_copy_vmo_rel0_and_tail", 0
 str_overseer_gex:
     byte "overseer.exe", 0
 str_m4check_gex:
@@ -201,6 +208,43 @@ region text
                                     if c2:32 == 'c' then
                                         r0 = KTEST_SUITE_SEC
                                         ret
+                                    end
+                                end
+                            end
+                        end
+                        // Check for "=update" (Wave 3 live-update kernel invariants)
+                        c2 = c1
+                        c2 += 6
+                        if c2 <u clen then
+                            c2 = c1
+                            c2 += 1
+                            c2 = mem8[cmd + c2]
+                            if c2:32 == 'u' then
+                                c2 = c1
+                                c2 += 2
+                                c2 = mem8[cmd + c2]
+                                if c2:32 == 'p' then
+                                    c2 = c1
+                                    c2 += 3
+                                    c2 = mem8[cmd + c2]
+                                    if c2:32 == 'd' then
+                                        c2 = c1
+                                        c2 += 4
+                                        c2 = mem8[cmd + c2]
+                                        if c2:32 == 'a' then
+                                            c2 = c1
+                                            c2 += 5
+                                            c2 = mem8[cmd + c2]
+                                            if c2:32 == 't' then
+                                                c2 = c1
+                                                c2 += 6
+                                                c2 = mem8[cmd + c2]
+                                                if c2:32 == 'e' then
+                                                    r0 = KTEST_SUITE_UPDATE
+                                                    ret
+                                                end
+                                            end
+                                        end
                                     end
                                 end
                             end
@@ -2169,6 +2213,25 @@ end
                     invoke test_k4_baremetal_triad
                     a1 := r0
                     addr @a0, name_k4_baremetal
+                    a2 := sum_p
+                    invoke run_one_case
+                elseif suite == KTEST_SUITE_UPDATE then
+                    invoke core.core_test_update_port_unbind
+                    a1 := r0
+                    addr @a0, name_update_port_unbind
+                    a2 := sum_p
+                    invoke run_one_case
+
+                    invoke core.core_test_update_channel_escrow
+                    a1 := r0
+                    addr @a0, name_update_chan_escrow
+                    a2 := sum_p
+                    invoke run_one_case
+
+                    a0 := boot
+                    invoke core.core_test_update_vmo_spawn_rel0
+                    a1 := r0
+                    addr @a0, name_update_vmo_rel0
                     a2 := sum_p
                     invoke run_one_case
                 end

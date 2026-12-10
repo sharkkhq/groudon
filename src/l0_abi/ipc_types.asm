@@ -20,6 +20,9 @@ SIG_WRITABLE            = 1 << 1
 SIG_PEER_CLOSED         = 1 << 2
 SIG_PROC_TERMINATED     = 1 << 3
 
+// ---- Port Bind Flags (sys_port_bind flags) ----
+PORT_BIND_UNBIND        = 1 << 0
+
 // ---- IoSubmitEntry Opcodes ----
 IO_OP_READ              = 1
 IO_OP_WRITE             = 2

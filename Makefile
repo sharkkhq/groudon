@@ -147,7 +147,7 @@ export KYOGRE HYDRO OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM6
 
 KAHLUA_SENTINEL  := user/kahlua/kahlua/kahlua_lib.asm
 
-.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-gpack test-gcheck test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
+.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-gpack test-gcheck test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
 
 all: kernel direct uefi initrd $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64)
 
@@ -621,6 +621,15 @@ test-sec: check direct
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
 		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 4 --mem 256M --timeout 15 \
 			--append=--ktest=sec --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
+	fi
+
+# ---- Live-Update Kernel Primitives Suite (PORT_BIND_UNBIND, Channel Escrow, Zero-Copy VMO + REL0) ----
+test-update-kernel: check direct
+	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 2 --mem 256M --timeout 15 \
+		--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=10 failed=0"
+	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 2 --mem 256M --timeout 15 \
+			--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=10 failed=0"; \
 	fi
 
 # ---- Wave K3 True 0% Idle CPU Tickless Scheduler & External Hardware IRQ Suite ----

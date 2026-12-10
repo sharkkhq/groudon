@@ -59,7 +59,9 @@ USER_PIC_BASE      = 0x0000000000400000
 USER_STACK_TOP     = 0x0000000020000000
 USER_DEFAULT_STACK = 262144
 USER_NEXT_VA_INIT  = 0x0000000040000000
-EXE_MAX_IMAGE_BYTES = 4194304               // 4 MiB (PMM order 10) max user EXE1 image size
+EXE_MAX_IMAGE_BYTES = 4194304               // 4 MiB max mapped segment payload (seg_payload_end)
+EXE_MAX_FILE_BYTES  = 33554432              // 32 MiB max total EXE1 file_bytes including unmapped DEP0/SRC0 tail
+SPAWN_INTERNAL_VMO  = 1 << 30               // Internal-only flag: spawn zero-copy directly from sealed image VmObj
 CORE_MAX_CPUS      = 64
 SCHED_MIN_SLICE_NS = 50000                  // 50 us minimum timer slice clamp
 SCHED_MAX_IDLE_NS  = 1000000000             // 1 s maximum BSP tickless idle timer clamp
@@ -3447,8 +3449,306 @@ end
             ret
         end
 
+    // ---- core_vmo_copy_from_vmo_locked(arg0=dst_vmo, arg1=src_vmo, arg2=src_off, arg3=len) ----
+    // Copies `len` bytes from page-aligned `src_off` in `src_vmo` to offset 0 in `dst_vmo` (8-byte word fast path).
+    align 4
+    contract core_vmo_copy_from_vmo_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.t0, abi.t1, flags
+        stack_max 64
+        stack_net 0
+    end
+    core_vmo_copy_from_vmo_locked:
+        do
+            let in_dst @ abi.arg0, in_src @ abi.arg1, in_off @ abi.arg2, in_len @ abi.arg3
+            let dst_arr @ abi.s0, src_arr @ abi.s1, src_pg @ abi.s2, rem @ abi.s3, dst_pg @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
+                src_pg = in_off
+                src_pg >>= typ.PAGE_SHIFT
+                rem = in_len
+                dst_pg = 0
+
+                t0 = in_dst
+                invoke vmo_slot
+                dst_arr = mem64[t0 + st.VmObjRec.pages_pa_va]
+
+                t0 = in_src
+                invoke vmo_slot
+                src_arr = mem64[t0 + st.VmObjRec.pages_pa_va]
+
+                movi @a3, typ.RUBY_HHDM_BASE
+                movi @a4, typ.PAGE_SIZE
+                while rem ~= 0 do
+                    a0 = mem64[dst_arr + dst_pg * 8]
+                    a0 += a3
+                    t0 = src_pg
+                    t0 += dst_pg
+                    a1 = mem64[src_arr + t0 * 8]
+                    a1 += a3
+                    if rem >=u a4 then
+                        a2 = 0
+                        while a2 <u a4 do
+                            t0 = mem64[a1 + a2]
+                            mem64[a0 + a2] = t0
+                            a2 += 8
+                        end
+                        rem -= a4
+                    else
+                        a2 = 0
+                        while a2 <u rem do
+                            t0 = mem8[a1 + a2]
+                            mem8[a0 + a2] = t0
+                            a2 += 1
+                        end
+                        rem = 0
+                    end
+                    dst_pg += 1
+                end
+            end
+            ret
+        end
+
+    // ---- core_validate_rel0_vmo_locked(arg0=img_vmo, arg1=hdr_va, arg2=info_ptr) -> ret0=EXE_OK or EXE_ERR_INVAL ----
+    // Validates REL0 directly from `img_vmo` backing pages (0 temp allocation; supports file_bytes up to 32 MiB!).
+    align 4
+    contract core_validate_rel0_vmo_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 128
+        stack_net 0
+    end
+    core_validate_rel0_vmo_locked:
+        do
+            let in_vmo @ abi.arg0, in_hdr @ abi.arg1, in_info @ abi.arg2
+            let pa_arr @ abi.s0, cnt @ abi.s1, idx @ abi.s2, seg_i @ abi.s3, hhdm @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            t0:32 = mem32[in_info + sgex.ExeInfo.rel0_off]
+            if t0:32 == 0 then
+                r0 = gex_abi.EXE_OK
+                ret
+            end
+            t1:32 = mem32[in_info + sgex.ExeInfo.rel0_size]
+            if t1:32 == 0 then
+                movi @r0, gex_abi.EXE_ERR_INVAL
+                ret
+            end
+            a3 = t1
+            a3 &= 7
+            if a3 ~= 0 then
+                movi @r0, gex_abi.EXE_ERR_INVAL
+                ret
+            end
+            movi @a3, gex_abi.EXE_CAP_REL0
+            if t1 >u a3 then
+                movi @r0, gex_abi.EXE_ERR_INVAL
+                ret
+            end
+            a3 = t0
+            a3 += t1
+            if a3 <u t0 then
+                movi @r0, gex_abi.EXE_ERR_INVAL
+                ret
+            end
+            a4 = mem64[in_info + sgex.ExeInfo.file_bytes]
+            if a3 >u a4 then
+                movi @r0, gex_abi.EXE_ERR_INVAL
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(hdr_s: u64, rel_off: u64, prev_rva: u64, scnt: u64), align 16
+                mem64[stack + frame.hdr_s] = in_hdr
+                mem64[stack + frame.rel_off] = t0
+                cnt = t1
+                cnt >>= 3
+                t0 = mem8[in_info + sgex.ExeInfo.seg_count]
+                mem64[stack + frame.scnt] = t0
+                t0 = in_vmo
+                invoke vmo_slot
+                pa_arr = mem64[t0 + st.VmObjRec.pages_pa_va]
+                movi @hhdm, typ.RUBY_HHDM_BASE
+                idx = 0
+                seg_i = 0
+
+                while idx <u cnt do
+                    a0 = idx
+                    a0 <<= 3
+                    a1 = mem64[stack + frame.rel_off]
+                    a0 += a1
+                    a1 = a0
+                    a1 >>= typ.PAGE_SHIFT
+                    a2 = mem64[pa_arr + a1 * 8]
+                    a2 += hhdm
+                    a0 &= typ.PAGE_OFFSET_MASK
+                    a4 = mem64[a2 + a0]             // rva (8-byte aligned -> never crosses page!)
+
+                    t0 = a4
+                    t0 &= 7
+                    if t0 ~= 0 then
+                        movi @r0, gex_abi.EXE_ERR_INVAL
+                        goto .done
+                    end
+                    if idx ~= 0 then
+                        t0 = mem64[stack + frame.prev_rva]
+                        if a4 <=u t0 then
+                            movi @r0, gex_abi.EXE_ERR_INVAL
+                            goto .done
+                        end
+                    end
+                    mem64[stack + frame.prev_rva] = a4
+                    a5 = a4
+                    a5 += 8
+                    if a5 <u a4 then
+                        movi @r0, gex_abi.EXE_ERR_INVAL
+                        goto .done
+                    end
+
+                    // Advance monotone segment cursor until seg.vaddr_rva + seg.file_size > rva
+                    t0 = 0
+                    while seg_i <u 16 do
+                        t1 = mem64[stack + frame.scnt]
+                        if seg_i >=u t1 then
+                            break
+                        end
+                        a0 = seg_i
+                        a0 <<= 5
+                        a1 = mem64[stack + frame.hdr_s]
+                        a0 += a1
+                        a0 += gex_abi.ExeHeader.SIZE
+                        a1 = mem64[a0 + gex_abi.ExeSegment.vaddr_rva]
+                        a2:32 = mem32[a0 + gex_abi.ExeSegment.file_size]
+                        a3 = a1
+                        a3 += a2
+                        if a4 >=u a3 then
+                            seg_i += 1
+                            continue
+                        end
+                        if a4 <u a1 then
+                            break
+                        end
+                        if a5 >u a3 then
+                            break
+                        end
+                        a1 = mem8[a0 + gex_abi.ExeSegment.kind]
+                        if a1 == gex_abi.SEG_RO_REL then
+                            t0 = 1
+                        elseif a1 == gex_abi.SEG_RW then
+                            t0 = 1
+                        end
+                        break
+                    end
+                    if t0 == 0 then
+                        movi @r0, gex_abi.EXE_ERR_INVAL
+                        goto .done
+                    end
+                    idx += 1
+                end
+                r0 = gex_abi.EXE_OK
+            .done:
+            end
+            ret
+        end
+
+    // ---- core_apply_rel0_seg_locked(arg0=dst_vmo, arg1=seg_va, arg2=seg_file_end, arg3=load_bias, arg4=src, arg5=is_vmo) ----
+    // Applies all validated REL0 u64 RVAs falling in [seg_va, seg_file_end) to private `dst_vmo` (`*(u64*)slot += load_bias`).
+    align 4
+    contract core_apply_rel0_seg_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.t0, abi.t1, flags
+        stack_max 128
+        stack_net 0
+    end
+    core_apply_rel0_seg_locked:
+        do
+            let in_dst @ abi.arg0, in_sva @ abi.arg1, in_send @ abi.arg2, in_bias @ abi.arg3, in_src @ abi.arg4, in_vmo @ abi.arg5
+            let dst_arr @ abi.s0, src_base @ abi.s1, cnt @ abi.s2, idx @ abi.s3, hhdm @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, t0 @ abi.t0, t1 @ abi.t1
+
+            if in_bias == 0 then
+                ret
+            end
+            addr @t0, gex_info_buf
+            t1:32 = mem32[t0 + sgex.ExeInfo.rel0_size]
+            if t1:32 == 0 then
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(seg_va: u64, seg_end: u64, bias: u64, is_vmo: u64, rel_off: u64), align 16
+                mem64[stack + frame.seg_va] = in_sva
+                mem64[stack + frame.seg_end] = in_send
+                mem64[stack + frame.bias] = in_bias
+                mem64[stack + frame.is_vmo] = in_vmo
+                a1:32 = mem32[t0 + sgex.ExeInfo.rel0_off]
+                mem64[stack + frame.rel_off] = a1
+                cnt = t1
+                cnt >>= 3
+
+                t0 = in_dst
+                invoke vmo_slot
+                dst_arr = mem64[t0 + st.VmObjRec.pages_pa_va]
+
+                if in_vmo ~= 0 then
+                    t0 = in_src
+                    invoke vmo_slot
+                    src_base = mem64[t0 + st.VmObjRec.pages_pa_va]
+                else
+                    src_base = in_src
+                end
+                movi @hhdm, typ.RUBY_HHDM_BASE
+                idx = 0
+
+                while idx <u cnt do
+                    a0 = idx
+                    a0 <<= 3
+                    a1 = mem64[stack + frame.rel_off]
+                    a0 += a1
+                    t0 = mem64[stack + frame.is_vmo]
+                    if t0 ~= 0 then
+                        a1 = a0
+                        a1 >>= typ.PAGE_SHIFT
+                        a2 = mem64[src_base + a1 * 8]
+                        a2 += hhdm
+                        a0 &= typ.PAGE_OFFSET_MASK
+                        a3 = mem64[a2 + a0]
+                    else
+                        a3 = mem64[src_base + a0]
+                    end
+
+                    a0 = mem64[stack + frame.seg_va]
+                    if a3 <u a0 then
+                        idx += 1
+                        continue
+                    end
+                    a1 = mem64[stack + frame.seg_end]
+                    if a3 >=u a1 then
+                        break                       // REL0 RVAs are strictly ascending!
+                    end
+
+                    a3 -= a0                        // seg_off (8B-aligned)
+                    a1 = a3
+                    a1 >>= typ.PAGE_SHIFT
+                    a2 = mem64[dst_arr + a1 * 8]
+                    a2 += hhdm
+                    a3 &= typ.PAGE_OFFSET_MASK
+                    a2 += a3
+                    t0 = mem64[a2]
+                    t1 = mem64[stack + frame.bias]
+                    t0 += t1
+                    mem64[a2] = t0
+                    idx += 1
+                end
+            end
+            ret
+        end
+
     // ---- core_spawn_from_gex_buf(arg0=job_idx, arg1=gex_va, arg2=gex_len, arg3=entry_arg, arg4=stack_bytes, arg5=flags, cpu) -> (ret0=proc_idx, ret1=err) ----
-    // Validates EXE_KIND_USER via exe/exe.asm, creates VmSpace, maps RX/RO/RW segments (sealing RX!), maps VM_GUARD_BOTH stack, spawns main thread!
+    // Spawns EXE_KIND_USER from a contiguous kernel buffer (e.g., PID 1 overseer from initrd).
     align 4
     contract core_spawn_from_gex_buf
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, cpu
@@ -3459,12 +3759,48 @@ end
     end
     core_spawn_from_gex_buf:
         do
+            let in_flg @ abi.arg5, t0 @ abi.t0
+            movi @t0, ~SPAWN_INTERNAL_VMO
+            in_flg &= t0
+            tail_invoke core_spawn_exe_common
+        end
+
+    // ---- core_spawn_from_vmo(arg0=job_idx, arg1=img_vmo_idx, arg2=file_bytes, arg3=entry_arg, arg4=stack_bytes, arg5=flags, cpu) -> (ret0=proc_idx, ret1=err) ----
+    // Spawns EXE_KIND_USER directly from a caller-pinned VMO_F_SEALED_EXEC image VmObj:
+    // zero-copy maps SEG_RX/SEG_RO, skips unmapped DEP0/SRC0 tails (up to 32 MiB), relocates REL0 into SEG_RO_REL/SEG_RW & seals SEG_RO_REL RO!
+    align 4
+    contract core_spawn_from_vmo
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, cpu
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 1280
+        stack_net 0
+    end
+    core_spawn_from_vmo:
+        do
+            let in_flg @ abi.arg5, t0 @ abi.t0
+            movi @t0, SPAWN_INTERNAL_VMO
+            in_flg |= t0
+            tail_invoke core_spawn_exe_common
+        end
+
+    // ---- core_spawn_exe_common(arg0=job_idx, arg1=src_buf_or_vmo, arg2=file_bytes, arg3=entry_arg, arg4=stack_bytes, arg5=flags, cpu) -> (ret0=proc_idx, ret1=err) ----
+    align 4
+    contract core_spawn_exe_common
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, cpu
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 1280
+        stack_net 0
+    end
+    core_spawn_exe_common:
+        do
             let in_jidx @ abi.arg0, in_buf @ abi.arg1, in_len @ abi.arg2, in_earg @ abi.arg3, in_stk @ abi.arg4, in_flg @ abi.arg5
             let jidx @ abi.s0, gbuf @ abi.s1, sidx @ abi.s2, pidx @ abi.s3, saved @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(glen: u64, earg: u64, stk_sz: u64, sflags: u64, seg_i: u64, seg_cnt: u64, seg_ptr: u64, vmo_i: u64, entry_va: u64, stk_va: u64, need_tlb: u64, need_reap: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(glen: u64, earg: u64, stk_sz: u64, sflags: u64, is_vmo: u64, hdr_va: u64, load_bias: u64, tmp_p0_va: u64, tmp_p0_ord: u64, seg_i: u64, seg_cnt: u64, seg_ptr: u64, vmo_i: u64, entry_va: u64, stk_va: u64, need_tlb: u64, need_reap: u64), align 16
                 jidx = in_jidx
                 gbuf = in_buf
                 mem64[stack + frame.glen] = in_len
@@ -3478,6 +3814,15 @@ end
                 movi @t0, typ.PAGE_MASK
                 in_stk &= t0
                 mem64[stack + frame.stk_sz] = in_stk
+                movi @t0, SPAWN_INTERNAL_VMO
+                t1 = in_flg
+                t1 &= t0
+                if t1 ~= 0 then
+                    t1 = 1
+                end
+                mem64[stack + frame.is_vmo] = t1
+                t0 = ~t0
+                in_flg &= t0
                 mem64[stack + frame.sflags] = in_flg
                 t0 = 0
                 mem64[stack + frame.need_tlb] = t0
@@ -3486,7 +3831,7 @@ end
                 invoke core_lock_take
                 saved := r0
 
-                // 1. Validate EXE1 USER image via exe/exe.asm (CRC32C + W^X + segment bounds + entry_rva)
+                // 1. Validate EXE1 USER image (CRC32C + W^X + segment bounds + entry_rva + REL0!)
                 addr @a2, gex_policy_buf
                 t0 = CORE_EXE_ARCH
                 mem8[a2 + sgex.ExePolicy.expected_arch] = t0
@@ -3496,17 +3841,151 @@ end
                 mem8[a2 + sgex.ExePolicy.host_page_shift] = t0
                 t0 = 0
                 mem8[a2 + sgex.ExePolicy._pad0] = t0
-                mem32[a2 + sgex.ExePolicy.flags] = t0:32
                 mem64[a2 + sgex.ExePolicy.host_isa_mask] = t0
 
-                a0 := gbuf
-                a1 = mem64[stack + frame.glen]
-                addr @a3, gex_info_buf
-                invoke sgex.validate
-                if r0 ~= 0 then
-                    r1 = err.ERR_INVAL
-                    r0 = 0
-                    goto .unlock_ret
+                t1 = mem64[stack + frame.is_vmo]
+                if t1 == 0 then
+                    // Contiguous buffer path: validate header + segments + REL0 in one shot via sgex.validate!
+                    t0 = sgex.EXE_VAL_F_CHECK_REL0
+                    mem32[a2 + sgex.ExePolicy.flags] = t0:32
+                    mem64[stack + frame.hdr_va] = gbuf
+                    a0 := gbuf
+                    a1 = mem64[stack + frame.glen]
+                    addr @a3, gex_info_buf
+                    invoke sgex.validate
+                    if r0 ~= 0 then
+                        r1 = err.ERR_INVAL
+                        r0 = 0
+                        goto .unlock_ret
+                    end
+                else
+                    // Zero-copy VMO path: validate Page 0 (0 alloc for 4 KiB granule!) + seg_payload_end cap + per-page REL0!
+                    mem32[a2 + sgex.ExePolicy.flags] = t0:32
+                    t0 = gbuf
+                    invoke vmo_slot
+                    a4 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                    a5 = mem64[t0 + st.VmObjRec.size_bytes]
+                    a0 = mem64[a4 + 0]
+                    movi @t1, typ.RUBY_HHDM_BASE
+                    a0 += t1                            // page0_va
+                    mem64[stack + frame.hdr_va] = a0
+                    mem64[stack + frame.tmp_p0_va] = a0
+                    t0 = 0xff
+                    mem64[stack + frame.tmp_p0_ord] = t0
+
+                    t0 = mem8[a0 + gex_abi.ExeHeader.page_shift]
+                    if t0 == 12 then
+                        // Standard 4 KiB granule: Page 0 is contiguous, zero temp allocation!
+                    elseif t0 == 14 then
+                        goto .alloc_big_p0
+                    elseif t0 == 16 then
+                    .alloc_big_p0:
+                        a1 = t0
+                        a1 -= 12                        // buddy order (2 for 16 KiB, 4 for 64 KiB)
+                        mem64[stack + frame.tmp_p0_ord] = a1
+                        a3 = typ.PAGE_SIZE
+                        if_arch x86
+                            mov rcx, @a1
+                            shl @a3, cl
+                        elseif_arch aarch64
+                            lsl @a3, @a3, @a1
+                        end
+                        t1 = mem64[stack + frame.glen]
+                        if t1 <u a3 then
+                            r1 = err.ERR_INVAL
+                            r0 = 0
+                            goto .unlock_ret
+                        end
+                        if a5 <u a3 then
+                            r1 = err.ERR_INVAL
+                            r0 = 0
+                            goto .unlock_ret
+                        end
+                        a0 := a1
+                        a1 = 0
+                        invoke pmm.pmm_alloc_order
+                        if r1 ~= err.OK then
+                            r0 = 0
+                            goto .unlock_ret
+                        end
+                        movi @t1, typ.RUBY_HHDM_BASE
+                        r0 += t1
+                        mem64[stack + frame.tmp_p0_va] = r0
+                        // Copy [0 .. pg_sz) pages from image_vmo into contiguous temp Page 0 buffer
+                        t0 = gbuf
+                        invoke vmo_slot
+                        a4 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                        a1 = mem64[stack + frame.tmp_p0_ord]
+                        a3 = 1
+                        if_arch x86
+                            mov rcx, @a1
+                            shl @a3, cl
+                        elseif_arch aarch64
+                            lsl @a3, @a3, @a1
+                        end                             // a3 = page count (4 or 16)
+                        a5 = 0
+                        movi @a2, typ.PAGE_SIZE
+                        while a5 <u a3 do
+                            a0 = mem64[a4 + a5 * 8]
+                            movi @t1, typ.RUBY_HHDM_BASE
+                            a0 += t1
+                            a1 = a5
+                            a1 <<= typ.PAGE_SHIFT
+                            t1 = mem64[stack + frame.tmp_p0_va]
+                            a1 += t1
+                            t0 = 0
+                            while t0 <u a2 do
+                                t1 = mem64[a0 + t0]
+                                mem64[a1 + t0] = t1
+                                t0 += 8
+                            end
+                            a5 += 1
+                        end
+                    else
+                        r1 = err.ERR_INVAL
+                        r0 = 0
+                        goto .unlock_ret
+                    end
+
+                    a0 = mem64[stack + frame.tmp_p0_va]
+                    a1 = mem64[stack + frame.glen]
+                    addr @a2, gex_policy_buf
+                    addr @a3, gex_info_buf
+                    invoke sgex.validate
+                    pidx := r0                          // save validation status in callee-saved s3 across optional free
+                    a1 = mem64[stack + frame.tmp_p0_ord]
+                    if a1 ~= 0xff then
+                        a0 = mem64[stack + frame.tmp_p0_va]
+                        movi @t0, typ.RUBY_HHDM_BASE
+                        a0 -= t0
+                        invoke pmm.pmm_free_order
+                    end
+                    if pidx ~= 0 then
+                        r1 = err.ERR_INVAL
+                        r0 = 0
+                        goto .unlock_ret
+                    end
+
+                    // Enforce mapped segment payload cap (unmapped DEP0/SRC0 tails after seg_payload_end are exempt up to 32 MiB!)
+                    addr @t0, gex_info_buf
+                    t1 = mem64[t0 + sgex.ExeInfo.seg_payload_end]
+                    movi @a0, EXE_MAX_IMAGE_BYTES
+                    if t1 >u a0 then
+                        r1 = err.ERR_RANGE
+                        r0 = 0
+                        goto .unlock_ret
+                    end
+
+                    // Validate REL0 directly from image_vmo pages (0 temp allocation!)
+                    a0 := gbuf
+                    a1 = mem64[stack + frame.hdr_va]
+                    addr @a2, gex_info_buf
+                    invoke core_validate_rel0_vmo_locked
+                    if r0 ~= 0 then
+                        r1 = err.ERR_INVAL
+                        r0 = 0
+                        goto .unlock_ret
+                    end
                 end
 
                 addr @t0, gex_info_buf
@@ -3514,6 +3993,9 @@ end
                 movi @a0, USER_PIC_BASE
                 t1 += a0
                 mem64[stack + frame.entry_va] = t1
+                t1 = mem64[t0 + sgex.ExeInfo.image_base]
+                a0 -= t1                                // load_bias = USER_PIC_BASE - hdr.image_base
+                mem64[stack + frame.load_bias] = a0
                 t1 = mem8[t0 + sgex.ExeInfo.seg_count]
                 mem64[stack + frame.seg_cnt] = t1
 
@@ -3542,18 +4024,45 @@ end
                 end
                 sidx := r0
 
-                // 4. Load & map every EXE1 segment strictly W^X (SEG_RX sealed via HHDM RO!)
+                // 4. Load & map every EXE1 segment strictly W^X (zero-copy SEG_RX/SEG_RO from sealed VMO; REL0 + RO-seal SEG_RO_REL!)
                 t0 = 0
                 mem64[stack + frame.seg_i] = t0
                 t1 = mem64[stack + frame.seg_cnt]
                 while t0 <u t1 do
-                    a0 := gbuf
+                    a0 = mem64[stack + frame.hdr_va]
                     a1 := t0
                     invoke sgex.segment
                     mem64[stack + frame.seg_ptr] = r0
 
-                    // Create zeroed VmObj of mem_size bytes (load from seg_ptr BEFORE setting a0 to avoid arm64 x0 alias!)
-                    a1 = mem64[r0 + gex_abi.ExeSegment.mem_size]
+                    // Zero-copy fast path for SEG_RX / SEG_RO when spawning from sealed image_vmo!
+                    t0 = mem64[stack + frame.is_vmo]
+                    if t0 ~= 0 then
+                        t1 = mem8[r0 + gex_abi.ExeSegment.kind]
+                        if t1 == gex_abi.SEG_RX then
+                            a5 = mm.VM_PROT_READ | mm.VM_PROT_EXEC
+                            goto .zc_map_seg
+                        elseif t1 == gex_abi.SEG_RO then
+                            a5 = mm.VM_PROT_READ
+                        .zc_map_seg:
+                            a2 = mem64[stack + frame.seg_ptr]
+                            a1 = mem64[a2 + gex_abi.ExeSegment.vaddr_rva]
+                            movi @t1, USER_PIC_BASE
+                            a1 += t1
+                            a3 = mem64[a2 + gex_abi.ExeSegment.file_off]
+                            a4 = mem64[a2 + gex_abi.ExeSegment.mem_size]
+                            a2 := gbuf
+                            a0 := sidx
+                            invoke core_vm_map_locked
+                            if r1 ~= err.OK then
+                                goto .rb_space
+                            end
+                            goto .next_seg
+                        end
+                    end
+
+                    // Private segment VMO path (SEG_RO_REL, SEG_RW, or buffer-backed SEG_RX/SEG_RO)
+                    a2 = mem64[stack + frame.seg_ptr]
+                    a1 = mem64[a2 + gex_abi.ExeSegment.mem_size]
                     a0 := jidx
                     a2 = 0
                     invoke core_vmo_create_locked
@@ -3562,19 +4071,45 @@ end
                     end
                     mem64[stack + frame.vmo_i] = r0
 
-                    // Copy file_size bytes into VmObj (remainder stays zeroed for .bss!)
+                    // Copy file_size bytes into private VmObj (remainder stays zeroed for .bss!)
                     a2 = mem64[stack + frame.seg_ptr]
                     a3:32 = mem32[a2 + gex_abi.ExeSegment.file_size]
                     if a3 ~= 0 then
-                        a0 := r0
-                        a1 = 0
-                        t1 = mem64[a2 + gex_abi.ExeSegment.file_off]
-                        a2 = gbuf
-                        a2 += t1
-                        invoke core_vmo_write_bytes_locked
+                        t0 = mem64[stack + frame.is_vmo]
+                        if t0 ~= 0 then
+                            a0 = mem64[stack + frame.vmo_i]
+                            a1 := gbuf
+                            a2 = mem64[a2 + gex_abi.ExeSegment.file_off]
+                            invoke core_vmo_copy_from_vmo_locked
+                        else
+                            a0 = mem64[stack + frame.vmo_i]
+                            a1 = 0
+                            t1 = mem64[a2 + gex_abi.ExeSegment.file_off]
+                            a2 = gbuf
+                            a2 += t1
+                            invoke core_vmo_write_bytes_locked
+                        end
                     end
 
-                    // Seal SEG_RX and choose strict W^X protection
+                    // Apply REL0 relocations to SEG_RO_REL / SEG_RW BEFORE sealing SEG_RO_REL read-only!
+                    a2 = mem64[stack + frame.seg_ptr]
+                    t1 = mem8[a2 + gex_abi.ExeSegment.kind]
+                    if t1 == gex_abi.SEG_RO_REL then
+                        goto .do_rel0
+                    elseif t1 == gex_abi.SEG_RW then
+                    .do_rel0:
+                        a1 = mem64[a2 + gex_abi.ExeSegment.vaddr_rva]
+                        t0:32 = mem32[a2 + gex_abi.ExeSegment.file_size]
+                        a2 = a1
+                        a2 += t0
+                        a0 = mem64[stack + frame.vmo_i]
+                        a3 = mem64[stack + frame.load_bias]
+                        a4 := gbuf
+                        a5 = mem64[stack + frame.is_vmo]
+                        invoke core_apply_rel0_seg_locked
+                    end
+
+                    // Seal SEG_RX (EXEC) / SEG_RO_REL (RO) and choose strict W^X protection
                     a2 = mem64[stack + frame.seg_ptr]
                     t1 = mem8[a2 + gex_abi.ExeSegment.kind]
                     if t1 == gex_abi.SEG_RX then
@@ -3588,6 +4123,17 @@ end
                         t0 = 1
                         mem64[stack + frame.need_tlb] = t0
                         a5 = mm.VM_PROT_READ | mm.VM_PROT_EXEC
+                    elseif t1 == gex_abi.SEG_RO_REL then
+                        a0 = mem64[stack + frame.vmo_i]
+                        a1 = mm.VMO_F_SEALED_RO
+                        invoke core_vmo_seal_exec_locked
+                        if r0 ~= err.OK then
+                            r1 := r0
+                            goto .rb_vmo_space
+                        end
+                        t0 = 1
+                        mem64[stack + frame.need_tlb] = t0
+                        a5 = mm.VM_PROT_READ
                     elseif t1 == gex_abi.SEG_RW then
                         a5 = mm.VM_PROT_READ | mm.VM_PROT_WRITE
                     else
@@ -3615,6 +4161,7 @@ end
                         mem32[t0 + st.VmObjRec.ref_count] = t1:32
                     end
 
+                .next_seg:
                     t0 = mem64[stack + frame.seg_i]
                     t0 += 1
                     mem64[stack + frame.seg_i] = t0
@@ -3915,7 +4462,7 @@ end
     contract core_sys_handle_close
         inputs    abi.arg0, cpu
         outputs   abi.ret0, abi.ret1
-        clobbers  abi.volatile_gp, flags
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
         stack_max 512
         stack_net 0
     end
@@ -3968,7 +4515,7 @@ end
     contract core_sys_handle_dup
         inputs    abi.arg0, abi.arg1, cpu
         outputs   abi.ret0, abi.ret1
-        clobbers  abi.volatile_gp, flags
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
         stack_max 480
         stack_net 0
     end
@@ -5271,7 +5818,7 @@ end
                     goto .unlock_fail
                 end
 
-                // Read logical GEX file_bytes from header page 0 (+0x30) and copy into contiguous temp buddy block
+                // Read logical EXE1 file_bytes from sealed header page 0 (+0x30) without copying unmapped tail!
                 a0 = mem64[t0 + st.VmObjRec.pages_pa_va]
                 a1 = mem64[a0 + 0]
                 movi @t1, typ.RUBY_HHDM_BASE
@@ -5283,7 +5830,7 @@ end
                     mem64[stack + frame.err_s] = a0
                     goto .unlock_fail
                 end
-                movi @t1, EXE_MAX_IMAGE_BYTES           // 4 MiB (order 10) cap on contiguous EXE1 image buffer
+                movi @t1, EXE_MAX_FILE_BYTES            // 32 MiB cap on total EXE1 file_bytes (seg_payload_end capped at 4 MiB!)
                 if a2 >u t1 then
                     a0 = err.ERR_RANGE
                     mem64[stack + frame.err_s] = a0
@@ -5296,75 +5843,50 @@ end
                 end
                 mem64[stack + frame.gbuf_len] = a2
 
-                // Pick smallest buddy order holding size_bytes (order 0..10 -> 4 KiB..4 MiB; never dip into recovery reserve!)
-                a0 := a2
-                invoke bytes_to_buddy_order
-                mem64[stack + frame.gbuf_ord] = r0
-                a0 := r0
-                a1 = 0
-                invoke pmm.pmm_alloc_order
-                if r1 ~= err.OK then
-                    mem64[stack + frame.err_s] = r1
-                    goto .unlock_fail
-                end
-                movi @a1, typ.RUBY_HHDM_BASE
-                r0 += a1
-                mem64[stack + frame.gbuf_va] = r0
+                // Pin sealed image VmObj across lock drop so concurrent close cannot reap it mid-spawn!
+                t1:32 = mem32[t0 + st.VmObjRec.ref_count]
+                t1:32 += 1
+                mem32[t0 + st.VmObjRec.ref_count] = t1:32
 
-                // Copy VmObj pages into contiguous gbuf_va (8-byte words -> 8x faster under core_lock!)
-                t0 = vidx
-                invoke vmo_slot
-                a2 = mem64[t0 + st.VmObjRec.pages_pa_va]
-                a3 = mem64[stack + frame.gbuf_len]
-                a4 = 0
-                while a4 <u a3 do
-                    t0 = a4
-                    t0 >>= typ.PAGE_SHIFT
-                    a0 = mem64[a2 + t0 * 8]
-                    movi @t1, typ.RUBY_HHDM_BASE
-                    a0 += t1
-                    a1 = mem64[stack + frame.gbuf_va]
-                    a1 += a4
-                    t0 = 0
-                    movi @a5, typ.PAGE_SIZE
-                    while t0 <u a5 do
-                        t1 = mem64[a0 + t0]
-                        mem64[a1 + t0] = t1
-                        t0 += 8
-                    end
-                    a4 += a5
-                end
-
-                // Release core_lock before core_spawn_from_gex_buf (which acquires core_lock & runs TLB shootdown!)
+                // Release core_lock before core_spawn_from_vmo (which acquires core_lock & runs TLB shootdown!)
                 a0 := saved
                 invoke core_lock_release
 
                 addr_stack @t0, frame.desc
                 a0 := jidx
-                a1 = mem64[stack + frame.gbuf_va]
+                a1 := vidx
                 a2 = mem64[stack + frame.gbuf_len]
                 a3 = mem64[t0 + st.ProcSpawnDesc.entry_arg]
                 a4 = mem64[t0 + st.ProcSpawnDesc.stack_bytes]
                 a5 = st.SPAWN_SUSPENDED                 // hold child suspended until HandleGrant[] finishes!
-                invoke core_spawn_from_gex_buf
+                invoke core_spawn_from_vmo
                 child_p := r0
                 mem64[stack + frame.err_s] = r1
 
-                // Free temp contiguous GEX buffer
-                a0 = mem64[stack + frame.gbuf_va]
-                movi @t0, typ.RUBY_HHDM_BASE
-                a0 -= t0
-                a1 = mem64[stack + frame.gbuf_ord]
-                invoke pmm.pmm_free_order
+                // Re-acquire core_lock, unpin image VmObj, and proceed to atomic HandleGrant[] if spawn succeeded!
+                invoke core_lock_take
+                saved := r0
+
+                t0 = vidx
+                invoke vmo_slot
+                a0:32 = mem32[t0 + st.VmObjRec.ref_count]
+                if a0:32 ~= 0 then
+                    a0:32 -= 1
+                    mem32[t0 + st.VmObjRec.ref_count] = a0:32
+                end
 
                 t0 = mem64[stack + frame.err_s]
                 if t0 ~= err.OK then
+                    child_p := a0                       // save post-unpin ref_count in callee-saved s3 across unlock
+                    a0 := saved
+                    invoke core_lock_release
+                    if child_p:32 == 0 then
+                        invoke core_reap_step
+                    end
                     goto .free_grants_err
                 end
 
                 // Two-pass atomic HandleGrant[] validation + install under core_lock!
-                invoke core_lock_take
-                saved := r0
 
                 // Pass 1: Validate EVERY HandleGrant before mutating ANY caller or child handle!
                 a5 = 0
@@ -7000,6 +7522,8 @@ end
                                 t0 = 0
                                 mem32[a1 + ipc.PortBindRec.in_use] = t0:32
                                 a2:32 = mem32[a1 + ipc.PortBindRec.enqueued]
+                                mem32[a1 + ipc.PortBindRec.enqueued] = t0:32
+                                mem32[a1 + ipc.PortBindRec.signals] = t0:32
                                 if a2:32 == 0 then
                                     t0:32 = mem32[a1 + ipc.PortBindRec.port_idx]
                                     invoke port_slot
@@ -7830,7 +8354,7 @@ end
     contract core_sys_port_create
         inputs    abi.arg0, abi.arg1, abi.arg2, cpu
         outputs   abi.ret0, abi.ret1
-        clobbers  abi.volatile_gp, flags
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
         stack_max 544
         stack_net 0
     end
@@ -7980,13 +8504,14 @@ end
         end
 
     // core_sys_port_bind(arg0=port_h, arg1=target_h, arg2=signals, arg3=user_key, arg4=flags, cpu) -> (ret0=0, ret1=err)
-    // Atomic reserve + register + live level sample so exit-before-bind / data-before-bind is NEVER missed (B4 #1)!
+    // flags=0: atomic reserve + register + live level sample so exit-before-bind / data-before-bind is NEVER missed (B4 #1)!
+    // flags=PORT_BIND_UNBIND (requires signals==0): idempotently removes matching bindings & refunds idle CQ credits!
     align 4
     contract core_sys_port_bind
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, cpu
         outputs   abi.ret0, abi.ret1
-        clobbers  abi.volatile_gp, flags
-        stack_max 448
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 464
         stack_net 0
     end
     core_sys_port_bind:
@@ -7996,22 +8521,30 @@ end
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            if in_flg ~= 0 then
-                r0 = 0
-                r1 = err.ERR_INVAL
-                ret
-            end
-            if in_sig == 0 then
+            if in_flg == 0 then
+                if in_sig == 0 then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    ret
+                end
+            elseif in_flg == ipc.PORT_BIND_UNBIND then
+                if in_sig ~= 0 then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    ret
+                end
+            else
                 r0 = 0
                 r1 = err.ERR_INVAL
                 ret
             end
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(ph_s: u64, th_s: u64, sig_s: u64, key_s: u64, ipc_s: u64, res: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(ph_s: u64, th_s: u64, sig_s: u64, key_s: u64, flg_s: u64, ipc_s: u64, res: u64), align 16
                 mem64[stack + frame.ph_s] = in_ph
                 mem64[stack + frame.th_s] = in_th
                 mem64[stack + frame.sig_s] = in_sig
                 mem64[stack + frame.key_s] = in_key
+                mem64[stack + frame.flg_s] = in_flg
 
                 invoke core_cur_proc_idx
                 pidx := r0
@@ -8047,9 +8580,50 @@ end
                 invoke handle_slot_ptr
                 tk = mem16[r0 + st.HandleEntry.obj_kind]
 
-                // Acquire ipc_lock(5) while STILL holding core_lock(1) for atomic bind + level sample!
+                // Acquire ipc_lock(5) while STILL holding core_lock(1) for atomic bind/unbind + level sample!
                 invoke ipc_lock_take
                 mem64[stack + frame.ipc_s] = r0
+
+                // PORT_BIND_UNBIND: idempotently remove every matching PortBindRec and refund idle CQ credits!
+                a0 = mem64[stack + frame.flg_s]
+                if a0 == ipc.PORT_BIND_UNBIND then
+                    a2 = 0
+                    while a2 <u ipc.MAX_PORT_BINDS do
+                        t0 = a2
+                        invoke bind_slot
+                        a0 := t0
+                        a1:32 = mem32[a0 + ipc.PortBindRec.in_use]
+                        if a1:32 ~= 0 then
+                            a1:32 = mem32[a0 + ipc.PortBindRec.port_idx]
+                            if a1:32 == pt_i:32 then
+                                a1 = mem16[a0 + ipc.PortBindRec.target_kind]
+                                if a1 == tk then
+                                    a1 = mem16[a0 + ipc.PortBindRec.target_idx]
+                                    if a1 == tidx then
+                                        t0 = 0
+                                        mem32[a0 + ipc.PortBindRec.in_use] = t0:32
+                                        a1:32 = mem32[a0 + ipc.PortBindRec.enqueued]
+                                        mem32[a0 + ipc.PortBindRec.enqueued] = t0:32
+                                        mem32[a0 + ipc.PortBindRec.signals] = t0:32
+                                        if a1:32 == 0 then
+                                            t0 = pt_i
+                                            invoke port_slot
+                                            t1:32 = mem32[t0 + ipc.PortObj.cq_reserved]
+                                            if t1:32 ~= 0 then
+                                                t1:32 -= 1
+                                                mem32[t0 + ipc.PortObj.cq_reserved] = t1:32
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        a2 += 1
+                    end
+                    t0 = err.OK
+                    mem64[stack + frame.res] = t0
+                    goto .rel_ipc
+                end
 
                 // Reserve 1 CQ credit upfront (B4 #3: zero-drop admission; ring-aware!)
                 a0 := pt_i
@@ -11701,6 +12275,1420 @@ end
         do
             frame save abi.lr, align 16
                 invoke core_ipc_notify_locked
+            end
+            ret
+        end
+
+    // ============================================================================
+    // Wave 3 In-Kernel Verification Suite (--ktest=update)
+    // ============================================================================
+
+    // core_test_setup_env(arg0=out_h3_ptr, cpu) -> ret0=err
+    // Initializes fresh core state, installs Root Job handle & a real ChannelEnd pair (0,1) in Proc 0.
+    // Writes [job_h, ch0_h, ch1_h] to out_h3_ptr.
+    align 4
+    contract core_test_setup_env
+        inputs    abi.arg0, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 384
+        stack_net 0
+    end
+    core_test_setup_env:
+        do
+            let in_out @ abi.arg0
+            let outp @ abi.s0, pa0 @ abi.s1, pa1 @ abi.s2, saved @ abi.s3, ipc_sv @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
+                outp = in_out
+                a0 = 1
+                invoke core_init
+
+                // Zero Proc 0 handle table
+                addr @a0, handles_pool
+                movi @a1, st.MAX_HANDLES_PER_PROC * st.HandleEntry.SIZE
+                invoke smem.zero
+
+                // Allocate 2 PMM pages for ChannelEnd pair 0 slots
+                a0 = 0
+                invoke pmm.pmm_alloc_zero_page
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                pa0 := r0
+                a0 = 0
+                invoke pmm.pmm_alloc_zero_page
+                if r1 ~= err.OK then
+                    a0 := pa0
+                    a1 = 0
+                    invoke pmm.pmm_free_order
+                    r0 = err.ERR_OOM
+                    goto .done
+                end
+                pa1 := r0
+
+                invoke core_lock_take
+                saved := r0
+
+                // Charge 2 pages to Root Job 0 so teardown uncharge is exact
+                a0 = 0
+                movi @a1, typ.PAGE_SIZE * 2
+                invoke core_job_charge_locked
+
+                invoke ipc_lock_take
+                ipc_sv := r0
+
+                movi @a3, typ.RUBY_HHDM_BASE
+                t0 = 0
+                invoke chan_slot
+                a0 = 0
+                mem32[t0 + ipc.ChanEndRec.owner_job_idx] = a0:32
+                a1 = 1
+                mem32[t0 + ipc.ChanEndRec.in_use] = a1:32
+                mem32[t0 + ipc.ChanEndRec.ref_count] = a1:32
+                a1 = 16
+                mem32[t0 + ipc.ChanEndRec.max_msgs] = a1:32
+                mem32[t0 + ipc.ChanEndRec.head] = a0:32
+                mem32[t0 + ipc.ChanEndRec.tail] = a0:32
+                mem32[t0 + ipc.ChanEndRec.peer_closed] = a0:32
+                mem32[t0 + ipc.ChanEndRec.slots_order] = a0:32
+                a1 = pa0
+                a1 += a3
+                mem64[t0 + ipc.ChanEndRec.slots_va] = a1
+
+                t0 = 1
+                invoke chan_slot
+                a0 = 0
+                mem32[t0 + ipc.ChanEndRec.owner_job_idx] = a0:32
+                a1 = 1
+                mem32[t0 + ipc.ChanEndRec.in_use] = a1:32
+                mem32[t0 + ipc.ChanEndRec.ref_count] = a1:32
+                a1 = 16
+                mem32[t0 + ipc.ChanEndRec.max_msgs] = a1:32
+                mem32[t0 + ipc.ChanEndRec.head] = a0:32
+                mem32[t0 + ipc.ChanEndRec.tail] = a0:32
+                mem32[t0 + ipc.ChanEndRec.peer_closed] = a0:32
+                mem32[t0 + ipc.ChanEndRec.slots_order] = a0:32
+                a1 = pa1
+                a1 += a3
+                mem64[t0 + ipc.ChanEndRec.slots_va] = a1
+
+                a0 := ipc_sv
+                invoke ipc_lock_release
+
+                // Install Job 0 handle + ChannelEnd 0 & 1 handles in Proc 0
+                a0 = 0
+                a1 = typ.OBJ_JOB
+                a2 = 0
+                movi @a3, typ.RIGHT_ALL
+                invoke core_handle_alloc_locked
+                mem64[outp + 0] = r0
+
+                a0 = 0
+                a1 = typ.OBJ_CHANNEL_END
+                a2 = 0
+                movi @a3, typ.RIGHT_ALL
+                invoke core_handle_alloc_locked
+                mem64[outp + 8] = r0
+
+                a0 = 0
+                a1 = typ.OBJ_CHANNEL_END
+                a2 = 1
+                movi @a3, typ.RIGHT_ALL
+                invoke core_handle_alloc_locked
+                mem64[outp + 16] = r0
+
+                a0 := saved
+                invoke core_lock_release
+                r0 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // core_test_chan_send_u64(arg0=sender_end, arg1=val_u64, cpu) -> ret0=err
+    align 4
+    contract core_test_chan_send_u64
+        inputs    abi.arg0, abi.arg1, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 352
+        stack_net 0
+    end
+    core_test_chan_send_u64:
+        do
+            let in_end @ abi.arg0, in_val @ abi.arg1
+            let peer @ abi.s0, val @ abi.s1, dpa @ abi.s2, saved @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                peer = in_end
+                peer ^= 1
+                val = in_val
+
+                a0 = 0
+                invoke pmm.pmm_alloc_zero_page
+                if r1 ~= err.OK then
+                    r0 = err.ERR_OOM
+                    goto .done
+                end
+                dpa := r0
+                movi @t0, typ.RUBY_HHDM_BASE
+                t0 += dpa
+                mem64[t0 + 0] = val
+
+                invoke ipc_lock_take
+                saved := r0
+
+                t0 = peer
+                invoke chan_slot
+                a0:32 = mem32[t0 + ipc.ChanEndRec.head]
+                a1:32 = mem32[t0 + ipc.ChanEndRec.max_msgs]
+                invoke mod_u32
+                a0 := r0
+                movi @t1, ipc.ChanMsgSlot.SIZE
+                a0 *= t1
+                t0 = peer
+                invoke chan_slot
+                a1 = mem64[t0 + ipc.ChanEndRec.slots_va]
+                a1 += a0
+                a0 = 8
+                mem32[a1 + ipc.ChanMsgSlot.bytes_len] = a0:32
+                a0 = 0
+                mem32[a1 + ipc.ChanMsgSlot.handles_len] = a0:32
+                mem64[a1 + ipc.ChanMsgSlot.data_pa] = dpa
+
+                a0:32 = mem32[t0 + ipc.ChanEndRec.head]
+                a0:32 += 1
+                mem32[t0 + ipc.ChanEndRec.head] = a0:32
+
+                a0 = typ.OBJ_CHANNEL_END
+                a1 := peer
+                a2 = ipc.SIG_READABLE
+                invoke core_port_notify_ipc_locked
+
+                a0 := saved
+                invoke ipc_lock_release
+                r0 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // core_test_chan_recv_u64(arg0=recv_end, cpu) -> (ret0=val_u64, ret1=err)
+    align 4
+    contract core_test_chan_recv_u64
+        inputs    abi.arg0, cpu
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 224
+        stack_net 0
+    end
+    core_test_chan_recv_u64:
+        do
+            let in_end @ abi.arg0
+            let rend @ abi.s0, val @ abi.s1, dpa @ abi.s2, saved @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                rend = in_end
+                invoke ipc_lock_take
+                saved := r0
+
+                t0 = rend
+                invoke chan_slot
+                a0:32 = mem32[t0 + ipc.ChanEndRec.head]
+                a1:32 = mem32[t0 + ipc.ChanEndRec.tail]
+                if a0:32 == a1:32 then
+                    a0 := saved
+                    invoke ipc_lock_release
+                    r0 = 0
+                    r1 = err.ERR_AGAIN
+                    goto .done
+                end
+                a0 := a1
+                a1:32 = mem32[t0 + ipc.ChanEndRec.max_msgs]
+                invoke mod_u32
+                a0 := r0
+                movi @t1, ipc.ChanMsgSlot.SIZE
+                a0 *= t1
+                t0 = rend
+                invoke chan_slot
+                a1 = mem64[t0 + ipc.ChanEndRec.slots_va]
+                a1 += a0
+                dpa = mem64[a1 + ipc.ChanMsgSlot.data_pa]
+                movi @t1, typ.RUBY_HHDM_BASE
+                t1 += dpa
+                val = mem64[t1 + 0]
+                a0:32 = mem32[t0 + ipc.ChanEndRec.tail]
+                a0:32 += 1
+                mem32[t0 + ipc.ChanEndRec.tail] = a0:32
+
+                a0 := saved
+                invoke ipc_lock_release
+
+                if dpa ~= 0 then
+                    a0 := dpa
+                    a1 = 0
+                    invoke pmm.pmm_free_order
+                end
+                r0 := val
+                r1 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // core_test_port_pop_ev(arg0=port_idx, arg1=out_ev64, cpu) -> ret0=1_popped_or_0_empty
+    // Drains 1 event from copy-mode Port CQ with the exact same binding-credit restoration logic as core_sys_port_wait!
+    align 4
+    contract core_test_port_pop_ev
+        inputs    abi.arg0, abi.arg1, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 192
+        stack_net 0
+    end
+    core_test_port_pop_ev:
+        do
+            let in_pt @ abi.arg0, in_out @ abi.arg1
+            let pt_i @ abi.s0, outp @ abi.s1, slot @ abi.s2, saved @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                pt_i = in_pt
+                outp = in_out
+                invoke ipc_lock_take
+                saved := r0
+
+                t0 = pt_i
+                invoke port_slot
+                a0:32 = mem32[t0 + ipc.PortObj.cq_head]
+                a1:32 = mem32[t0 + ipc.PortObj.cq_tail]
+                if a0:32 == a1:32 then
+                    a0 := saved
+                    invoke ipc_lock_release
+                    r0 = 0
+                    goto .done
+                end
+                a0 := a1
+                a1:32 = mem32[t0 + ipc.PortObj.cq_cap]
+                invoke mod_u32
+                slot := r0
+
+                t0 = pt_i
+                invoke port_slot
+                a1 = slot
+                a1 <<= 6
+                t1 = mem64[t0 + ipc.PortObj.cq_va]
+                a1 += t1
+                a0 := outp
+                a2 = ipc.PortEvent.SIZE
+                invoke smem.copy
+
+                t0 = pt_i
+                invoke port_slot
+                a1:32 = mem32[t0 + ipc.PortObj.cq_tail]
+                a1:32 += 1
+                mem32[t0 + ipc.PortObj.cq_tail] = a1:32
+
+                a3 = mem16[outp + ipc.PortEvent.kind]
+                if a3 == ipc.PORT_EV_READY then
+                    a0 = 0
+                    while a0 <u ipc.MAX_PORT_BINDS do
+                        a1 := t0
+                        t0 = a0
+                        invoke bind_slot
+                        a2 := t0
+                        t0 := a1
+                        a3:32 = mem32[a2 + ipc.PortBindRec.in_use]
+                        if a3:32 ~= 0 then
+                            a3:32 = mem32[a2 + ipc.PortBindRec.enqueued]
+                            if a3:32 ~= 0 then
+                                a3:32 = mem32[a2 + ipc.PortBindRec.port_idx]
+                                if a3:32 == pt_i:32 then
+                                    a3:32 = mem32[a2 + ipc.PortBindRec.cq_slot_idx]
+                                    if a3:32 == slot:32 then
+                                        t1 = 0
+                                        mem32[a2 + ipc.PortBindRec.enqueued] = t1:32
+                                        t1:32 = mem32[t0 + ipc.PortObj.cq_reserved]
+                                        t1:32 += 1
+                                        mem32[t0 + ipc.PortObj.cq_reserved] = t1:32
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                        a0 += 1
+                    end
+                end
+
+                a0 := saved
+                invoke ipc_lock_release
+                r0 = 1
+            .done:
+            end
+            ret
+        end
+
+    // core_test_update_port_unbind(cpu) -> ret0=OK or err
+    // Proves PORT_BIND_UNBIND negative guards, exact cq_reserved accounting (idle & enqueued),
+    // zero wakeups on unbound port, and clean re-bind + drain on second port!
+    align 4
+    contract core_test_update_port_unbind
+        inputs    cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 768
+        stack_net 0
+    end
+    core_test_update_port_unbind:
+        do
+            let p1h @ abi.s0, p2h @ abi.s1, ch1h @ abi.s2
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, locals(hs: u8[24], ev: u8[64]), align 16
+                addr_stack @a0, frame.hs
+                invoke core_test_setup_env
+                if r0 ~= err.OK then
+                    goto .done
+                end
+                addr_stack @t0, frame.hs
+                ch1h = mem64[t0 + 16]
+
+                // Create Port 1 (idx 0) and Port 2 (idx 1) via real core_sys_port_create
+                a0 = mem64[t0 + 0]
+                a1 = 16
+                a2 = 0
+                invoke core_sys_port_create
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                p1h := r0
+
+                addr_stack @t0, frame.hs
+                a0 = mem64[t0 + 0]
+                a1 = 16
+                a2 = 0
+                invoke core_sys_port_create
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                p2h := r0
+
+                // 1. Negative checks: flags=0,sig=0 -> ERR_INVAL; flags=UNBIND,sig!=0 -> ERR_INVAL; flags=2 -> ERR_INVAL
+                a0 := p1h
+                a1 := ch1h
+                a2 = 0
+                a3 = 0
+                a4 = 0
+                invoke core_sys_port_bind
+                t0 = err.ERR_INVAL
+                if r1 ~= t0 then
+                    r0 = err.ERR_FAULT
+                    goto .done
+                end
+
+                a0 := p1h
+                a1 := ch1h
+                a2 = ipc.SIG_READABLE
+                a3 = 0
+                a4 = ipc.PORT_BIND_UNBIND
+                invoke core_sys_port_bind
+                t0 = err.ERR_INVAL
+                if r1 ~= t0 then
+                    r0 = err.ERR_FAULT
+                    goto .done
+                end
+
+                a0 := p1h
+                a1 := ch1h
+                a2 = 0
+                a3 = 0
+                a4 = 2
+                invoke core_sys_port_bind
+                t0 = err.ERR_INVAL
+                if r1 ~= t0 then
+                    r0 = err.ERR_FAULT
+                    goto .done
+                end
+
+                // 2. Idempotent unbind when not yet bound -> OK, cq_reserved == 0
+                a0 := p1h
+                a1 := ch1h
+                a2 = 0
+                a3 = 0
+                a4 = ipc.PORT_BIND_UNBIND
+                invoke core_sys_port_bind
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                t0 = 0
+                invoke port_slot
+                t1:32 = mem32[t0 + ipc.PortObj.cq_reserved]
+                if t1:32 ~= 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // 3. Bind ch1 to Port 1 -> verify cq_reserved == 1 -> unbind -> verify cq_reserved == 0!
+                a0 := p1h
+                a1 := ch1h
+                a2 = ipc.SIG_READABLE
+                movi @a3, 0x1111
+                a4 = 0
+                invoke core_sys_port_bind
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                t0 = 0
+                invoke port_slot
+                t1:32 = mem32[t0 + ipc.PortObj.cq_reserved]
+                if t1:32 ~= 1 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                a0 := p1h
+                a1 := ch1h
+                a2 = 0
+                a3 = 0
+                a4 = ipc.PORT_BIND_UNBIND
+                invoke core_sys_port_bind
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                t0 = 0
+                invoke port_slot
+                t1:32 = mem32[t0 + ipc.PortObj.cq_reserved]
+                if t1:32 ~= 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // 4. Send message on peer ch0 -> verify Port 1 is NOT woken (cq_head == cq_tail, cq_reserved == 0)!
+                a0 = 0
+                movi @a1, 0xCAFEBABE12345678
+                invoke core_test_chan_send_u64
+                if r0 ~= err.OK then
+                    goto .done
+                end
+                t0 = 0
+                invoke port_slot
+                a0:32 = mem32[t0 + ipc.PortObj.cq_head]
+                a1:32 = mem32[t0 + ipc.PortObj.cq_tail]
+                if a0:32 ~= a1:32 then
+                    r0 = err.ERR_BUSY
+                    goto .done
+                end
+                a0:32 = mem32[t0 + ipc.PortObj.cq_reserved]
+                if a0:32 ~= 0 then
+                    r0 = err.ERR_BUSY
+                    goto .done
+                end
+
+                // 5. Re-bind ch1 to Port 2 -> live level-check immediately enqueues PORT_EV_READY (enqueued==1, cq_reserved==0)!
+                a0 := p2h
+                a1 := ch1h
+                a2 = ipc.SIG_READABLE
+                movi @a3, 0x2222
+                a4 = 0
+                invoke core_sys_port_bind
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+
+                // Unbind WHILE enqueued==1 -> cq_reserved must stay 0 (no underflow), and draining event must NOT re-add credit!
+                a0 := p2h
+                a1 := ch1h
+                a2 = 0
+                a3 = 0
+                a4 = ipc.PORT_BIND_UNBIND
+                invoke core_sys_port_bind
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                t0 = 1
+                invoke port_slot
+                t1:32 = mem32[t0 + ipc.PortObj.cq_reserved]
+                if t1:32 ~= 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // Drain event from Port 2 & verify PORT_EV_READY + SIG_READABLE + cq_reserved stays 0!
+                a0 = 1
+                addr_stack @a1, frame.ev
+                invoke core_test_port_pop_ev
+                if r0 ~= 1 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+                addr_stack @t0, frame.ev
+                a0 = mem16[t0 + ipc.PortEvent.kind]
+                if a0 ~= ipc.PORT_EV_READY then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                a0 = mem64[t0 + ipc.PortEvent.user_key]
+                movi @t1, 0x2222
+                if a0 ~= t1 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                a0 = mem64[t0 + ipc.PortEvent.result0]
+                a0 &= ipc.SIG_READABLE
+                if a0 == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                t0 = 1
+                invoke port_slot
+                t1:32 = mem32[t0 + ipc.PortObj.cq_reserved]
+                if t1:32 ~= 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // Drain queued message from ch1 and verify exact payload
+                a0 = 1
+                invoke core_test_chan_recv_u64
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                movi @t0, 0xCAFEBABE12345678
+                if r0 ~= t0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // Close handles & reap cleanly
+                a0 := p1h
+                invoke core_sys_handle_close
+                a0 := p2h
+                invoke core_sys_handle_close
+                addr_stack @t0, frame.hs
+                a0 = mem64[t0 + 8]
+                invoke core_sys_handle_close
+                a0 := ch1h
+                invoke core_sys_handle_close
+                invoke core_reap_step
+                r0 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // core_test_update_channel_escrow(cpu) -> ret0=OK or err
+    // Proves supervisor-escrowed ChannelEnd (dup ref_count==2 -> close active copy -> ref_count==1):
+    // peer does NOT get SIG_PEER_CLOSED, unread message survives intact, and new service binding escrowed end drains it!
+    align 4
+    contract core_test_update_channel_escrow
+        inputs    cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 768
+        stack_net 0
+    end
+    core_test_update_channel_escrow:
+        do
+            let pcli_h @ abi.s0, pnew_h @ abi.s1, ch0h @ abi.s2, ch1h @ abi.s3, escr_h @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(hs: u8[24], ev: u8[64]), align 16
+                addr_stack @a0, frame.hs
+                invoke core_test_setup_env
+                if r0 ~= err.OK then
+                    goto .done
+                end
+                addr_stack @t0, frame.hs
+                ch0h = mem64[t0 + 8]
+                ch1h = mem64[t0 + 16]
+
+                // Create client monitor port (idx 0) and new service port (idx 1)
+                a0 = mem64[t0 + 0]
+                a1 = 16
+                a2 = 0
+                invoke core_sys_port_create
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                pcli_h := r0
+
+                addr_stack @t0, frame.hs
+                a0 = mem64[t0 + 0]
+                a1 = 16
+                a2 = 0
+                invoke core_sys_port_create
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                pnew_h := r0
+
+                // 1. Supervisor dups server end -> ref_count must be 2!
+                a0 := ch1h
+                movi @a1, typ.RIGHT_ALL
+                invoke core_sys_handle_dup
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                escr_h := r0
+
+                t0 = 1
+                invoke chan_slot
+                t1:32 = mem32[t0 + ipc.ChanEndRec.ref_count]
+                if t1:32 ~= 2 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // 2. Bind client end to pcli_h watching SIG_PEER_CLOSED, and enqueue unread request to server end
+                a0 := pcli_h
+                a1 := ch0h
+                a2 = ipc.SIG_PEER_CLOSED
+                movi @a3, 0x3333
+                a4 = 0
+                invoke core_sys_port_bind
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+
+                a0 = 0
+                movi @a1, 0xDEAD10CCFEEDFACE
+                invoke core_test_chan_send_u64
+                if r0 ~= err.OK then
+                    goto .done
+                end
+
+                // 3. Close active service handle ch1h -> ref_count drops to 1, peer_closed MUST remain 0, pcli MUST stay quiet!
+                a0 := ch1h
+                invoke core_sys_handle_close
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+
+                t0 = 1
+                invoke chan_slot
+                t1:32 = mem32[t0 + ipc.ChanEndRec.ref_count]
+                if t1:32 ~= 1 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                a0:32 = mem32[t0 + ipc.ChanEndRec.head]
+                a1:32 = mem32[t0 + ipc.ChanEndRec.tail]
+                a0:32 -= a1:32
+                if a0:32 ~= 1 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                t0 = 0
+                invoke chan_slot
+                t1:32 = mem32[t0 + ipc.ChanEndRec.peer_closed]
+                if t1:32 ~= 0 then
+                    r0 = err.ERR_PEER_CLOSED
+                    goto .done
+                end
+
+                a0 = 0
+                addr_stack @a1, frame.ev
+                invoke core_test_port_pop_ev
+                if r0 ~= 0 then
+                    r0 = err.ERR_PEER_CLOSED
+                    goto .done
+                end
+
+                // 4. Replacement service binds escrowed handle to pnew_h -> receives SIG_READABLE & drains message!
+                a0 := pnew_h
+                a1 := escr_h
+                a2 = ipc.SIG_READABLE
+                movi @a3, 0x4444
+                a4 = 0
+                invoke core_sys_port_bind
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+
+                a0 = 1
+                addr_stack @a1, frame.ev
+                invoke core_test_port_pop_ev
+                if r0 ~= 1 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+                addr_stack @t0, frame.ev
+                a0 = mem64[t0 + ipc.PortEvent.result0]
+                a0 &= ipc.SIG_READABLE
+                if a0 == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                a0 = 1
+                invoke core_test_chan_recv_u64
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                movi @t0, 0xDEAD10CCFEEDFACE
+                if r0 ~= t0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // 5. Closing the final escrowed handle MUST now set peer_closed==1 and notify pcli_h!
+                a0 := escr_h
+                invoke core_sys_handle_close
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                t0 = 0
+                invoke chan_slot
+                t1:32 = mem32[t0 + ipc.ChanEndRec.peer_closed]
+                if t1:32 ~= 1 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                a0 = 0
+                addr_stack @a1, frame.ev
+                invoke core_test_port_pop_ev
+                if r0 ~= 1 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+                addr_stack @t0, frame.ev
+                a0 = mem64[t0 + ipc.PortEvent.result0]
+                a0 &= ipc.SIG_PEER_CLOSED
+                if a0 == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // Clean up remaining handles & reap
+                a0 := ch0h
+                invoke core_sys_handle_close
+                a0 := pcli_h
+                invoke core_sys_handle_close
+                a0 := pnew_h
+                invoke core_sys_handle_close
+                invoke core_reap_step
+                r0 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // core_test_update_vmo_spawn_rel0(arg0=boot_va, cpu) -> ret0=OK or err
+    // Proves:
+    //   1. >4 MiB EXE1 (5 MiB with unmapped DEP0 tail + REL0 past 4 MiB) spawns zero-copy from sealed image_vmo!
+    //   2. SEG_RX and SEG_RO share image_vmo directly (VmaNode.vmo_idx == img_vmo, vmo_off == seg.file_off, map_count == 2)!
+    //   3. REL0 relocates SEG_RO_REL & SEG_RW by load_bias (= USER_PIC_BASE), seals SEG_RO_REL VMO_F_SEALED_RO, zeroes .bss!
+    //   4. vmm_audit_wx_and_hhdm passes (0 RWX pages, HHDM RO+NX verified)!
+    //   5. Negative: REL0 targeting SEG_RX -> ERR_INVAL; seg_payload_end > 4 MiB -> ERR_RANGE!
+    align 4
+    contract core_test_update_vmo_spawn_rel0
+        inputs    abi.arg0, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 1440
+        stack_net 0
+    end
+    core_test_update_vmo_spawn_rel0:
+        do
+            let in_boot @ abi.arg0
+            let boot @ abi.s0, img_v @ abi.s1, p0_va @ abi.s2, child_p @ abi.s3, sidx @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(saved: u64, res: u64), align 16
+                boot = in_boot
+                a0 = 1
+                invoke core_init
+                // Reserve PID 1 slot (core_reap_step never reaps PID 1) so spawned child gets pidx=2!
+                t0 = 1
+                invoke proc_slot
+                t1 = st.PROC_ALIVE
+                mem32[t0 + st.ProcObj.state] = t1:32
+
+                // 1. Allocate 5 MiB (5242880 B > 4 MiB EXE_MAX_IMAGE_BYTES!) image VmObj under core_lock
+                invoke core_lock_take
+                mem64[stack + frame.saved] = r0
+
+                a0 = 0
+                movi @a1, 5242880                       // 5 MiB (1280 pages)
+                a2 = 0
+                invoke core_vmo_create_locked
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res] = r1
+                    a0 = mem64[stack + frame.saved]
+                    invoke core_lock_release
+                    r0 = mem64[stack + frame.res]
+                    goto .done
+                end
+                img_v := r0
+
+                t0 = img_v
+                invoke vmo_slot
+                a4 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                movi @a5, typ.RUBY_HHDM_BASE
+                p0_va = mem64[a4 + 0]
+                p0_va += a5
+
+                // Populate Page 0 ExeHeader (64B)
+                movi @t0:32, gex_abi.EXE_MAGIC
+                mem32[p0_va + gex_abi.ExeHeader.magic] = t0:32
+                t0 = CORE_EXE_ARCH
+                mem8[p0_va + gex_abi.ExeHeader.arch] = t0
+                t0 = gex_abi.EXE_KIND_USER
+                mem8[p0_va + gex_abi.ExeHeader.kind] = t0
+                t0 = 12
+                mem8[p0_va + gex_abi.ExeHeader.page_shift] = t0
+                t0 = 4
+                mem8[p0_va + gex_abi.ExeHeader.seg_count] = t0
+                t0 = 2
+                mem8[p0_va + gex_abi.ExeHeader.ext_count] = t0
+                t0:32 = gex_abi.EXE_F_PIC
+                mem32[p0_va + gex_abi.ExeHeader.flags] = t0:32
+                movi @t0:32, gex_abi.EXE_ABI_V1
+                mem32[p0_va + gex_abi.ExeHeader.abi_version] = t0:32
+                movi @t0, 0x5000                        // image_span = 20 KiB (RX+RO+RO_REL+RW 2pg)
+                mem64[p0_va + gex_abi.ExeHeader.image_span] = t0
+                movi @t0, 5242880                       // file_bytes = 5 MiB!
+                mem64[p0_va + gex_abi.ExeHeader.file_bytes] = t0
+
+                // Seg 0: SEG_RX @ rva=0x0000, mem=0x1000, foff=0x1000, fsz=0x1000
+                a0 = p0_va
+                a0 += 64
+                movi @t0, 0x1000
+                mem64[a0 + gex_abi.ExeSegment.mem_size] = t0
+                mem64[a0 + gex_abi.ExeSegment.file_off] = t0
+                mem32[a0 + gex_abi.ExeSegment.file_size] = t0:32
+                t1 = gex_abi.SEG_RX
+                mem8[a0 + gex_abi.ExeSegment.kind] = t1
+
+                // Seg 1: SEG_RO @ rva=0x1000, mem=0x1000, foff=0x2000, fsz=0x1000
+                a0 += 32
+                mem64[a0 + gex_abi.ExeSegment.vaddr_rva] = t0
+                mem64[a0 + gex_abi.ExeSegment.mem_size] = t0
+                movi @t1, 0x2000
+                mem64[a0 + gex_abi.ExeSegment.file_off] = t1
+                mem32[a0 + gex_abi.ExeSegment.file_size] = t0:32
+                t1 = gex_abi.SEG_RO
+                mem8[a0 + gex_abi.ExeSegment.kind] = t1
+
+                // Seg 2: SEG_RO_REL @ rva=0x2000, mem=0x1000, foff=0x3000, fsz=0x1000
+                a0 += 32
+                movi @t1, 0x2000
+                mem64[a0 + gex_abi.ExeSegment.vaddr_rva] = t1
+                mem64[a0 + gex_abi.ExeSegment.mem_size] = t0
+                movi @t1, 0x3000
+                mem64[a0 + gex_abi.ExeSegment.file_off] = t1
+                mem32[a0 + gex_abi.ExeSegment.file_size] = t0:32
+                t1 = gex_abi.SEG_RO_REL
+                mem8[a0 + gex_abi.ExeSegment.kind] = t1
+
+                // Seg 3: SEG_RW @ rva=0x3000, mem=0x2000 (1 page init + 1 page .bss!), foff=0x4000, fsz=0x1000
+                a0 += 32
+                movi @t1, 0x3000
+                mem64[a0 + gex_abi.ExeSegment.vaddr_rva] = t1
+                movi @t1, 0x2000
+                mem64[a0 + gex_abi.ExeSegment.mem_size] = t1
+                movi @t1, 0x4000
+                mem64[a0 + gex_abi.ExeSegment.file_off] = t1
+                mem32[a0 + gex_abi.ExeSegment.file_size] = t0:32
+                t1 = gex_abi.SEG_RW
+                mem8[a0 + gex_abi.ExeSegment.kind] = t1
+
+                // Ext 0: REL0 (tag 0x304C4552) at file_off=0x480000 (4.5 MiB — past 4 MiB!), size=16
+                a0 += 32
+                movi @t0:32, gex_abi.EXE_EXT_REL0
+                mem32[a0 + gex_abi.ExeExt.tag] = t0:32
+                movi @t0:32, 0x480000
+                mem32[a0 + gex_abi.ExeExt.file_off] = t0:32
+                t0:32 = 16
+                mem32[a0 + gex_abi.ExeExt.size] = t0:32
+
+                // Ext 1: DEP0 (tag 0x30504544 > REL0!) at file_off=0x5000, size=0x470000 (~4.4 MiB unmapped tail!)
+                a0 += 16
+                movi @t0:32, gex_abi.EXE_EXT_DEP0
+                mem32[a0 + gex_abi.ExeExt.tag] = t0:32
+                movi @t0:32, 0x5000
+                mem32[a0 + gex_abi.ExeExt.file_off] = t0:32
+                movi @t0:32, 0x470000
+                mem32[a0 + gex_abi.ExeExt.size] = t0:32
+
+                // Write initial relocatable u64s in SEG_RO_REL (page 3 +0x10) & SEG_RW (page 4 +0x20)
+                a1 = mem64[a4 + 3 * 8]
+                a1 += a5
+                movi @t0, 0x1234
+                mem64[a1 + 0x10] = t0
+
+                a1 = mem64[a4 + 4 * 8]
+                a1 += a5
+                movi @t0, 0x5678
+                mem64[a1 + 0x20] = t0
+
+                // Write 2 REL0 entries at file_off 0x480000 (page index 0x480 = 1152)
+                movi @t0, 1152 * 8
+                a1 = mem64[a4 + t0]
+                a1 += a5
+                movi @t0, 0x2010
+                mem64[a1 + 0] = t0
+                movi @t0, 0x3020
+                mem64[a1 + 8] = t0
+
+                // Compute & store header_crc32c (meta_end = 64 + 4*32 + 2*16 = 224)
+                a0 := p0_va
+                a1 = 224
+                invoke sgex.header_crc32c
+                mem32[p0_va + gex_abi.ExeHeader.header_crc32c] = r0:32
+
+                // Seal img_v VMO_F_SEALED_EXEC & release core_lock + TLB shootdown
+                a0 := img_v
+                a1 = mm.VMO_F_SEALED_EXEC
+                invoke core_vmo_seal_exec_locked
+                mem64[stack + frame.res] = r0
+                a0 = mem64[stack + frame.saved]
+                invoke core_lock_release
+                t0 = mem64[stack + frame.res]
+                if t0 ~= err.OK then
+                    r0 := t0
+                    goto .done
+                end
+                invoke core_tlb_shootdown_all
+
+                // 2. Spawn directly from sealed 5 MiB image_vmo!
+                a0 = 0
+                a1 := img_v
+                movi @a2, 5242880
+                a3 = 0
+                movi @a4, 65536
+                a5 = st.SPAWN_SUSPENDED
+                invoke core_spawn_from_vmo
+                if r1 ~= err.OK then
+                    r0 := r1
+                    goto .done
+                end
+                child_p := r0
+
+                // 3. Verify VMAs, zero-copy sharing, REL0 relocation & VMO_F_SEALED_RO!
+                t0 = child_p
+                invoke proc_slot
+                sidx:32 = mem32[t0 + st.ProcObj.vmspace_idx]
+
+                // VMA 0 (SEG_RX): vmo_idx == img_v, vmo_off == 0x1000, prot == R|X
+                a0 := sidx
+                a1 = 0
+                invoke vma_ptr
+                a1:32 = mem32[r0 + st.VmaNode.vmo_idx]
+                if a1:32 ~= img_v:32 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                a1 = mem64[r0 + st.VmaNode.vmo_off]
+                movi @t0, 0x1000
+                if a1 ~= t0 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                a1:32 = mem32[r0 + st.VmaNode.prot]
+                if a1:32 ~= (mm.VM_PROT_READ | mm.VM_PROT_EXEC) then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+
+                // VMA 1 (SEG_RO): vmo_idx == img_v, vmo_off == 0x2000, prot == R
+                a0 := sidx
+                a1 = 1
+                invoke vma_ptr
+                a1:32 = mem32[r0 + st.VmaNode.vmo_idx]
+                if a1:32 ~= img_v:32 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                a1 = mem64[r0 + st.VmaNode.vmo_off]
+                movi @t0, 0x2000
+                if a1 ~= t0 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                a1:32 = mem32[r0 + st.VmaNode.prot]
+                if a1:32 ~= mm.VM_PROT_READ then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+
+                // Check img_v map_count == 2 and ref_count == 3 (1 owner + 2 zero-copy VMAs)!
+                t0 = img_v
+                invoke vmo_slot
+                a0:32 = mem32[t0 + st.VmObjRec.map_count]
+                if a0:32 ~= 2 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                a0:32 = mem32[t0 + st.VmObjRec.ref_count]
+                if a0:32 ~= 3 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+
+                // VMA 2 (SEG_RO_REL): private VMO, VMO_F_SEALED_RO set, prot == R, slot +0x10 == USER_PIC_BASE + 0x1234!
+                a0 := sidx
+                a1 = 2
+                invoke vma_ptr
+                a1:32 = mem32[r0 + st.VmaNode.vmo_idx]
+                if a1:32 == img_v:32 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                a2:32 = mem32[r0 + st.VmaNode.prot]
+                if a2:32 ~= mm.VM_PROT_READ then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                t0 := a1
+                invoke vmo_slot
+                a2 = mem16[t0 + st.VmObjRec.flags]
+                a2 &= mm.VMO_F_SEALED_RO
+                if a2 == 0 then
+                    r0 = err.ERR_ACCESS
+                    goto .cleanup_fail
+                end
+                a2 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                a2 = mem64[a2 + 0]
+                movi @t1, typ.RUBY_HHDM_BASE
+                a2 += t1
+                a3 = mem64[a2 + 0x10]
+                movi @t1, USER_PIC_BASE + 0x1234
+                if a3 ~= t1 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+
+                // VMA 3 (SEG_RW): private VMO, prot == R|W, slot +0x20 == USER_PIC_BASE + 0x5678, page 1 (.bss) == 0!
+                a0 := sidx
+                a1 = 3
+                invoke vma_ptr
+                a1:32 = mem32[r0 + st.VmaNode.vmo_idx]
+                if a1:32 == img_v:32 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                a2:32 = mem32[r0 + st.VmaNode.prot]
+                if a2:32 ~= (mm.VM_PROT_READ | mm.VM_PROT_WRITE) then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                t0 := a1
+                invoke vmo_slot
+                a2 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                a3 = mem64[a2 + 0]
+                movi @t1, typ.RUBY_HHDM_BASE
+                a3 += t1
+                a0 = mem64[a3 + 0x20]
+                movi @a1, USER_PIC_BASE + 0x5678
+                if a0 ~= a1 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+                a3 = mem64[a2 + 8]
+                a3 += t1
+                a0 = mem64[a3 + 0]
+                if a0 ~= 0 then
+                    r0 = err.ERR_INVAL
+                    goto .cleanup_fail
+                end
+
+                // 4. Live G3 W^X + HHDM RO+NX audit (0 RWX pages!)
+                a0 := boot
+                invoke vmm.vmm_audit_wx_and_hhdm
+                if r0 ~= err.OK then
+                    goto .cleanup_fail
+                end
+
+                // Reap child_p and verify img_v.map_count returns to 0!
+                invoke core_lock_take
+                mem64[stack + frame.saved] = r0
+                t0 = child_p
+                invoke proc_slot
+                t1 = st.PROC_EXITED
+                mem32[t0 + st.ProcObj.state] = t1:32
+                a0 := child_p
+                a1 = 0
+                invoke core_proc_terminate_locked
+                a0 = mem64[stack + frame.saved]
+                invoke core_lock_release
+                invoke core_reap_step
+
+                t0 = img_v
+                invoke vmo_slot
+                a0:32 = mem32[t0 + st.VmObjRec.map_count]
+                if a0:32 ~= 0 then
+                    r0 = err.ERR_BUSY
+                    goto .done
+                end
+
+                // Release img_v before negative tests to keep peak RAM low
+                invoke core_lock_take
+                mem64[stack + frame.saved] = r0
+                t0 = img_v
+                invoke vmo_slot
+                a0:32 = mem32[t0 + st.VmObjRec.ref_count]
+                if a0:32 ~= 0 then
+                    a0:32 -= 1
+                    mem32[t0 + st.VmObjRec.ref_count] = a0:32
+                end
+                a0 = mem64[stack + frame.saved]
+                invoke core_lock_release
+                invoke core_reap_step
+
+                // 5. Negative Test A: REL0 targeting SEG_RX MUST be rejected with ERR_INVAL!
+                invoke core_lock_take
+                mem64[stack + frame.saved] = r0
+                a0 = 0
+                movi @a1, 16384
+                a2 = 0
+                invoke core_vmo_create_locked
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res] = r1
+                    a0 = mem64[stack + frame.saved]
+                    invoke core_lock_release
+                    r0 = mem64[stack + frame.res]
+                    goto .done
+                end
+                img_v := r0
+                t0 = img_v
+                invoke vmo_slot
+                a4 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                movi @a5, typ.RUBY_HHDM_BASE
+                p0_va = mem64[a4 + 0]
+                p0_va += a5
+                movi @t0:32, gex_abi.EXE_MAGIC
+                mem32[p0_va + gex_abi.ExeHeader.magic] = t0:32
+                t0 = CORE_EXE_ARCH
+                mem8[p0_va + gex_abi.ExeHeader.arch] = t0
+                t0 = gex_abi.EXE_KIND_USER
+                mem8[p0_va + gex_abi.ExeHeader.kind] = t0
+                t0 = 12
+                mem8[p0_va + gex_abi.ExeHeader.page_shift] = t0
+                t0 = 1
+                mem8[p0_va + gex_abi.ExeHeader.seg_count] = t0
+                t0 = 1
+                mem8[p0_va + gex_abi.ExeHeader.ext_count] = t0
+                t0:32 = gex_abi.EXE_F_PIC
+                mem32[p0_va + gex_abi.ExeHeader.flags] = t0:32
+                movi @t0:32, gex_abi.EXE_ABI_V1
+                mem32[p0_va + gex_abi.ExeHeader.abi_version] = t0:32
+                movi @t0, 0x1000
+                mem64[p0_va + gex_abi.ExeHeader.image_span] = t0
+                movi @t0, 16384
+                mem64[p0_va + gex_abi.ExeHeader.file_bytes] = t0
+                // Seg 0: SEG_RX @ 0x0000..0x1000 (file_off=0x1000)
+                a0 = p0_va
+                a0 += 64
+                movi @t0, 0x1000
+                mem64[a0 + gex_abi.ExeSegment.mem_size] = t0
+                mem64[a0 + gex_abi.ExeSegment.file_off] = t0
+                mem32[a0 + gex_abi.ExeSegment.file_size] = t0:32
+                t1 = gex_abi.SEG_RX
+                mem8[a0 + gex_abi.ExeSegment.kind] = t1
+                // Ext 0: REL0 @ 0x2000, size=8 -> illegal RVA 0x0010 inside SEG_RX!
+                a0 += 32
+                movi @t0:32, gex_abi.EXE_EXT_REL0
+                mem32[a0 + gex_abi.ExeExt.tag] = t0:32
+                movi @t0:32, 0x2000
+                mem32[a0 + gex_abi.ExeExt.file_off] = t0:32
+                t0:32 = 8
+                mem32[a0 + gex_abi.ExeExt.size] = t0:32
+                a1 = mem64[a4 + 2 * 8]
+                a1 += a5
+                t0 = 0x10
+                mem64[a1 + 0] = t0
+                a0 := p0_va
+                a1 = 112                                // 64 + 32 + 16
+                invoke sgex.header_crc32c
+                mem32[p0_va + gex_abi.ExeHeader.header_crc32c] = r0:32
+                a0 := img_v
+                a1 = mm.VMO_F_SEALED_EXEC
+                invoke core_vmo_seal_exec_locked
+                a0 = mem64[stack + frame.saved]
+                invoke core_lock_release
+                invoke core_tlb_shootdown_all
+
+                a0 = 0
+                a1 := img_v
+                movi @a2, 16384
+                a3 = 0
+                movi @a4, 65536
+                a5 = st.SPAWN_SUSPENDED
+                invoke core_spawn_from_vmo
+                mem64[stack + frame.res] = r1
+
+                invoke core_lock_take
+                mem64[stack + frame.saved] = r0
+                t0 = img_v
+                invoke vmo_slot
+                a0:32 = mem32[t0 + st.VmObjRec.ref_count]
+                if a0:32 ~= 0 then
+                    a0:32 -= 1
+                    mem32[t0 + st.VmObjRec.ref_count] = a0:32
+                end
+                a0 = mem64[stack + frame.saved]
+                invoke core_lock_release
+                invoke core_reap_step
+
+                t0 = mem64[stack + frame.res]
+                t1 = err.ERR_INVAL
+                if t0 ~= t1 then
+                    r0 = err.ERR_FAULT
+                    goto .done
+                end
+
+                // 6. Negative Test B: seg_payload_end > 4 MiB MUST be rejected with ERR_RANGE!
+                invoke core_lock_take
+                mem64[stack + frame.saved] = r0
+                a0 = 0
+                movi @a1, 0x402000                      // 4 MiB + 8 KiB
+                a2 = 0
+                invoke core_vmo_create_locked
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res] = r1
+                    a0 = mem64[stack + frame.saved]
+                    invoke core_lock_release
+                    r0 = mem64[stack + frame.res]
+                    goto .done
+                end
+                img_v := r0
+                t0 = img_v
+                invoke vmo_slot
+                a4 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                movi @a5, typ.RUBY_HHDM_BASE
+                p0_va = mem64[a4 + 0]
+                p0_va += a5
+                movi @t0:32, gex_abi.EXE_MAGIC
+                mem32[p0_va + gex_abi.ExeHeader.magic] = t0:32
+                t0 = CORE_EXE_ARCH
+                mem8[p0_va + gex_abi.ExeHeader.arch] = t0
+                t0 = gex_abi.EXE_KIND_USER
+                mem8[p0_va + gex_abi.ExeHeader.kind] = t0
+                t0 = 12
+                mem8[p0_va + gex_abi.ExeHeader.page_shift] = t0
+                t0 = 2
+                mem8[p0_va + gex_abi.ExeHeader.seg_count] = t0
+                t0 = 0
+                mem8[p0_va + gex_abi.ExeHeader.ext_count] = t0
+                t0:32 = gex_abi.EXE_F_PIC
+                mem32[p0_va + gex_abi.ExeHeader.flags] = t0:32
+                movi @t0:32, gex_abi.EXE_ABI_V1
+                mem32[p0_va + gex_abi.ExeHeader.abi_version] = t0:32
+                movi @t0, 0x401000
+                mem64[p0_va + gex_abi.ExeHeader.image_span] = t0
+                movi @t0, 0x402000
+                mem64[p0_va + gex_abi.ExeHeader.file_bytes] = t0
+                // Seg 0: SEG_RX 4 KiB @ foff=0x1000
+                a0 = p0_va
+                a0 += 64
+                movi @t0, 0x1000
+                mem64[a0 + gex_abi.ExeSegment.mem_size] = t0
+                mem64[a0 + gex_abi.ExeSegment.file_off] = t0
+                mem32[a0 + gex_abi.ExeSegment.file_size] = t0:32
+                t1 = gex_abi.SEG_RX
+                mem8[a0 + gex_abi.ExeSegment.kind] = t1
+                // Seg 1: SEG_RO 4 MiB @ foff=0x2000 -> seg_payload_end = 0x402000 > EXE_MAX_IMAGE_BYTES!
+                a0 += 32
+                mem64[a0 + gex_abi.ExeSegment.vaddr_rva] = t0
+                movi @t1, 0x400000
+                mem64[a0 + gex_abi.ExeSegment.mem_size] = t1
+                mem32[a0 + gex_abi.ExeSegment.file_size] = t1:32
+                movi @t1, 0x2000
+                mem64[a0 + gex_abi.ExeSegment.file_off] = t1
+                t1 = gex_abi.SEG_RO
+                mem8[a0 + gex_abi.ExeSegment.kind] = t1
+                a0 := p0_va
+                a1 = 128                                // 64 + 2*32
+                invoke sgex.header_crc32c
+                mem32[p0_va + gex_abi.ExeHeader.header_crc32c] = r0:32
+                a0 := img_v
+                a1 = mm.VMO_F_SEALED_EXEC
+                invoke core_vmo_seal_exec_locked
+                a0 = mem64[stack + frame.saved]
+                invoke core_lock_release
+                invoke core_tlb_shootdown_all
+
+                a0 = 0
+                a1 := img_v
+                movi @a2, 0x402000
+                a3 = 0
+                movi @a4, 65536
+                a5 = st.SPAWN_SUSPENDED
+                invoke core_spawn_from_vmo
+                mem64[stack + frame.res] = r1
+
+                invoke core_lock_take
+                mem64[stack + frame.saved] = r0
+                t0 = img_v
+                invoke vmo_slot
+                a0:32 = mem32[t0 + st.VmObjRec.ref_count]
+                if a0:32 ~= 0 then
+                    a0:32 -= 1
+                    mem32[t0 + st.VmObjRec.ref_count] = a0:32
+                end
+                a0 = mem64[stack + frame.saved]
+                invoke core_lock_release
+                invoke core_reap_step
+
+                t0 = mem64[stack + frame.res]
+                t1 = err.ERR_RANGE
+                if t0 ~= t1 then
+                    r0 = err.ERR_FAULT
+                    goto .done
+                end
+
+                r0 = err.OK
+                goto .done
+
+            .cleanup_fail:
+                mem64[stack + frame.res] = r0
+                invoke core_lock_take
+                mem64[stack + frame.saved] = r0
+                t0 = child_p
+                invoke proc_slot
+                t1 = st.PROC_EXITED
+                mem32[t0 + st.ProcObj.state] = t1:32
+                a0 := child_p
+                a1 = 0
+                invoke core_proc_terminate_locked
+                t0 = img_v
+                invoke vmo_slot
+                a0:32 = mem32[t0 + st.VmObjRec.ref_count]
+                if a0:32 ~= 0 then
+                    a0:32 -= 1
+                    mem32[t0 + st.VmObjRec.ref_count] = a0:32
+                end
+                a0 = mem64[stack + frame.saved]
+                invoke core_lock_release
+                invoke core_reap_step
+                r0 = mem64[stack + frame.res]
+            .done:
             end
             ret
         end
