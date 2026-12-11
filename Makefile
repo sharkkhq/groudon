@@ -29,6 +29,24 @@ QEMU_X64    ?= qemu-system-x86_64
 QEMU_ARM64  ?= qemu-system-aarch64
 BUILD_DIR   ?= build
 
+_HOST_OS   := $(shell uname -s)
+_HOST_M    := $(shell uname -m)
+_HOST_ARM64_SYSCTL := $(if $(filter Darwin,$(_HOST_OS)),$(shell sysctl -n hw.optional.arm64 2>/dev/null))
+ifneq ($(filter arm64 aarch64,$(_HOST_M)),)
+_HOST_ARCH := aarch64
+else ifeq ($(_HOST_ARM64_SYSCTL),1)
+_HOST_ARCH := aarch64
+else
+_HOST_ARCH := x86_64
+endif
+ifeq ($(_HOST_OS),Darwin)
+HOST_ABI ?= darwin_a64
+else ifeq ($(_HOST_ARCH),aarch64)
+HOST_ABI ?= aapcs64
+else
+HOST_ABI ?= sysv_x64
+endif
+
 KERNEL_X64   := $(BUILD_DIR)/ruby-x64.exe
 KERNEL_ARM64 := $(BUILD_DIR)/ruby-arm64.exe
 AP_TRAMP_X64 := $(BUILD_DIR)/ap_tramp16_x64.bin
@@ -163,7 +181,7 @@ OVMF_VARS        ?= $(_OVMF_VARS_DEFAULT)
 AAVMF_CODE       ?= $(_AAVMF_CODE_DEFAULT)
 AAVMF_VARS       ?= $(_AAVMF_VARS_DEFAULT)
 
-export SAPPHIRE KYOGRE HYDRO OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM64
+export SAPPHIRE KYOGRE HYDRO HOST_ABI OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM64
 
 KAHLUA_SENTINEL  := user/kahlua/kahlua/kahlua_lib.asm
 
@@ -234,77 +252,83 @@ define BUILD_USER_ARM64
 	$(KYOGRE) build --emit exe --target aapcs64 --prune -o $@ $<
 endef
 
+define BUILD_HOST_BIN
+	$(KYOGRE) build --target $(HOST_ABI) -I . -o $@ $<
+	@if [ "$(HOST_ABI)" = "darwin_a64" ]; then codesign -s - -f -i $(notdir $@) $@ >/dev/null 2>&1; fi
+	@chmod +x $@
+endef
+
 user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(PACK_X64) $(PACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(UPDATE_X64) $(UPDATE_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(DRV_RNG_X64) $(DRV_RNG_ARM64) $(DRV_BLK_X64) $(DRV_BLK_ARM64) $(DRV_NET_X64) $(DRV_NET_ARM64) $(DRV_NVME_X64) $(DRV_NVME_ARM64) $(DRV_E1000E_X64) $(DRV_E1000E_ARM64) $(DRV_XHCI_X64) $(DRV_XHCI_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
 
 # ---- Userspace Hydro -> Portable Kyogre .asm Modules ----
 user/network/tcp_core.asm: user/network/tcp_core.hydro
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/shell/panes_core.asm: user/shell/panes_core.hydro user/lib/console_messages.asm
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/agent/json_util.asm: user/agent/json_util.hydro
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/agent/sse.asm: user/agent/sse.hydro user/agent/json_util.hydro user/lib/agent_messages.asm
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/agent/agent_core.asm: user/agent/agent_core.hydro user/agent/json_util.hydro user/agent/sse.hydro user/lib/agent_messages.asm
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/lib/milotic/types.asm: user/lib/milotic/types.hydro $(wildcard user/lib/gfx/*.asm)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/lib/milotic/uiml.asm: user/lib/milotic/uiml.hydro user/lib/milotic/types.hydro
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/lib/milotic/css.asm: user/lib/milotic/css.hydro user/lib/milotic/types.hydro
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/lib/milotic/layout.asm: user/lib/milotic/layout.hydro user/lib/milotic/types.hydro
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/lib/milotic/render.asm: user/lib/milotic/render.hydro user/lib/milotic/types.hydro user/lib/milotic/css.hydro $(wildcard user/vex/*.asm)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/lib/milotic/milotic.asm: user/lib/milotic/milotic.hydro user/lib/milotic/types.hydro user/lib/milotic/uiml.hydro user/lib/milotic/css.hydro user/lib/milotic/layout.hydro user/lib/milotic/render.hydro
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/milotic/runner_core.asm: user/milotic/runner_core.hydro $(wildcard user/lib/milotic/*.hydro) user/lib/emerald/protocol.asm user/lib/grd1.asm
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/lib/gfx/jpeg.asm: user/lib/gfx/jpeg.hydro
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/emerald/common/panel_ui.asm: user/emerald/common/panel_ui.hydro user/lib/emerald/protocol.asm $(wildcard user/lib/gfx/*.asm) $(wildcard user/vex/*.asm)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/emerald/wingull/wingull_core.asm: user/emerald/wingull/wingull_core.hydro user/emerald/common/panel_ui.hydro user/lib/emerald/protocol.asm $(wildcard user/lib/gfx/*.asm)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/emerald/pelipper/pelipper_core.asm: user/emerald/pelipper/pelipper_core.hydro user/emerald/common/panel_ui.hydro user/lib/emerald/protocol.asm $(wildcard user/lib/gfx/*.asm)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/emerald/session/session_core.asm: user/emerald/session/session_core.hydro user/lib/emerald/protocol.asm $(wildcard user/lib/gfx/*.asm)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/apps/terminal/terminal_core.asm: user/apps/terminal/terminal_core.hydro user/lib/emerald/protocol.asm $(wildcard user/lib/gfx/*.asm) $(wildcard user/vex/*.asm)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/apps/code/code_core.asm: user/apps/code/code_core.hydro user/lib/emerald/protocol.asm $(wildcard user/lib/gfx/*.asm) $(wildcard user/vex/*.asm)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/tools/pack/core/grd1.asm: user/tools/pack/core/grd1.hydro
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/tools/pack/core/app_bundle.asm: user/tools/pack/core/app_bundle.hydro user/tools/pack/core/grd1.hydro user/tools/pack/core/gex_bridge.asm exe/exe.asm exe/abi/exe.asm $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.hydro)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/tools/pack/cli/cli_core.asm: user/tools/pack/cli/cli_core.hydro user/tools/pack/core/grd1.hydro user/tools/pack/core/app_bundle.hydro user/tools/pack/core/gex_bridge.asm exe/exe.asm exe/abi/exe.asm user/tools/pack/cli/host_io.asm $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.hydro)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/tools/pack/tests/test_core.asm: user/tools/pack/tests/test_core.hydro user/tools/pack/core/grd1.hydro user/tools/pack/core/app_bundle.hydro user/tools/pack/core/gex_bridge.asm exe/exe.asm exe/abi/exe.asm user/tools/pack/cli/cli_core.hydro user/tools/pack/cli/host_io.asm $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.hydro)
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 $(OVERSEER_X64): user/overseer/overseer.asm user/lib/grd1.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
@@ -355,17 +379,16 @@ $(LUA_ARM64): user/apps/lua.asm $(KAHLUA_SENTINEL) $(wildcard user/kahlua/kahlua
 	$(BUILD_USER_ARM64)
 
 user/tools/gcheck/core/check_bins.asm: user/tools/gcheck/core/check_bins.hydro exe/abi/exe.asm
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/tools/gcheck/cli/cli_core.asm: user/tools/gcheck/cli/cli_core.hydro user/tools/gcheck/core/check_bins.hydro user/tools/gcheck/core/lint_and_g1.hydro user/tools/gcheck/cli/host_io.asm
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 user/tools/gcheck/tests/test_core.asm: user/tools/gcheck/tests/test_core.hydro user/tools/gcheck/core/check_bins.hydro user/tools/gcheck/core/lint_and_g1.hydro user/tools/gcheck/cli/cli_core.hydro user/tools/gcheck/cli/host_io.asm user/tools/gcheck/tests/test_io.asm
-	$(HYDRO) compile -t portable -I . $< -o $@
+	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
 $(GCHECK_TOOL): user/tools/gcheck/cli/gcheck_host.asm user/tools/gcheck/cli/host_io.asm user/tools/gcheck/cli/cli_core.asm $(wildcard user/tools/gcheck/core/*.asm) | $(BUILD_DIR)
-	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
-	@chmod +x $@
+	$(BUILD_HOST_BIN)
 
 $(HELLO_X64): user/apps/hello.asm $(wildcard user/lib/*.asm) $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
@@ -392,8 +415,7 @@ $(GLYF_ARM64): user/glyf/cli/glyf_ruby.asm $(wildcard user/glyf/core/*.asm) user
 	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(GLYF_TOOL): user/glyf/cli/glyf_host.asm user/glyf/cli/host_io.asm user/glyf/cli/cli_core.asm $(wildcard user/glyf/core/*.asm) | $(BUILD_DIR)
-	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
-	@chmod +x $@
+	$(BUILD_HOST_BIN)
 
 $(GIMG_X64): user/tools/gimg/cli/gimg_ruby.asm $(wildcard user/tools/gimg/core/*.asm) user/lib/gfx/jpeg.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
@@ -404,8 +426,7 @@ $(GIMG_ARM64): user/tools/gimg/cli/gimg_ruby.asm $(wildcard user/tools/gimg/core
 	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(GIMG_TOOL): user/tools/gimg/cli/gimg_host.asm user/tools/gimg/cli/host_io.asm user/tools/gimg/cli/cli_core.asm $(wildcard user/tools/gimg/core/*.asm) user/lib/gfx/jpeg.asm | $(BUILD_DIR)
-	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
-	@chmod +x $@
+	$(BUILD_HOST_BIN)
 
 $(VEX_X64): user/vex/cli/vex_ruby.asm $(wildcard user/vex/*.asm) $(wildcard user/vex/pack/*.asm) $(wildcard user/lib/gfx/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
@@ -416,8 +437,7 @@ $(VEX_ARM64): user/vex/cli/vex_ruby.asm $(wildcard user/vex/*.asm) $(wildcard us
 	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(VEX_TOOL): user/vex/cli/vex_host.asm user/vex/cli/host_io.asm user/vex/cli/cli_core.asm $(wildcard user/vex/*.asm) $(wildcard user/vex/pack/*.asm) $(wildcard user/lib/gfx/*.asm) | $(BUILD_DIR)
-	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
-	@chmod +x $@
+	$(BUILD_HOST_BIN)
 
 $(PACK_X64): user/tools/pack/cli/pack_ruby.asm user/tools/pack/core/grd1.asm user/tools/pack/core/app_bundle.asm user/tools/pack/core/gex_bridge.asm user/tools/pack/core/ipc_proto.asm $(wildcard exe/*.asm exe/abi/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
@@ -428,8 +448,7 @@ $(PACK_ARM64): user/tools/pack/cli/pack_ruby.asm user/tools/pack/core/grd1.asm u
 	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(PACK_TOOL): user/tools/pack/cli/pack_host.asm user/tools/pack/cli/host_io.asm user/tools/pack/cli/cli_core.asm user/tools/pack/core/grd1.asm user/tools/pack/core/app_bundle.asm user/tools/pack/core/gex_bridge.asm $(wildcard exe/*.asm exe/abi/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) | $(BUILD_DIR)
-	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
-	@chmod +x $@
+	$(BUILD_HOST_BIN)
 
 $(GFS_X64): user/gfs/cli/gfs_ruby.asm $(wildcard user/gfs/core/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
@@ -440,8 +459,7 @@ $(GFS_ARM64): user/gfs/cli/gfs_ruby.asm $(wildcard user/gfs/core/*.asm) user/lib
 	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(GFS_TOOL): user/gfs/cli/gfs_host.asm user/gfs/cli/host_io.asm user/gfs/cli/cli_core.asm $(wildcard user/gfs/core/*.asm) | $(BUILD_DIR)
-	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
-	@chmod +x $@
+	$(BUILD_HOST_BIN)
 
 $(SIGNER_X64): user/signer/signer.asm $(wildcard exe/*.asm exe/abi/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
@@ -1096,17 +1114,6 @@ $(DISK_IMG_X64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf us
 
 $(DISK_IMG_ARM64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_ARM64) $(INFO_ARM64) $(LUA_ARM64) $(GLYF_ARM64) $(GIMG_ARM64) $(VEX_ARM64) $(PACK_ARM64) $(GFS_ARM64) $(UPDATE_ARM64) $(SAPPHIRE_ARM64) $(HYDRO_ARM64) $(SIGNER_ARM64) $(DRV_RNG_ARM64) $(DRV_BLK_ARM64) $(DRV_NET_ARM64) $(DRV_NVME_ARM64) $(DRV_E1000E_ARM64) $(DRV_XHCI_ARM64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_ARM64) $(CODE_APP_ARM64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
 	$(call MKGFS_DISK_RECIPE,$(HELLO_ARM64),$(INFO_ARM64),$(LUA_ARM64),$(BUILD_DIR)/stage/arm64/Terminal.app,$(BUILD_DIR)/stage/arm64/Code.app,$(GLYF_ARM64),$(GIMG_ARM64),$(VEX_ARM64),$(PACK_ARM64),$(GFS_ARM64),$(SAPPHIRE_ARM64),$(HYDRO_ARM64),$(SIGNER_ARM64),$(UPDATE_ARM64),$(DRV_RNG_ARM64),$(DRV_BLK_ARM64),$(DRV_NET_ARM64),$(DRV_NVME_ARM64),$(DRV_E1000E_ARM64),$(DRV_XHCI_ARM64))
-
-_HOST_OS   := $(shell uname -s)
-_HOST_M    := $(shell uname -m)
-_HOST_ARM64_SYSCTL := $(if $(filter Darwin,$(_HOST_OS)),$(shell sysctl -n hw.optional.arm64 2>/dev/null))
-ifneq ($(filter arm64 aarch64,$(_HOST_M)),)
-_HOST_ARCH := aarch64
-else ifeq ($(_HOST_ARM64_SYSCTL),1)
-_HOST_ARCH := aarch64
-else
-_HOST_ARCH := x86_64
-endif
 
 ARCH  ?= auto
 ACCEL ?= auto

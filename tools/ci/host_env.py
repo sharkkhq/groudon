@@ -90,7 +90,7 @@ def find_sapphire() -> Path:
         return found
     raise FileNotFoundError(
         "Could not locate `sapphire` binary. Set SAPPHIRE=/path/to/sapphire "
-        "or place the sapphire/kyogre checkout beside ruby (../kyogre/sapphire)."
+        "or place the sapphire checkout beside ruby (../sapphire/sapphire)."
     )
 
 
@@ -103,7 +103,7 @@ def find_hydro() -> Path:
         return found
     raise FileNotFoundError(
         "Could not locate `hydro` binary. Set HYDRO=/path/to/hydro or place the "
-        "sapphire/kyogre checkout beside ruby (../kyogre/hydro)."
+        "sapphire checkout beside ruby (../sapphire/hydro)."
     )
 
 
@@ -442,14 +442,14 @@ def run_doctor() -> int:
     ky = _find_tool("SAPPHIRE", "sapphire") or _find_tool("KYOGRE", "sapphire")
     hy = _find_tool("HYDRO", "hydro")
     if ky:
-        print(f"  [OK  ] KYOGRE          = {ky}")
+        print(f"  [OK  ] SAPPHIRE        = {ky}")
     else:
-        print("  [FAIL] KYOGRE          = not found (set KYOGRE=... or checkout ../kyogre)")
+        print("  [FAIL] SAPPHIRE        = not found (set SAPPHIRE=... or build ../sapphire)")
         ok = False
     if hy:
         print(f"  [OK  ] HYDRO           = {hy}")
     else:
-        print("  [FAIL] HYDRO           = not found (set HYDRO=... or checkout ../kyogre)")
+        print("  [FAIL] HYDRO           = not found (set HYDRO=... or build ../sapphire)")
         ok = False
 
     kahlua = ROOT / "user" / "kahlua" / "kahlua" / "kahlua_lib.asm"
@@ -498,10 +498,14 @@ def run_doctor() -> int:
     else:
         print("  [INFO] AAVMF           = not found (aarch64 UEFI tests skipped)")
 
-    for tool in ("ld", "openssl"):
+    host_tools = ("codesign", "openssl") if sys.platform == "darwin" else ("ld", "openssl")
+    for tool in host_tools:
         p = shutil.which(tool)
         if p:
             print(f"  [OK  ] {tool:15s} = {p}")
+        elif tool == "codesign":
+            print(f"  [FAIL] {tool:15s} = not found (required on macOS arm64 for ad-hoc Mach-O signing)")
+            ok = False
         else:
             print(f"  [WARN] {tool:15s} = not found")
 
