@@ -78,7 +78,7 @@ contract cb_dev_poll_fn
     inputs    cpu
     outputs   none
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-    stack_max 384
+    stack_max 416
     stack_net 0
 end
 contract cb_dev_handle_fn
@@ -493,20 +493,40 @@ contract cb_disp_reset_fn
     stack_max 0
     stack_net 0
 end
+contract cb_disp_gpu_check_events_fn
+    callback
+    inputs    abi.arg0
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 256
+    stack_net 0
+end
+contract cb_disp_release_backing_fn
+    callback
+    inputs    abi.arg0, abi.arg1, abi.arg2
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 256
+    stack_net 0
+end
 
 struct DisplayTable, layout=c
-    gop_init:               u64  // +0x00 advise:callback cb_disp_gop_init_fn
-    gpu_probe_locked:       u64  // +0x08 advise:callback cb_disp_gpu_probe_fn
-    import_backing_locked:  u64  // +0x10 advise:callback cb_disp_import_fn
-    modeset_locked:         u64  // +0x18 advise:callback cb_disp_modeset_fn
-    submit_present:         u64  // +0x20 advise:callback cb_disp_present_fn
-    teardown_proc_locked:   u64  // +0x28 advise:callback cb_disp_teardown_fn
-    gpu_reset_state_locked: u64  // +0x30 advise:callback cb_disp_reset_fn
+    gop_init:                u64  // +0x00 advise:callback cb_disp_gop_init_fn
+    gpu_probe_locked:        u64  // +0x08 advise:callback cb_disp_gpu_probe_fn
+    import_backing_locked:   u64  // +0x10 advise:callback cb_disp_import_fn
+    modeset_locked:          u64  // +0x18 advise:callback cb_disp_modeset_fn
+    submit_present:          u64  // +0x20 advise:callback cb_disp_present_fn
+    teardown_proc_locked:    u64  // +0x28 advise:callback cb_disp_teardown_fn
+    gpu_reset_state_locked:  u64  // +0x30 advise:callback cb_disp_reset_fn
+    gpu_check_events_locked: u64  // +0x38 advise:callback cb_disp_gpu_check_events_fn
+    release_backing_locked:  u64  // +0x40 advise:callback cb_disp_release_backing_fn
 end
-assert DisplayTable.SIZE == 56
+assert DisplayTable.SIZE == 72
 assert DisplayTable.gop_init == 0x00
 assert DisplayTable.submit_present == 0x20
 assert DisplayTable.gpu_reset_state_locked == 0x30
+assert DisplayTable.gpu_check_events_locked == 0x38
+assert DisplayTable.release_backing_locked == 0x40
 
 // ---- Verified L4 Input Subsystem Callback Contracts (devices.asm -> input.asm, wired by L5) ----
 contract cb_in_ps2_init_fn

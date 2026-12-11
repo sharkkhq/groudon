@@ -39,6 +39,8 @@ region bss, nobits, align=64
     disp_gpu_att_va:  reserve u64
     disp_gpu_att_bid: reserve u64
     disp_gpu_inited:  reserve u32
+    disp_gpu_res_w:   reserve u32
+    disp_gpu_res_h:   reserve u32
     disp_pad0:        reserve u32
     disp_backings:    reserve u8[MAX_DISP_BACKINGS * DispBacking.SIZE]
     disp_backing_own: reserve u32[MAX_DISP_BACKINGS]
@@ -122,6 +124,10 @@ region text
             let t0 @ abi.t0, t1 @ abi.t1
             t0 = 0
             addr @t1, disp_gpu_inited
+            mem32[t1] = t0:32
+            addr @t1, disp_gpu_res_w
+            mem32[t1] = t0:32
+            addr @t1, disp_gpu_res_h
             mem32[t1] = t0:32
             addr @t1, disp_gpu_att_bid
             mem64[t1] = t0
@@ -355,18 +361,30 @@ region text
                         if a0:32 ~= 0 then
                             a0:32 = mem32[a1 + 32]      // pmodes[0].r.width
                             a2:32 = mem32[a1 + 36]      // pmodes[0].r.height
+                            a0 >>= 1
+                            a0 <<= 1                    // round odd width down to even for MODESET_COMMIT
                             if a0 >=u 640 then
                                 if a2 >=u 480 then
-                                    t0 := a0
-                                    t0 *= a2
-                                    t0 <<= 2
-                                    movi @a1, devt.DISP_MAX_PAGES * typ.PAGE_SIZE
-                                    if t0 <=u a1 then
-                                        t0 := a0
-                                        t1 := a2
+                                    movi @t0, 7680
+                                    if a0 <=u t0 then
+                                        movi @t0, 4320
+                                        if a2 <=u t0 then
+                                            t0 := a0
+                                            t0 *= a2
+                                            t0 <<= 2
+                                            movi @a1, devt.DISP_MAX_PAGES * typ.PAGE_SIZE
+                                            if t0 <=u a1 then
+                                                t0 := a0
+                                                t1 := a2
+                                            else
+                                                t0 = 640
+                                                t1 = 480
+                                            end
+                                        else
+                                            t0 = 640
+                                        end
                                     else
                                         t0 = 640
-                                        t1 = 480
                                     end
                                 end
                             end
@@ -386,6 +404,130 @@ region text
                 mem32[dr + lt.DevRec.aux2] = t0:32
                 addr @a0, str_dev_gpu
                 invoke serial.write_cstr
+            end
+            ret
+        end
+
+    // disp_gpu_check_events_locked(arg0=dr) -> ret0=1 if scanout resolution changed, 0 otherwise
+    // Handles VirtIO-GPU VIRTIO_GPU_EVENT_DISPLAY (bit 0 in devcfg_va+0) via GET_DISPLAY_INFO (0x0100).
+    align 4
+    contract disp_gpu_check_events_locked
+        inputs    abi.arg0
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 256
+        stack_net 0
+    end
+    disp_gpu_check_events_locked:
+        do
+            let in_dr @ abi.arg0
+            let dr @ abi.s0, dcfg @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                dr = in_dr
+                dcfg = mem64[dr + lt.DevRec.devcfg_va]
+                if dcfg == 0 then
+                    r0 = 0
+                    goto .done
+                end
+                t0 = mem64[dr + lt.DevRec.common_va]
+                if t0 == 0 then
+                    r0 = 0
+                    goto .done
+                end
+
+                // Check VIRTIO_GPU_EVENT_DISPLAY (bit 0 of events_read @ devcfg_va + 0)
+                a0 := dcfg
+                invoke mmio.mmio_read32
+                r0 &= 1
+                if r0 == 0 then
+                    r0 = 0
+                    goto .done
+                end
+
+                // Acknowledge bit 0 via events_clear @ devcfg_va + 4
+                a0 = dcfg
+                a0 += 4
+                a1 = 1
+                invoke mmio.mmio_write32
+
+                // Re-query VirtIO-GPU scanout dimensions via GET_DISPLAY_INFO (0x0100)
+                a0 := dr
+                a1 = 0x0100
+                invoke virtio_gpu_prep_cmd
+                a0 := dr
+                a1 = 24
+                a2 = 408
+                a3 = 0
+                invoke virtio_gpu_cmd_locked
+                if r0 ~= err.OK then
+                    r0 = 0
+                    goto .done
+                end
+
+                a1 = mem64[dr + lt.DevRec.scratch_va]
+                a1 += 0x200
+                a0:32 = mem32[a1 + 0]
+                movi @t0, 0x1101
+                if a0:32 ~= t0:32 then                  // VIRTIO_GPU_RESP_OK_DISPLAY_INFO
+                    r0 = 0
+                    goto .done
+                end
+                a0:32 = mem32[a1 + 40]                  // pmodes[0].enabled
+                if a0:32 == 0 then
+                    r0 = 0
+                    goto .done
+                end
+
+                a0:32 = mem32[a1 + 32]                  // pmodes[0].r.width
+                a2:32 = mem32[a1 + 36]                  // pmodes[0].r.height
+                a0 >>= 1
+                a0 <<= 1                                // round odd width down to even
+                if a0 <u 640 then
+                    r0 = 0
+                    goto .done
+                end
+                movi @t0, 7680
+                if a0 >u t0 then
+                    r0 = 0
+                    goto .done
+                end
+                if a2 <u 480 then
+                    r0 = 0
+                    goto .done
+                end
+                movi @t0, 4320
+                if a2 >u t0 then
+                    r0 = 0
+                    goto .done
+                end
+                t0 := a0
+                t0 *= a2
+                t0 <<= 2                                // w * h * 4
+                movi @a1, devt.DISP_MAX_PAGES * typ.PAGE_SIZE
+                if t0 >u a1 then
+                    r0 = 0
+                    goto .done
+                end
+
+                // Check if resolution actually changed vs current DevRec geometry
+                t1:32 = mem32[dr + lt.DevRec.block_bytes]
+                if a0:32 == t1:32 then
+                    t1:32 = mem32[dr + lt.DevRec.aux0]
+                    if a2:32 == t1:32 then
+                        r0 = 0
+                        goto .done
+                    end
+                end
+
+                mem32[dr + lt.DevRec.block_bytes] = a0:32
+                mem32[dr + lt.DevRec.aux0] = a2:32
+                t1 := a0
+                t1 <<= 2
+                mem32[dr + lt.DevRec.aux1] = t1:32
+                mem64[dr + lt.DevRec.cap_bytes] = t0
+                r0 = 1
+            .done:
             end
             ret
         end
@@ -488,41 +630,59 @@ region text
                             res_e = err.ERR_UNSUPPORTED
                         end
                     elseif in_com ~= 0 then
-                        // VirtIO-GPU: commit new scanout geometry (tearing down old resource if size changed)
+                        // VirtIO-GPU: commit new scanout geometry (tearing down old resource if size changed or resource dims mismatch!)
                         a2:32 = mem32[dr + lt.DevRec.block_bytes]
                         if a2:32 ~= a0:32 then
                             goto .gpu_remode
                         end
                         a2:32 = mem32[dr + lt.DevRec.aux0]
                         if a2:32 ~= a1:32 then
-                        .gpu_remode:
-                            mem32[dr + lt.DevRec.block_bytes] = a0:32
-                            mem32[dr + lt.DevRec.aux0] = a1:32
-                            t1 = a0
-                            t1 <<= 2
-                            mem32[dr + lt.DevRec.aux1] = t1:32
-                            t1 *= a1
-                            mem64[dr + lt.DevRec.cap_bytes] = t1
-                            // Tear down prior VirtIO-GPU resource 1 if already initialized
-                            addr @t1, disp_gpu_inited
+                            goto .gpu_remode
+                        end
+                        addr @t1, disp_gpu_inited
+                        a2:32 = mem32[t1]
+                        if a2:32 ~= 0 then
+                            addr @t1, disp_gpu_res_w
                             a2:32 = mem32[t1]
-                            if a2:32 ~= 0 then
-                                addr @a2, disp_gpu_att_bid
-                                t1 = mem64[a2]
-                                if t1 ~= 0 then
+                            if a2:32 ~= a0:32 then
+                                goto .gpu_remode
+                            end
+                            addr @t1, disp_gpu_res_h
+                            a2:32 = mem32[t1]
+                            if a2:32 ~= a1:32 then
+                            .gpu_remode:
+                                mem32[dr + lt.DevRec.block_bytes] = a0:32
+                                mem32[dr + lt.DevRec.aux0] = a1:32
+                                t1 = a0
+                                t1 <<= 2
+                                mem32[dr + lt.DevRec.aux1] = t1:32
+                                t1 *= a1
+                                mem64[dr + lt.DevRec.cap_bytes] = t1
+                                // Tear down prior VirtIO-GPU resource 1 if already initialized
+                                addr @t1, disp_gpu_inited
+                                a2:32 = mem32[t1]
+                                if a2:32 ~= 0 then
+                                    addr @a2, disp_gpu_att_bid
+                                    t1 = mem64[a2]
+                                    if t1 ~= 0 then
+                                        a0 := dr
+                                        a1 = 0x0107
+                                        invoke disp_gpu_res_cmd_locked
+                                        t1 = 0
+                                        addr @a2, disp_gpu_att_bid
+                                        mem64[a2] = t1
+                                    end
                                     a0 := dr
-                                    a1 = 0x0107
+                                    a1 = 0x0102
                                     invoke disp_gpu_res_cmd_locked
                                     t1 = 0
-                                    addr @a2, disp_gpu_att_bid
-                                    mem64[a2] = t1
+                                    addr @a2, disp_gpu_inited
+                                    mem32[a2] = t1:32
+                                    addr @a2, disp_gpu_res_w
+                                    mem32[a2] = t1:32
+                                    addr @a2, disp_gpu_res_h
+                                    mem32[a2] = t1:32
                                 end
-                                a0 := dr
-                                a1 = 0x0102
-                                invoke disp_gpu_res_cmd_locked
-                                t1 = 0
-                                addr @a2, disp_gpu_inited
-                                mem32[a2] = t1:32
                             end
                         end
                     end
@@ -610,6 +770,80 @@ region text
                 end
                 r0 := ndrop
                 r1 := t1
+            .done:
+            end
+            ret
+        end
+
+    // disp_release_backing_locked(arg0=dr, arg1=backing_id, arg2=owner_pidx) -> (ret0=vmo_idx_or_0, ret1=err)
+    // Releases a single DispBacking owned by owner_pidx, detaching VirtIO-GPU backing if currently attached.
+    // Note: DispBacking.pages_pa_va is borrowed from VmObjRec (via core_vmo_inspect); caller drops VMO ref outside dev_lock!
+    align 4
+    contract disp_release_backing_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 256
+        stack_net 0
+    end
+    disp_release_backing_locked:
+        do
+            let in_dr @ abi.arg0, in_bid @ abi.arg1, in_own @ abi.arg2
+            let dr @ abi.s0, vidx @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a3 @ abi.arg3, a4 @ abi.arg4
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                dr = in_dr
+                if in_bid == 0 then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    goto .done
+                end
+
+                addr @a3, disp_backings
+                t0 = 0
+                while t0 <u MAX_DISP_BACKINGS do
+                    t1:32 = mem32[a3 + DispBacking.in_use]
+                    if t1:32 ~= 0 then
+                        t1 = mem64[a3 + DispBacking.backing_id]
+                        if t1 == in_bid then
+                            addr @a4, disp_backing_own
+                            t1:32 = mem32[a4 + t0 * 4]
+                            if t1:32 == in_own:32 then
+                                vidx:32 = mem32[a3 + DispBacking.vmo_idx]
+                                t1 = 0
+                                mem32[a3 + DispBacking.in_use] = t1:32
+                                mem32[a3 + DispBacking.vmo_idx] = t1:32
+                                mem64[a3 + DispBacking.backing_id] = t1
+                                mem64[a3 + DispBacking.pages_pa_va] = t1
+                                mem64[a3 + DispBacking.size_bytes] = t1
+                                mem32[a4 + t0 * 4] = t1:32
+
+                                addr @a4, disp_gpu_att_bid
+                                t1 = mem64[a4]
+                                if t1 == in_bid then
+                                    t1 = 0
+                                    mem64[a4] = t1
+                                    if dr ~= 0 then
+                                        t1 = mem64[dr + lt.DevRec.common_va]
+                                        if t1 ~= 0 then
+                                            a0 := dr
+                                            a1 = 0x0107             // RESOURCE_DETACH_BACKING
+                                            invoke disp_gpu_res_cmd_locked
+                                        end
+                                    end
+                                end
+                                r0 := vidx
+                                r1 = err.OK
+                                goto .done
+                            end
+                        end
+                    end
+                    a3 += DispBacking.SIZE
+                    t0 += 1
+                end
+                r0 = 0
+                r1 = err.ERR_INVAL
             .done:
             end
             ret
@@ -1043,6 +1277,12 @@ region text
                         goto .done
                     end
 
+                    addr @t0, disp_gpu_res_w
+                    t1 = mem64[stack + frame.disp_w]
+                    mem32[t0] = t1:32
+                    addr @t0, disp_gpu_res_h
+                    t1 = mem64[stack + frame.disp_h]
+                    mem32[t0] = t1:32
                     addr @t0, disp_gpu_inited
                     t1 = 1
                     mem32[t0] = t1:32

@@ -56,13 +56,15 @@ dev_bus_tbl:
     qword dev.virtio_vq_commit_kick      // advise:callback lt.cb_bus_virtio_kick_fn
     qword xhci.xhci_poll_report          // advise:callback lt.cb_hw_xhci_poll_fn
 display_tbl:
-    qword disp.disp_gop_init             // advise:callback lt.cb_disp_gop_init_fn
-    qword disp.disp_gpu_probe_locked     // advise:callback lt.cb_disp_gpu_probe_fn
-    qword disp.disp_import_backing_locked // advise:callback lt.cb_disp_import_fn
-    qword disp.disp_modeset_locked       // advise:callback lt.cb_disp_modeset_fn
-    qword disp.disp_submit_present       // advise:callback lt.cb_disp_present_fn
-    qword disp.disp_teardown_proc_locked // advise:callback lt.cb_disp_teardown_fn
-    qword disp.disp_gpu_reset_state_locked // advise:callback lt.cb_disp_reset_fn
+    qword disp.disp_gop_init                 // advise:callback lt.cb_disp_gop_init_fn
+    qword disp.disp_gpu_probe_locked         // advise:callback lt.cb_disp_gpu_probe_fn
+    qword disp.disp_import_backing_locked    // advise:callback lt.cb_disp_import_fn
+    qword disp.disp_modeset_locked           // advise:callback lt.cb_disp_modeset_fn
+    qword disp.disp_submit_present           // advise:callback lt.cb_disp_present_fn
+    qword disp.disp_teardown_proc_locked     // advise:callback lt.cb_disp_teardown_fn
+    qword disp.disp_gpu_reset_state_locked   // advise:callback lt.cb_disp_reset_fn
+    qword disp.disp_gpu_check_events_locked  // advise:callback lt.cb_disp_gpu_check_events_fn
+    qword disp.disp_release_backing_locked   // advise:callback lt.cb_disp_release_backing_fn
 input_tbl:
     qword inp.input_ps2_init             // advise:callback lt.cb_in_ps2_init_fn
     qword inp.input_virtio_classify      // advise:callback lt.cb_in_vclassify_fn

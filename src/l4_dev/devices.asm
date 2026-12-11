@@ -208,6 +208,8 @@ region bss, nobits, align=64
     dev_in_idx:        reserve u32
     dev_input_active:  reserve u32          // 1 when VirtIO-Input or PS/2 input source is active
     in_lease_sidx:     reserve u32          // session idx holding active DEV_KIND_INPUT lease (0 if none)
+    disp_lease_sidx:   reserve u32          // session idx holding active DEV_KIND_DISPLAY lease (0 if none)
+    disp_cfg_pending:  reserve u32          // atomic flag set when VirtIO-GPU reports VIRTIO_GPU_EVENT_DISPLAY
     dev_last_quar_pa:  reserve u64          // records last quarantined PA for B5 verification
     devs_pool:         reserve u8[MAX_DEV_SLOTS * lt.DevRec.SIZE]
     pci_raw_count:     reserve u32
@@ -1062,13 +1064,13 @@ region text
                             a1 = 0x04
                             invoke pci_cfg_write32
 
-                            // If VirtIO, set config_msix_vector (+0x10) = NO_VECTOR (0xFFFF); queue vectors set to 0 in virtio_setup_vq
+                            // If VirtIO, route config_msix_vector (+0x10) = 0 (entry 0); queue vectors also set to 0 in virtio_setup_vq
                             t0 = mem64[stack + frame.is_v]
                             if t0 ~= 0 then
                                 a0 = mem64[stack + frame.cva]
                                 if a0 ~= 0 then
                                     a0 += 0x10
-                                    movi @a1, 0xffff
+                                    a1 = 0
                                     invoke mmio.mmio_write16
                                 end
                             end
@@ -4562,6 +4564,12 @@ region text
                                         a0 = 0
                                         mem32[t1] = a0:32
                                     end
+                                    addr @t1, disp_lease_sidx
+                                    a0:32 = mem32[t1]
+                                    if a0:32 == i:32 then
+                                        a0 = 0
+                                        mem32[t1] = a0:32
+                                    end
                                     a0 := i
                                     invoke pci_raw_release_owner_locked
                                 end
@@ -4654,6 +4662,11 @@ region text
                                     mem64[rec + DevSession.scope_base_bytes] = t1
                                     mem64[rec + DevSession.scope_len_bytes] = t1
                                     addr @t0, in_lease_sidx
+                                    a0:32 = mem32[t0]
+                                    if a0:32 == oidx:32 then
+                                        mem32[t0] = t1:32
+                                    end
+                                    addr @t0, disp_lease_sidx
                                     a0:32 = mem32[t0]
                                     if a0:32 == oidx:32 then
                                         mem32[t0] = t1:32
@@ -4840,9 +4853,63 @@ region text
                         addr @t0, in_lease_sidx
                         a0:32 = mem32[t0]
                         if a0:32 ~= 0 then
+                            a0 &= 0xffff
                             t1 = mem64[stack + frame.in_sidx]
                             t1 |= a0
                             mem64[stack + frame.in_sidx] = t1
+                        end
+                    end
+                end
+
+                // 1b. Handle deferred VirtIO-GPU config change (VIRTIO_GPU_EVENT_DISPLAY) under dev_lock
+                addr @a0, disp_cfg_pending
+                invoke atom.load_acquire_u32
+                if r0 ~= 0 then
+                    addr @a0, disp_cfg_pending
+                    a1 = 0
+                    invoke atom.store_release_u32
+                    addr @t0, dev_disp_idx
+                    t0:32 = mem32[t0]
+                    if t0:32 ~= 0 then
+                        invoke dev_slot
+                        a0 := t0
+                        addr @t1, disp_drv_ptr
+                        t1 = mem64[t1]
+                        if t1 ~= 0 then
+                            t1 = mem64[t1 + lt.DisplayTable.gpu_check_events_locked]
+                            if t1 ~= 0 then
+                                invoke_ind @t1 // advise:contract lt.cb_disp_gpu_check_events_fn
+                                if r0 ~= 0 then
+                                    addr @t0, disp_lease_sidx
+                                    a0:32 = mem32[t0]
+                                    if a0:32 == 0 then
+                                        // Fallback: find active DEV_KIND_DISPLAY session if unleased
+                                        addr @t1, dev_disp_idx
+                                        a1:32 = mem32[t1]
+                                        a2 = 1
+                                        while a2 <u MAX_DEV_SESSIONS do
+                                            t0 := a2
+                                            invoke session_slot
+                                            t1:32 = mem32[t0 + DevSession.in_use]
+                                            if t1:32 ~= 0 then
+                                                t1:32 = mem32[t0 + DevSession.dev_idx]
+                                                if t1:32 == a1:32 then
+                                                    a0 := a2
+                                                    break
+                                                end
+                                            end
+                                            a2 += 1
+                                        end
+                                    end
+                                    if a0:32 ~= 0 then
+                                        a0 &= 0xffff
+                                        a0 <<= 16
+                                        t1 = mem64[stack + frame.in_sidx]
+                                        t1 |= a0
+                                        mem64[stack + frame.in_sidx] = t1
+                                    end
+                                end
+                            end
                         end
                     end
                 end
@@ -5163,19 +5230,19 @@ region text
             ret
         end
 
-    // dev_poll_all(cpu) — matches lt.cb_dev_poll_fn (drains VirtIO-Input/PS2 + VirtIO-Net + wakes input Port!)
+    // dev_poll_all(cpu) — matches lt.cb_dev_poll_fn (drains VirtIO-Input/PS2 + VirtIO-GPU cfg + VirtIO-Net + wakes Ports!)
     align 4
     contract dev_poll_all
         inputs    cpu
         outputs   none
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 384
+        stack_max 416
         stack_net 0
     end
     dev_poll_all:
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0
-            // Fast exit only when NEITHER Net NOR VirtIO-Input/PS2 NOR xHCI NOR deferred IRQ work is active!
+            // Fast exit only when NEITHER Net NOR VirtIO-Input/PS2 NOR xHCI NOR deferred IRQ/Display work is active!
             addr @t0, dev_net_idx
             a0:32 = mem32[t0]
             addr @t0, dev_input_active
@@ -5187,16 +5254,28 @@ region text
             addr @t0, dev_irq_pending
             a1:32 = mem32[t0]
             a0 |= a1
+            addr @t0, disp_cfg_pending
+            a1:32 = mem32[t0]
+            a0 |= a1
             if a0 == 0 then
                 ret
             end
-            frame save abi.lr, align 16
+            frame save abi.lr, abi.s0, align 16
+                let mask @ abi.s0
                 a0 = 0
                 invoke dev_poll_all_body
-                movi @t0, 0xffffffff
-                r0 &= t0
-                if r0 ~= 0 then
-                    a1 := r0
+                mask := r0
+                a1 = mask
+                a1 &= 0xffff
+                if a1 ~= 0 then
+                    a0 = typ.OBJ_DEVICE
+                    a2 = ipc.SIG_READABLE
+                    invoke core.core_ipc_notify_locked
+                end
+                a1 = mask
+                a1 >>= 16
+                a1 &= 0xffff
+                if a1 ~= 0 then
                     a0 = typ.OBJ_DEVICE
                     a2 = ipc.SIG_READABLE
                     invoke core.core_ipc_notify_locked
@@ -5239,6 +5318,7 @@ region text
                 woke = 0
 
                 // 2. Deassert level-triggered VirtIO INTx ISR status registers before EOI (lock-free MMIO read)
+                //    and capture VirtIO-GPU config-change events (INTx ISR bit 1 or MSI-X/MSI events_read bit 0)
                 addr @t0, dev_count
                 cnt:32 = mem32[t0]
                 if cnt >=u MAX_DEV_SLOTS then
@@ -5250,12 +5330,44 @@ region text
                     invoke dev_slot
                     t1:32 = mem32[t0 + lt.DevRec.in_use]
                     if t1:32 ~= 0 then
-                        t1:32 = mem32[t0 + lt.DevRec.irq_mode]
+                        a1:32 = mem32[t0 + lt.DevRec.irq_mode]
+                        t1 = a1
                         t1 &= 4                         // bit 2 = INTx active
                         if t1 ~= 0 then
                             a0 = mem64[t0 + lt.DevRec.isr_va]
                             if a0 ~= 0 then
+                                a2:32 = mem32[t0 + lt.DevRec.kind]
                                 invoke mmio.mmio_read8
+                                if a2:32 == devt.DEV_KIND_DISPLAY then
+                                    r0 &= 2             // VIRTIO_PCI_ISR_CONFIG
+                                    if r0 ~= 0 then
+                                        addr @a0, disp_cfg_pending
+                                        a1 = 1
+                                        invoke atom.store_release_u32
+                                    end
+                                end
+                            end
+                        else
+                            t1 = a1
+                            t1 &= 3                     // MSI-X (bit 0) or MSI (bit 1)
+                            if t1 ~= 0 then
+                                a2:32 = mem32[t0 + lt.DevRec.kind]
+                                if a2:32 == devt.DEV_KIND_DISPLAY then
+                                    a1 >>= 8
+                                    a1 &= 0xff
+                                    if a1 == vec then
+                                        a0 = mem64[t0 + lt.DevRec.devcfg_va]
+                                        if a0 ~= 0 then
+                                            invoke mmio.mmio_read32
+                                            r0 &= 1     // VIRTIO_GPU_EVENT_DISPLAY
+                                            if r0 ~= 0 then
+                                                addr @a0, disp_cfg_pending
+                                                a1 = 1
+                                                invoke atom.store_release_u32
+                                            end
+                                        end
+                                    end
+                                end
                             end
                         end
                     end
@@ -5372,14 +5484,23 @@ region text
                 end
 
                 // Wake any blocked Port waiters & nudge local/peer schedulers
-                t1 = r0
+                idx := r0                               // save packed (net_woke<<32)|(disp_sidx<<16)|in_sidx
+                t1 = idx
                 t1 >>= 32                               // net_woke
                 woke |= t1
-                movi @t0, 0xffffffff
-                r0 &= t0                                // in_sidx
-                if r0 ~= 0 then
+                a1 = idx
+                a1 &= 0xffff                            // in_sidx
+                if a1 ~= 0 then
                     woke = 1
-                    a1 := r0
+                    a0 = typ.OBJ_DEVICE
+                    a2 = ipc.SIG_READABLE
+                    invoke core.core_ipc_notify_locked
+                end
+                a1 = idx
+                a1 >>= 16
+                a1 &= 0xffff                            // disp_sidx
+                if a1 ~= 0 then
+                    woke = 1
                     a0 = typ.OBJ_DEVICE
                     a2 = ipc.SIG_READABLE
                     invoke core.core_ipc_notify_locked
@@ -6189,6 +6310,10 @@ end
                     invoke core.core_vmo_ref_inc
                     invoke core.core_cur_proc_job_idx
                     ca1 := r0                           // capture importing proc idx (unused for IMPORT_BACKING)
+                elseif op == devt.DEV_OP_PRESENT_RELEASE_BACKING then
+                    // Opcode 0x04 is shared with DEV_OP_INPUT_SNAPSHOT; preserve ca1 and stash cur_pidx in aux_s
+                    invoke core.core_cur_proc_job_idx
+                    mem64[stack + frame.aux_s] = r0
                 elseif op == devt.DEV_OP_DMABUF_IOVA then
                     a0 := ca0
                     a1 = typ.OBJ_DMABUF
@@ -6219,7 +6344,12 @@ end
                 match op
                 when devt.DEV_OP_MODESET_TEST, devt.DEV_OP_MODESET_COMMIT, devt.DEV_OP_PRESENT_IMPORT_BACKING then
                     a1 = devt.DEV_KIND_DISPLAY
-                when devt.DEV_OP_INPUT_SNAPSHOT, devt.DEV_OP_INPUT_READ then
+                when devt.DEV_OP_INPUT_SNAPSHOT then
+                    // Opcode 0x04 is valid for both DEV_KIND_DISPLAY (RELEASE_BACKING) and DEV_KIND_INPUT (INPUT_SNAPSHOT)
+                    if a0 ~= devt.DEV_KIND_DISPLAY then
+                        a1 = devt.DEV_KIND_INPUT
+                    end
+                when devt.DEV_OP_INPUT_READ then
                     a1 = devt.DEV_KIND_INPUT
                 when devt.DEV_OP_RNG_READ then
                     a1 = devt.DEV_KIND_RNG
@@ -6416,19 +6546,45 @@ end
                         goto .rel_ok
                     end
                 when devt.DEV_OP_INPUT_SNAPSHOT then
-                    // Copy 48B InputOverflowSnapshot into stack frame.tmp; ack happens ONLY after copy_to_user == OK!
-                    addr @t0, input_drv_ptr
-                    t0 = mem64[t0]
-                    if t0 == 0 then
-                        t0 = err.ERR_UNSUPPORTED
-                        mem64[stack + frame.res_e] = t0
+                    // Opcode 0x04 is shared between DEV_KIND_DISPLAY (DEV_OP_PRESENT_RELEASE_BACKING)
+                    // and DEV_KIND_INPUT (DEV_OP_INPUT_SNAPSHOT), disambiguated by DevRec.kind!
+                    a0:32 = mem32[t1 + lt.DevRec.kind]
+                    if a0:32 == devt.DEV_KIND_DISPLAY then
+                        t0 = 1
+                        mem64[stack + frame.dr_s] = t0  // post-lock sentinel: 1 = RELEASE_BACKING
+                        addr @t0, disp_drv_ptr
+                        t0 = mem64[t0]
+                        if t0 == 0 then
+                            t0 = err.ERR_UNSUPPORTED
+                            mem64[stack + frame.res_e] = t0
+                        else
+                            a0 := t1                    // dr
+                            a1 := ca0                   // backing_id
+                            a2 = mem64[stack + frame.aux_s] // cur_pidx
+                            t0 = mem64[t0 + lt.DisplayTable.release_backing_locked]
+                            invoke_ind @t0 // advise:contract lt.cb_disp_release_backing_fn
+                            mem64[stack + frame.aux_s] = r0 // vmo_idx to drop outside dev_lock
+                            mem64[stack + frame.res_e] = r1
+                            t0 = 0
+                            mem64[stack + frame.res_v] = t0
+                        end
                     else
-                        addr_stack @a0, frame.tmp
-                        a1 = 0
-                        t0 = mem64[t0 + lt.InputTable.build_snapshot_locked]
-                        invoke_ind @t0 // advise:contract lt.cb_in_snap_fn
-                        mem64[stack + frame.res_v] = r0
-                        goto .rel_ok
+                        t0 = 0
+                        mem64[stack + frame.dr_s] = t0  // post-lock sentinel: 0 = INPUT_SNAPSHOT
+                        // Copy 48B InputOverflowSnapshot into stack frame.tmp; ack happens ONLY after copy_to_user == OK!
+                        addr @t0, input_drv_ptr
+                        t0 = mem64[t0]
+                        if t0 == 0 then
+                            t0 = err.ERR_UNSUPPORTED
+                            mem64[stack + frame.res_e] = t0
+                        else
+                            addr_stack @a0, frame.tmp
+                            a1 = 0
+                            t0 = mem64[t0 + lt.InputTable.build_snapshot_locked]
+                            invoke_ind @t0 // advise:contract lt.cb_in_snap_fn
+                            mem64[stack + frame.res_v] = r0
+                            goto .rel_ok
+                        end
                     end
                 when devt.DEV_OP_INPUT_READ then
                     // Single lease-holder consumer: require active lease on DEV_KIND_INPUT session!
@@ -6741,28 +6897,35 @@ end
                         goto .copy_err
                     end
                 when devt.DEV_OP_INPUT_SNAPSHOT then
-                    a0 := ca0
-                    addr_stack @a1, frame.tmp
-                    a2 = devt.InputOverflowSnapshot.SIZE
-                    invoke uacc.copy_to_user
-                    if r0 ~= err.OK then
-                        goto .copy_err
-                    end
-                    // Post-copyout ack: clear in_paused/in_ovf_pending ONLY after user buffer received snapshot!
-                    t0 = mem64[stack + frame.res_v]
-                    if ca1 == t0 then
-                        if t0 ~= 0 then
-                            invoke dev_lock_take
-                            saved := r0
-                            addr @t0, input_drv_ptr
-                            t0 = mem64[t0]
+                    t0 = mem64[stack + frame.dr_s]
+                    if t0 ~= 0 then
+                        // DEV_OP_PRESENT_RELEASE_BACKING: drop backing VMO ref strictly outside dev_lock!
+                        a0 = mem64[stack + frame.aux_s]
+                        invoke core.core_vmo_ref_dec
+                    else
+                        a0 := ca0
+                        addr_stack @a1, frame.tmp
+                        a2 = devt.InputOverflowSnapshot.SIZE
+                        invoke uacc.copy_to_user
+                        if r0 ~= err.OK then
+                            goto .copy_err
+                        end
+                        // Post-copyout ack: clear in_paused/in_ovf_pending ONLY after user buffer received snapshot!
+                        t0 = mem64[stack + frame.res_v]
+                        if ca1 == t0 then
                             if t0 ~= 0 then
-                                a0 := ca1
-                                t0 = mem64[t0 + lt.InputTable.ack_snapshot_locked]
-                                invoke_ind @t0 // advise:contract lt.cb_in_ack_fn
+                                invoke dev_lock_take
+                                saved := r0
+                                addr @t0, input_drv_ptr
+                                t0 = mem64[t0]
+                                if t0 ~= 0 then
+                                    a0 := ca1
+                                    t0 = mem64[t0 + lt.InputTable.ack_snapshot_locked]
+                                    invoke_ind @t0 // advise:contract lt.cb_in_ack_fn
+                                end
+                                a0 := saved
+                                invoke dev_lock_release
                             end
-                            a0 := saved
-                            invoke dev_lock_release
                         end
                     end
                 when devt.DEV_OP_INPUT_READ then
@@ -6849,6 +7012,9 @@ end
                         if t1:32 == devt.DEV_KIND_INPUT then
                             addr @t1, in_lease_sidx
                             mem32[t1] = sidx:32
+                        elseif t1:32 == devt.DEV_KIND_DISPLAY then
+                            addr @t1, disp_lease_sidx
+                            mem32[t1] = sidx:32
                         end
                     end
                 else
@@ -6866,6 +7032,10 @@ end
                         t1:32 = mem32[t0 + lt.DevRec.kind]
                         if t1:32 == devt.DEV_KIND_INPUT then
                             addr @t1, in_lease_sidx
+                            t0 = 0
+                            mem32[t1] = t0:32
+                        elseif t1:32 == devt.DEV_KIND_DISPLAY then
+                            addr @t1, disp_lease_sidx
                             t0 = 0
                             mem32[t1] = t0:32
                         end
@@ -7968,6 +8138,10 @@ end
                 t0:32 = mem32[dr + lt.DevRec.kind]
                 if t0:32 == devt.DEV_KIND_INPUT then
                     addr @t1, in_lease_sidx
+                    t0 = 0
+                    mem32[t1] = t0:32
+                elseif t0:32 == devt.DEV_KIND_DISPLAY then
+                    addr @t1, disp_lease_sidx
                     t0 = 0
                     mem32[t1] = t0:32
                 end
