@@ -145,9 +145,12 @@ struct DevRec, layout=c
     fb_pa:        u64                       // +0xB0 GOP framebuffer PA
     fb_va:        u64                       // +0xB8 GOP framebuffer WC VA
     backend:      u32                       // +0xC0 BLK/NET/RNG_BACKEND_*
-    pad_c4:       u32                       // +0xC4 alignment padding
+    reset_caps:   u32                       // +0xC4 PCI_RESET_CAP_* bitmask
+    flr_cap_off:  u16                       // +0xC8 PCIe Cap 0x10 offset (0 if none)
+    pm_cap_off:   u16                       // +0xCA PCI PM Cap 0x01 offset (0 if none)
+    pad_cc:       u32                       // +0xCC alignment padding
 end
-assert DevRec.SIZE == 200
+assert DevRec.SIZE == 208
 
 // ---- Per-Open Device Session (56 bytes, OBJ_DEVICE handle points here!) ----
 struct DevSession, layout=c
@@ -1188,6 +1191,200 @@ region text
             ret
         end
 
+    // dev_probe_pci_reset_caps_locked(arg0=bus, arg1=dev, arg2=func) -> (ret0=caps_mask, ret1=(pm_cap_off << 16) | flr_cap_off)
+    // Walks PCI capability list with 64-bit visited cycle guard & 48-hop cap bound (Spec 17 §3.6).
+    align 4
+    contract dev_probe_pci_reset_caps_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 144
+        stack_net 0
+    end
+    dev_probe_pci_reset_caps_locked:
+        do
+            let in_bus @ abi.arg0, in_dev @ abi.arg1, in_fn @ abi.arg2
+            let bdf @ abi.s0, caps @ abi.s1, cap @ abi.s2, vis_lo @ abi.s3, vis_hi @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(hops: u64, flr_off: u64, pm_off: u64, next_c: u64), align 16
+                bdf = in_bus
+                bdf &= 0xff
+                bdf <<= 8
+                t0 = in_dev
+                t0 &= 0x1f
+                t0 <<= 3
+                bdf |= t0
+                t0 = in_fn
+                t0 &= 7
+                bdf |= t0
+
+                caps = 0
+                t0 = 0
+                mem64[stack + frame.hops] = t0
+                mem64[stack + frame.flr_off] = t0
+                mem64[stack + frame.pm_off] = t0
+
+                // Verify function is present (Vendor ID != 0xFFFF)
+                a0 := bdf
+                a1 = 0x00
+                invoke pci_cfg_read32
+                t0 = r0
+                t0 &= 0xffff
+                movi @t1, 0xffff
+                if t0 == t1 then
+                    goto .done
+                end
+                caps = devt.PCI_RESET_CAP_PCI
+
+                // Check PCI Status Register bit 4 (CapList -> dword 0x04 bit 20)
+                a0 := bdf
+                a1 = 0x04
+                invoke pci_cfg_read32
+                t0 = r0
+                movi @t1, (1 << 20)
+                t0 &= t1
+                if t0 == 0 then
+                    goto .done
+                end
+
+                // Walk Capabilities Pointer at 0x34 (& 0xFC, >= 0x40), max 48 hops + visited cycle guard
+                a0 := bdf
+                a1 = 0x34
+                invoke pci_cfg_read32
+                cap = r0
+                cap &= 0xfc
+                vis_lo = 0
+                vis_hi = 0
+
+                while cap >=u 0x40 do
+                    t0 = mem64[stack + frame.hops]
+                    if t0 >=u 48 then
+                        break
+                    end
+                    t1 = cap
+                    t1 >>= 2
+                    if t1 <u 32 then
+                        addr @a2, bit32_lut
+                        a2:32 = mem32[a2 + t1 * 4]
+                        t0 = vis_lo
+                        t0 &= a2
+                        if t0 ~= 0 then
+                            break
+                        end
+                        vis_lo |= a2
+                    else
+                        t1 -= 32
+                        addr @a2, bit32_lut
+                        a2:32 = mem32[a2 + t1 * 4]
+                        t0 = vis_hi
+                        t0 &= a2
+                        if t0 ~= 0 then
+                            break
+                        end
+                        vis_hi |= a2
+                    end
+
+                    t0 = mem64[stack + frame.hops]
+                    t0 += 1
+                    mem64[stack + frame.hops] = t0
+
+                    a0 := bdf
+                    a1 := cap
+                    invoke pci_cfg_read32
+                    movi @t0, 0xffffffff
+                    if r0:32 == t0:32 then
+                        break
+                    end
+                    t1 = r0
+                    t1 >>= 8
+                    t1 &= 0xfc
+                    mem64[stack + frame.next_c] = t1
+
+                    t0 = r0
+                    t0 &= 0xff                          // cap_id
+                    if t0 == 0x10 then
+                        // PCIe Cap (0x10): DevCap at cap_off + 4, bit 28 = FLR_CAP
+                        a0 := bdf
+                        a1 = cap
+                        a1 += 4
+                        invoke pci_cfg_read32
+                        movi @t1, (1 << 28)
+                        r0 &= t1
+                        if r0 ~= 0 then
+                            caps |= devt.PCI_RESET_CAP_FLR
+                            t0 = mem64[stack + frame.flr_off]
+                            if t0 == 0 then
+                                mem64[stack + frame.flr_off] = cap
+                            end
+                        end
+                    elseif t0 == 0x01 then
+                        // PCI PM Cap (0x01): PMCSR at cap_off + 4, bit 3 = No_Soft_Reset (0 => D3hot->D0 resets!)
+                        a0 := bdf
+                        a1 = cap
+                        a1 += 4
+                        invoke pci_cfg_read32
+                        r0 &= (1 << 3)
+                        if r0 == 0 then
+                            caps |= devt.PCI_RESET_CAP_PM_D3
+                            t0 = mem64[stack + frame.pm_off]
+                            if t0 == 0 then
+                                mem64[stack + frame.pm_off] = cap
+                            end
+                        end
+                    end
+
+                    cap = mem64[stack + frame.next_c]
+                end
+
+            .done:
+                r0 := caps
+                r1 = mem64[stack + frame.pm_off]
+                r1 <<= 16
+                t0 = mem64[stack + frame.flr_off]
+                r1 |= t0
+            end
+            ret
+        end
+
+    // dev_record_pci_reset_caps(arg0=dr, arg1=bdf, arg2=extra_caps) — probes & records reset_caps + cap offsets on DevRec
+    align 4
+    contract dev_record_pci_reset_caps
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 192
+        stack_net 0
+    end
+    dev_record_pci_reset_caps:
+        do
+            let in_dr @ abi.arg0, in_bdf @ abi.arg1, in_extra @ abi.arg2
+            let dr @ abi.s0, extra @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                dr = in_dr
+                extra = in_extra
+                a2 = in_bdf
+                a2 &= 7                                 // func (extract before shifting a1/in_bdf!)
+                a0 = in_bdf
+                a0 >>= 8
+                a0 &= 0xff                              // bus
+                a1 >>= 3
+                a1 &= 0x1f                              // dev
+                invoke dev_probe_pci_reset_caps_locked
+                r0 |= extra
+                mem32[dr + DevRec.reset_caps] = r0:32
+                t0 = r1
+                t0 &= 0xffff
+                mem16[dr + DevRec.flr_cap_off] = t0
+                t0 = r1
+                t0 >>= 16
+                t0 &= 0xffff
+                mem16[dr + DevRec.pm_cap_off] = t0
+            end
+            ret
+        end
+
     // virtio_write_qaddr(arg0=common_va, arg1=reg_off, arg2=pa) — split 64-bit MMIO queue address write
     align 4
     contract virtio_write_qaddr
@@ -1950,6 +2147,10 @@ region text
                 mem32[dr + DevRec.bdf] = pdev:32
                 t0 = 1
                 mem64[dr + DevRec.lease_epoch] = t0
+                a0 := dr
+                a1 := pdev
+                a2 = devt.PCI_RESET_CAP_SOFT
+                invoke dev_record_pci_reset_caps
 
                 match dkind
                 when devt.DEV_KIND_BLK then
@@ -2318,6 +2519,10 @@ region text
                         if t1:32 == 0 then
                             mem32[t0] = r0:32
                         end
+                        a0 := r1
+                        a1 := bdf
+                        a2 = devt.PCI_RESET_CAP_SOFT
+                        invoke dev_record_pci_reset_caps
                     end
                     addr @a0, str_dev_nvme
                     invoke serial.write_cstr
@@ -2410,6 +2615,10 @@ region text
                         if t1:32 == 0 then
                             mem32[t0] = r0:32
                         end
+                        a0 := r1
+                        a1 := bdf
+                        a2 = devt.PCI_RESET_CAP_SOFT
+                        invoke dev_record_pci_reset_caps
                     end
                     addr @a0, str_dev_e1000e
                     invoke serial.write_cstr
@@ -5093,7 +5302,7 @@ if_arch aarch64
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, cpu
         outputs   abi.ret0, abi.ret1
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, x6, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 1440
+        stack_max 1600
         stack_net 0
     end
 elseif_arch x86
@@ -5101,7 +5310,7 @@ elseif_arch x86
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, cpu
         outputs   abi.ret0, abi.ret1
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 1440
+        stack_max 1600
         stack_net 0
     end
 end
@@ -5119,18 +5328,35 @@ end
                 mem64[stack + frame.res_v] = t0
                 mem64[stack + frame.aux_s] = t0
 
-                a0 := in_dh
+                sidx = in_dh
+                a0 := sidx
                 a1 = typ.OBJ_DEVICE
                 a2 = typ.RIGHT_CONTROL
+                if op == devt.DEV_OP_QUERY_RESET_CAPS then
+                    a2 = typ.RIGHT_INSPECT
+                end
                 invoke core.core_handle_resolve_cur
+                t0 = err.ERR_ACCESS
+                if r1 == t0 then
+                    if op == devt.DEV_OP_QUERY_RESET_CAPS then
+                        a0 := sidx
+                        a1 = typ.OBJ_DEVICE
+                        a2 = typ.RIGHT_CONTROL
+                        invoke core.core_handle_resolve_cur
+                    end
+                end
                 if r1 ~= err.OK then
                     r0 = 0
                     goto .done
                 end
                 sidx := r0
 
-                // K2 confinement: fault-injection (0x80+) ops are PID-1-only!
+                // K2 confinement: fault-injection (0x80+) & hardware quiesce/reset ops are PID-1-only!
                 if op >=u devt.DEV_OP_FI_WEDGE then
+                    goto .chk_pid1
+                end
+                if op == devt.DEV_OP_QUIESCE_RESET then
+                .chk_pid1:
                     invoke core.core_cur_proc_job_idx
                     if r0 ~= 1 then
                         r0 = 0
@@ -5236,6 +5462,30 @@ end
                         mem32[t1 + DevRec.offlined] = ca0:32
                     end
                     goto .rel_ok
+                when devt.DEV_OP_QUERY_RESET_CAPS then
+                    t0:32 = mem32[t1 + DevRec.reset_caps]
+                    mem64[stack + frame.res_v] = t0
+                    goto .rel_ok
+                when devt.DEV_OP_QUIESCE_RESET then
+                    if ca0 ~= 0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    elseif ca1 ~= 0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    else
+                        t0 := sidx
+                        invoke session_slot
+                        a0:32 = mem32[t0 + DevSession.dev_idx]
+                        a1 = 0
+                        invoke dev_quiesce_reset_locked
+                        mem64[stack + frame.res_e] = r0
+                        if r0 == err.OK then
+                            t1 = mem64[stack + frame.dr_s]
+                            t0 = mem64[t1 + DevRec.lease_epoch]
+                            mem64[stack + frame.res_v] = t0
+                        end
+                    end
                 when devt.DEV_OP_NET_MAC then
                     t0:32 = mem32[t1 + DevRec.aux2]
                     t0 <<= 32
@@ -6349,6 +6599,1201 @@ end
             let r0 @ abi.ret0
             addr @r0, dev_last_quar_pa
             r0 = mem64[r0]
+            ret
+        end
+
+    // ---- Wave 6: Capability-Probed Hardware Reset Ladder & Live Re-Init (Spec 17 §3.6) ----
+    // virtio_reprogram_vq_locked(arg0=dr, arg1=q_idx) -> ret0=err
+    // Reuses existing dr.vq[q_idx].pa (zero leaks!), zeroes ring memory, and re-programs VirtIO queue registers.
+    align 4
+    contract virtio_reprogram_vq_locked
+        inputs    abi.arg0, abi.arg1
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 112
+        stack_net 0
+    end
+    virtio_reprogram_vq_locked:
+        do
+            let in_dr @ abi.arg0, in_q @ abi.arg1
+            let dr @ abi.s0, qi @ abi.s1, cva @ abi.s2, vqs @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                dr = in_dr
+                qi = in_q
+                cva = mem64[dr + DevRec.common_va]
+                vqs = qi
+                vqs <<= 5
+                vqs += DevRec.vq
+                vqs += dr
+
+                t0 = mem64[vqs + VirtqState.pa]
+                if t0 == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // Zero existing 4 KiB ring page and clean cache to PoC before hardware re-attach
+                a0 = mem64[vqs + VirtqState.va]
+                a1 = typ.PAGE_SIZE
+                invoke smem.zero
+                a0 = mem64[vqs + VirtqState.va]
+                a1 = typ.PAGE_SIZE
+                a2 = 1                                  // FOR_DEV
+                invoke mmio.dma_cache_sync
+
+                // Select queue_select (+0x16), read max queue_size (+0x18), clamp to VIRTQ_SIZE
+                a0 = cva
+                a0 += 0x16
+                a1 := qi
+                invoke mmio.mmio_write16
+                a0 = cva
+                a0 += 0x18
+                invoke mmio.mmio_read16
+                if r0 == 0 then
+                    r0 = err.ERR_DEVICE_LOST
+                    goto .done
+                end
+                if r0 >u VIRTQ_SIZE then
+                    r0 = VIRTQ_SIZE
+                end
+                a1 := r0
+                a0 = cva
+                a0 += 0x18
+                invoke mmio.mmio_write16
+
+                // Re-program queue_desc (+0x20), queue_driver (+0x28), queue_device (+0x30)
+                t0 = mem64[vqs + VirtqState.pa]
+                a0 := cva
+                a1 = 0x20
+                a2 := t0
+                invoke virtio_write_qaddr
+                a0 := cva
+                a1 = 0x28
+                a2 = mem64[vqs + VirtqState.pa]
+                a2 += VIRTQ_AVAIL_OFF
+                invoke virtio_write_qaddr
+                a0 := cva
+                a1 = 0x30
+                a2 = mem64[vqs + VirtqState.pa]
+                a2 += VIRTQ_USED_OFF
+                invoke virtio_write_qaddr
+
+                // Read queue_notify_off (+0x1E), re-bind queue_msix_vector (+0x1A) if MSI-X active, enable queue (+0x1C)
+                a0 = cva
+                a0 += 0x1e
+                invoke mmio.mmio_read16
+                mem32[vqs + VirtqState.notify] = r0:32
+                t0:32 = mem32[dr + DevRec.irq_mode]
+                t0 &= 1
+                if t0 ~= 0 then
+                    a0 = cva
+                    a0 += 0x1a
+                    a1 = 0
+                    invoke mmio.mmio_write16
+                end
+                a0 = cva
+                a0 += 0x1c
+                a1 = 1
+                invoke mmio.mmio_write16
+
+                t1 = 0
+                mem32[vqs + VirtqState.last_used] = t1:32
+                mem32[vqs + VirtqState.avail_idx] = t1:32
+                r0 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // virtio_reinit_locked(arg0=dr) -> ret0=err
+    // Re-negotiates Modern VirtIO 1.x features, re-programs existing queues, and restores DRIVER_OK after reset.
+    align 4
+    contract virtio_reinit_locked
+        inputs    abi.arg0
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 192
+        stack_net 0
+    end
+    virtio_reinit_locked:
+        do
+            let in_dr @ abi.arg0
+            let dr @ abi.s0, cva @ abi.s1, dkind @ abi.s2
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
+                dr = in_dr
+                cva = mem64[dr + DevRec.common_va]
+                dkind:32 = mem32[dr + DevRec.kind]
+                if cva == 0 then
+                    r0 = err.ERR_UNSUPPORTED
+                    goto .done
+                end
+
+                // 1. ACKNOWLEDGE | DRIVER
+                a0 = cva
+                a0 += 0x14
+                a1 = VIRTIO_ST_ACK | VIRTIO_ST_DRIVER
+                invoke mmio.mmio_write8
+
+                // 2. Negotiate VIRTIO_F_VERSION_1 (word 1 bit 0) + kind-specific low features (word 0)
+                a0 := cva
+                a1 = 1
+                invoke mmio.mmio_write32
+                a0 = cva
+                a0 += 0x04
+                invoke mmio.mmio_read32
+                r0 &= 1
+                if r0 == 0 then
+                    r0 = err.ERR_DEVICE_LOST
+                    goto .done
+                end
+                a0 = cva
+                a0 += 0x08
+                a1 = 1
+                invoke mmio.mmio_write32
+                a0 = cva
+                a0 += 0x0c
+                a1 = 1
+                invoke mmio.mmio_write32
+
+                a0 := cva
+                a1 = 0
+                invoke mmio.mmio_write32
+                a0 = cva
+                a0 += 0x04
+                invoke mmio.mmio_read32
+                t0 = 0
+                if dkind == devt.DEV_KIND_BLK then
+                    t0 = r0
+                    movi @t1, (1 << 9) | (1 << 13)
+                    t0 &= t1
+                elseif dkind == devt.DEV_KIND_NET then
+                    t0 = r0
+                    t0 &= (1 << 5)
+                end
+                a0 = cva
+                a0 += 0x08
+                a1 = 0
+                invoke mmio.mmio_write32
+                a0 = cva
+                a0 += 0x0c
+                a1 := t0
+                invoke mmio.mmio_write32
+
+                // 3. Set FEATURES_OK & verify hardware retains bit 3
+                a0 = cva
+                a0 += 0x14
+                a1 = VIRTIO_ST_ACK | VIRTIO_ST_DRIVER | VIRTIO_ST_FEATURES_OK
+                invoke mmio.mmio_write8
+                a0 = cva
+                a0 += 0x14
+                invoke mmio.mmio_read8
+                r0 &= VIRTIO_ST_FEATURES_OK
+                if r0 == 0 then
+                    r0 = err.ERR_DEVICE_LOST
+                    goto .done
+                end
+
+                // 4. Restore config_msix_vector (+0x10) = NO_VECTOR if MSI-X active
+                t0:32 = mem32[dr + DevRec.irq_mode]
+                t0 &= 1
+                if t0 ~= 0 then
+                    a0 = cva
+                    a0 += 0x10
+                    movi @a1, 0xffff
+                    invoke mmio.mmio_write16
+                end
+
+                // 5. Re-program Q0 (and Q1 for NET)
+                a0 := dr
+                a1 = 0
+                invoke virtio_reprogram_vq_locked
+                if r0 ~= err.OK then
+                    goto .done
+                end
+                if dkind == devt.DEV_KIND_NET then
+                    a0 := dr
+                    a1 = 1
+                    invoke virtio_reprogram_vq_locked
+                    if r0 ~= err.OK then
+                        goto .done
+                    end
+                end
+
+                // 6. Kind-specific queue pre-fill / state reset before DRIVER_OK
+                if dkind == devt.DEV_KIND_INPUT then
+                    a0 = mem64[dr + DevRec.vq + VirtqState.va]
+                    a2 = mem64[dr + DevRec.scratch_pa]
+                    a3 = 8
+                    a4 = VIRTQ_DESC_F_WRITE
+                    a5 = 0
+                    a1 = 0
+                    while a1 <u VIRTQ_SIZE do
+                        invoke virtio_desc_set
+                        t0 = a1
+                        t0 <<= 1
+                        t0 += VIRTQ_AVAIL_RING_OFF
+                        mem16[a0 + t0] = a1
+                        a2 += 8
+                        a1 += 1
+                    end
+                    invoke mmio.wmb
+                    t0 = VIRTQ_SIZE
+                    mem16[a0 + VIRTQ_AVAIL_IDX_OFF] = t0
+                    mem32[dr + DevRec.vq + VirtqState.avail_idx] = t0:32
+                    t0 = 0
+                    mem32[dr + DevRec.vq + VirtqState.last_used] = t0:32
+                elseif dkind == devt.DEV_KIND_DISPLAY then
+                    t0 = 0
+                    addr @t1, disp_gpu_inited
+                    mem32[t1] = t0:32
+                    addr @t1, disp_gpu_att_bid
+                    mem64[t1] = t0
+                end
+
+                // 7. Set DRIVER_OK
+                a0 = cva
+                a0 += 0x14
+                a1 = VIRTIO_ST_ACK | VIRTIO_ST_DRIVER | VIRTIO_ST_FEATURES_OK | VIRTIO_ST_DRIVER_OK
+                invoke mmio.mmio_write8
+
+                if dkind == devt.DEV_KIND_INPUT then
+                    a0 := dr
+                    a1 = 0
+                    a2 = 0
+                    invoke virtio_vq_commit_kick
+                end
+                r0 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // dev_quiesce_reset_locked(arg0=didx, arg1=inject_timeout, cpu) -> ret0=err
+    // Caller holds dev_lock. Bumps lease_epoch, executes capability-probed reset ladder:
+    //   (1) Device-native soft reset (VirtIO STATUS=0 poll <= 50ms)
+    //   (2) PCIe FLR (DevCap.FLR_CAP -> poll DevSta.TransPending==0 -> DevCtl.InitFLR -> CRS poll <= 100ms)
+    //   (3) PCI PM D3hot->D0 (!FLR && No_Soft_Reset==0 -> PMCSR 3->0 poll <= 100ms)
+    //   (4) Timeout / failure -> permanently quarantine all bound DmaBuf PFNs (B5) & offline device (ERR_DEVICE_LOST)!
+    align 4
+    contract dev_quiesce_reset_locked
+        inputs    abi.arg0, abi.arg1, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 672
+        stack_net 0
+    end
+    dev_quiesce_reset_locked:
+        do
+            let in_didx @ abi.arg0, in_inj @ abi.arg1
+            let didx @ abi.s0, dr @ abi.s1, rcaps @ abi.s2, bdf @ abi.s3, cap_off @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(inj: u64, deadline: u64, saved_cmd: u64, bars: u32[6]), align 16
+                didx = in_didx
+                mem64[stack + frame.inj] = in_inj
+
+                if didx == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                if didx >=u MAX_DEV_SLOTS then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                t0 := didx
+                invoke dev_slot
+                dr := t0
+                t0:32 = mem32[dr + DevRec.in_use]
+                if t0:32 == 0 then
+                    r0 = err.ERR_NOT_FOUND
+                    goto .done
+                end
+                t0:32 = mem32[dr + DevRec.offlined]
+                if t0:32 ~= 0 then
+                    r0 = err.ERR_DEVICE_LOST
+                    goto .done
+                end
+
+                // Non-PCI / virtual devices lacking hardware reset fail closed -> defer to reboot (ERR_UNSUPPORTED)
+                rcaps:32 = mem32[dr + DevRec.reset_caps]
+                if rcaps == 0 then
+                    r0 = err.ERR_UNSUPPORTED
+                    goto .done
+                end
+                t0 = mem64[stack + frame.inj]
+                if t0 == 0 then
+                    // Live hardware re-init requires a kernel-managed VirtIO common_va; refuse otherwise (fail closed)
+                    t1 = mem64[dr + DevRec.common_va]
+                    if t1 == 0 then
+                        r0 = err.ERR_UNSUPPORTED
+                        goto .done
+                    end
+                end
+
+                // 1. Bump lease_epoch immediately (invalidating stale lease-bound sessions)
+                t0 = mem64[dr + DevRec.lease_epoch]
+                t0 += 1
+                mem64[dr + DevRec.lease_epoch] = t0
+                t0:32 = mem32[dr + DevRec.kind]
+                if t0:32 == devt.DEV_KIND_INPUT then
+                    addr @t1, in_lease_sidx
+                    t0 = 0
+                    mem32[t1] = t0:32
+                end
+
+                // Fault-injected reset timeout enters exact production quarantine + offline path!
+                t0 = mem64[stack + frame.inj]
+                if t0 ~= 0 then
+                    goto .timeout_quarantine
+                end
+
+                bdf:32 = mem32[dr + DevRec.bdf]
+
+                // 2. Ladder Step 1: Device-Native Soft Reset (VirtIO STATUS = 0 + readback == 0 <= 50 ms)
+                t0 = rcaps
+                t0 &= devt.PCI_RESET_CAP_SOFT
+                if t0 ~= 0 then
+                    cap_off = mem64[dr + DevRec.common_va]
+                    a0 = cap_off
+                    a0 += 0x14
+                    a1 = 0
+                    invoke mmio.mmio_write8
+
+                    invoke timer.timer_now_ns
+                    movi @t0, 50000000                  // 50 ms budget
+                    r0 += t0
+                    mem64[stack + frame.deadline] = r0
+                    movi @a3, 5000000                   // defense-in-depth iteration cap
+                    while a3 ~= 0 do
+                        a0 = cap_off
+                        a0 += 0x14
+                        invoke mmio.mmio_read8
+                        if r0 == 0 then
+                            goto .soft_ok
+                        end
+                        invoke atom.spin_hint
+                        invoke timer.timer_now_ns
+                        t0 = mem64[stack + frame.deadline]
+                        if r0 >=u t0 then
+                            goto .timeout_quarantine
+                        end
+                        a3 -= 1
+                    end
+                    goto .timeout_quarantine
+                .soft_ok:
+                end
+
+                // 3. Ladder Step 2 (PCIe FLR if FLR_CAP) or Step 3 (PM D3hot->D0 if !FLR && PM_D3)
+                t0 = rcaps
+                t0 &= devt.PCI_RESET_CAP_FLR
+                if t0 ~= 0 then
+                    cap_off = mem16[dr + DevRec.flr_cap_off]
+                    if cap_off >=u 0x40 then
+                        // Save PCI Command (0x04) & BAR0..BAR5 (0x10..0x24) before FLR
+                        a0 := bdf
+                        a1 = 0x04
+                        invoke pci_cfg_read32
+                        mem64[stack + frame.saved_cmd] = r0
+                        a3 = 0
+                        while a3 <u 6 do
+                            a0 := bdf
+                            a1 = a3
+                            a1 <<= 2
+                            a1 += 0x10
+                            invoke pci_cfg_read32
+                            addr_stack @t0, frame.bars
+                            mem32[t0 + a3 * 4] = r0:32
+                            a3 += 1
+                        end
+
+                        // Poll DevSta bit 5 (Transactions Pending == 0 -> dword cap_off+8 bit 21) <= 100 ms
+                        invoke timer.timer_now_ns
+                        movi @t0, 100000000             // 100 ms budget
+                        r0 += t0
+                        mem64[stack + frame.deadline] = r0
+                        movi @a3, 5000000
+                        while a3 ~= 0 do
+                            a0 := bdf
+                            a1 = cap_off
+                            a1 += 8
+                            invoke pci_cfg_read32
+                            movi @t0, (1 << 21)
+                            r0 &= t0
+                            if r0 == 0 then
+                                goto .flr_tp_ok
+                            end
+                            invoke atom.spin_hint
+                            invoke timer.timer_now_ns
+                            t0 = mem64[stack + frame.deadline]
+                            if r0 >=u t0 then
+                                goto .timeout_quarantine
+                            end
+                            a3 -= 1
+                        end
+                        goto .timeout_quarantine
+                    .flr_tp_ok:
+                        // Initiate FLR: set DevCtl bit 15 (0x8000) without touching RW1C DevSta bits [31:16]
+                        a0 := bdf
+                        a1 = cap_off
+                        a1 += 8
+                        invoke pci_cfg_read32
+                        a2 = r0
+                        a2 &= 0xffff
+                        a2 |= 0x8000
+                        a0 := bdf
+                        a1 = cap_off
+                        a1 += 8
+                        invoke pci_cfg_write32
+
+                        // Poll CRS completion: cfg_read32(0) != 0xFFFFFFFF <= 100 ms
+                        a0 = 1000                       // 1 ms initial settle
+                        invoke timer.timer_busy_wait_us
+                        invoke timer.timer_now_ns
+                        movi @t0, 100000000             // 100 ms budget
+                        r0 += t0
+                        mem64[stack + frame.deadline] = r0
+                        movi @a3, 5000000
+                        while a3 ~= 0 do
+                            a0 := bdf
+                            a1 = 0x00
+                            invoke pci_cfg_read32
+                            movi @t0, 0xffffffff
+                            if r0:32 ~= t0:32 then
+                                t0 = r0
+                                t0 &= 0xffff
+                                movi @t1, 0xffff
+                                if t0 ~= t1 then
+                                    goto .pci_restore
+                                end
+                            end
+                            invoke atom.spin_hint
+                            invoke timer.timer_now_ns
+                            t0 = mem64[stack + frame.deadline]
+                            if r0 >=u t0 then
+                                goto .timeout_quarantine
+                            end
+                            a3 -= 1
+                        end
+                        goto .timeout_quarantine
+                    end
+                else
+                    // Step 3: PCI PM D3hot -> D0 (only when !FLR && PCI_RESET_CAP_PM_D3)
+                    t0 = rcaps
+                    t0 &= devt.PCI_RESET_CAP_PM_D3
+                    if t0 ~= 0 then
+                        cap_off = mem16[dr + DevRec.pm_cap_off]
+                        if cap_off >=u 0x40 then
+                            // Save PCI Command & BAR0..BAR5 before D3hot->D0 transition
+                            a0 := bdf
+                            a1 = 0x04
+                            invoke pci_cfg_read32
+                            mem64[stack + frame.saved_cmd] = r0
+                            a3 = 0
+                            while a3 <u 6 do
+                                a0 := bdf
+                                a1 = a3
+                                a1 <<= 2
+                                a1 += 0x10
+                                invoke pci_cfg_read32
+                                addr_stack @t0, frame.bars
+                                mem32[t0 + a3 * 4] = r0:32
+                                a3 += 1
+                            end
+
+                            // Transition PMCSR[1:0]: D0 (0) -> D3hot (3) -> D0 (0)
+                            a0 := bdf
+                            a1 = cap_off
+                            a1 += 4
+                            invoke pci_cfg_read32
+                            a2 = r0
+                            a2 &= 0xffff
+                            a2 |= 3                     // D3hot
+                            a0 := bdf
+                            a1 = cap_off
+                            a1 += 4
+                            invoke pci_cfg_write32
+
+                            a0 = 10000                  // 10 ms PCI PM D3hot recovery window
+                            invoke timer.timer_busy_wait_us
+
+                            a0 := bdf
+                            a1 = cap_off
+                            a1 += 4
+                            invoke pci_cfg_read32
+                            a2 = r0
+                            movi @t0, 0xfffc
+                            a2 &= t0                    // D0 (PMCSR[1:0] = 0)
+                            a0 := bdf
+                            a1 = cap_off
+                            a1 += 4
+                            invoke pci_cfg_write32
+
+                            // Poll PMCSR[1:0] == 0 & Vendor != 0xFFFF <= 100 ms
+                            invoke timer.timer_now_ns
+                            movi @t0, 100000000
+                            r0 += t0
+                            mem64[stack + frame.deadline] = r0
+                            movi @a3, 5000000
+                            while a3 ~= 0 do
+                                a0 := bdf
+                                a1 = cap_off
+                                a1 += 4
+                                invoke pci_cfg_read32
+                                r0 &= 3
+                                if r0 == 0 then
+                                    a0 := bdf
+                                    a1 = 0x00
+                                    invoke pci_cfg_read32
+                                    t0 = r0
+                                    t0 &= 0xffff
+                                    movi @t1, 0xffff
+                                    if t0 ~= t1 then
+                                        goto .pci_restore
+                                    end
+                                end
+                                invoke atom.spin_hint
+                                invoke timer.timer_now_ns
+                                t0 = mem64[stack + frame.deadline]
+                                if r0 >=u t0 then
+                                    goto .timeout_quarantine
+                                end
+                                a3 -= 1
+                            end
+                            goto .timeout_quarantine
+                        end
+                    end
+                end
+                goto .reinit
+
+            .pci_restore:
+                // Restore BAR0..BAR5 with MEM/IO decode disabled, then re-enable Command + PCI interrupts
+                a2 = mem64[stack + frame.saved_cmd]
+                movi @t0, 0xfffc
+                a2 &= t0
+                a0 := bdf
+                a1 = 0x04
+                invoke pci_cfg_write32
+
+                a3 = 0
+                while a3 <u 6 do
+                    addr_stack @t0, frame.bars
+                    a2:32 = mem32[t0 + a3 * 4]
+                    a0 := bdf
+                    a1 = a3
+                    a1 <<= 2
+                    a1 += 0x10
+                    invoke pci_cfg_write32
+                    a3 += 1
+                end
+
+                a2 = mem64[stack + frame.saved_cmd]
+                a2 &= 0xffff
+                a2 |= 0x06                              // MEM_SPACE | BUS_MASTER
+                a0 := bdf
+                a1 = 0x04
+                invoke pci_cfg_write32
+
+                t0:32 = mem32[dr + DevRec.irq_mode]
+                if t0:32 ~= 0 then
+                    addr @a0, probe_bar_va
+                    a1 = 48
+                    invoke smem.zero
+                    a1:32 = mem32[dr + DevRec.irq_mode]
+                    a1 >>= 8
+                    a1 &= 0xff
+                    a0 := bdf
+                    a2 = 1
+                    a3 = mem64[dr + DevRec.common_va]
+                    if a3 == 0 then
+                        a2 = 0
+                    end
+                    invoke pci_setup_interrupt
+                    if r0 ~= 0 then
+                        mem32[dr + DevRec.irq_mode] = r0:32
+                    end
+                end
+
+            .reinit:
+                // 4. Clean post-reset VirtIO re-initialization
+                a0 := dr
+                invoke virtio_reinit_locked
+                if r0 ~= err.OK then
+                    goto .timeout_quarantine
+                end
+                r0 = err.OK
+                goto .done
+
+            .timeout_quarantine:
+                // 5. Hung / timed-out device: offline DevRec & permanently quarantine every pinned DmaBuf frame (B5)!
+                t0 = 1
+                mem32[dr + DevRec.offlined] = t0:32
+                cap_off = 1                             // reuse cap_off as dmabuf slot index
+                while cap_off <u MAX_DMABUFS do
+                    t0 := cap_off
+                    invoke dmabuf_slot
+                    bdf := t0                           // reuse bdf as DmaBufRec*
+                    t0:32 = mem32[bdf + DmaBufRec.in_use]
+                    if t0:32 ~= 0 then
+                        t0:32 = mem32[bdf + DmaBufRec.dev_idx]
+                        if t0:32 == didx:32 then
+                            t0:32 = mem32[bdf + DmaBufRec.pinned]
+                            if t0:32 ~= 0 then
+                                t0 = 1
+                                mem32[bdf + DmaBufRec.quarantined] = t0:32
+                                a0 := bdf
+                                a1 = 1                  // is_quarantine = 1 -> pmm_quarantine_frame!
+                                invoke dmabuf_unpin_all_locked
+                                t0 = 0
+                                mem32[bdf + DmaBufRec.pinned] = t0:32
+                            end
+                        end
+                    end
+                    cap_off += 1
+                end
+                r0 = err.ERR_DEVICE_LOST
+            .done:
+            end
+            ret
+        end
+
+    // ---- Wave 6 Kernel Test Entrypoints (called by --ktest=update) ----
+    // dev_test_reset_ladder(cpu) -> ret0=OK or negative failure code
+    // Proves: (1) virtual/non-PCI devices fail closed (ERR_UNSUPPORTED), (2) PCIe cap walk on real bus,
+    // (3) real VirtIO-Rng PCI device undergoes 2 live reset-ladder + re-init cycles with post-reset entropy reads!
+    align 4
+    contract dev_test_reset_ladder
+        inputs    cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 896
+        stack_net 0
+    end
+    dev_test_reset_ladder:
+        do
+            let saved @ abi.s0, dr @ abi.s1, didx @ abi.s2, ep0 @ abi.s3, res @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(pre_buf: u8[32], post_buf: u8[32]), align 16
+                res = err.OK
+                invoke dev_lock_take
+                saved := r0
+
+                // 1. Virtual / non-PCI seat input device must have reset_caps == 0 and fail closed (ERR_UNSUPPORTED)
+                addr @t0, dev_in_idx
+                didx:32 = mem32[t0]
+                if didx == 0 then
+                    res = -301
+                    goto .rel
+                end
+                t0 := didx
+                invoke dev_slot
+                dr := t0
+                t0:32 = mem32[dr + DevRec.reset_caps]
+                if t0:32 ~= 0 then
+                    res = -302
+                    goto .rel
+                end
+                a0 := didx
+                a1 = 0
+                invoke dev_quiesce_reset_locked
+                t0 = err.ERR_UNSUPPORTED
+                if r0 ~= t0 then
+                    res = -303
+                    goto .rel
+                end
+                t0:32 = mem32[dr + DevRec.offlined]
+                if t0:32 ~= 0 then
+                    res = -304
+                    goto .rel
+                end
+
+                // 2. Real PCIe capability probe: host bridge (0:0.0) has PCI_RESET_CAP_PCI; absent BDF (0:31.7) returns 0
+                a0 = 0
+                a1 = 0
+                a2 = 0
+                invoke dev_probe_pci_reset_caps_locked
+                r0 &= devt.PCI_RESET_CAP_PCI
+                if r0 == 0 then
+                    res = -305
+                    goto .rel
+                end
+                a0 = 0
+                a1 = 31
+                a2 = 7
+                invoke dev_probe_pci_reset_caps_locked
+                if r0 ~= 0 then
+                    res = -306
+                    goto .rel
+                end
+
+                // 3. Real VirtIO-Rng PCI live reset ladder + re-init + post-reset entropy verification!
+                addr @t0, dev_rng_idx
+                didx:32 = mem32[t0]
+                if didx ~= 0 then
+                    t0 := didx
+                    invoke dev_slot
+                    dr := t0
+                    t0:32 = mem32[dr + DevRec.backend]
+                    if t0:32 == RNG_BACKEND_VIRTIO then
+                        t0 = mem64[dr + DevRec.common_va]
+                        if t0 ~= 0 then
+                            // Verify probed caps match PCI_RESET_CAP_PCI | PCI_RESET_CAP_SOFT + live cap walk
+                            t1:32 = mem32[dr + DevRec.reset_caps]
+                            t0 = (devt.PCI_RESET_CAP_PCI | devt.PCI_RESET_CAP_SOFT)
+                            t1 &= t0
+                            if t1 ~= t0 then
+                                res = -307
+                                goto .rel
+                            end
+                            t1:32 = mem32[dr + DevRec.bdf]
+                            a0 = t1
+                            a0 >>= 8
+                            a0 &= 0xff
+                            a1 = t1
+                            a1 >>= 3
+                            a1 &= 0x1f
+                            a2 = t1
+                            a2 &= 7
+                            invoke dev_probe_pci_reset_caps_locked
+                            r0 |= devt.PCI_RESET_CAP_SOFT
+                            t0:32 = mem32[dr + DevRec.reset_caps]
+                            if r0:32 ~= t0:32 then
+                                res = -308
+                                goto .rel
+                            end
+
+                            // Pre-reset real VirtIO-Rng entropy read (32 bytes, non-zero)
+                            a0 := dr
+                            a1 = 32
+                            invoke virtio_rng_read_locked
+                            if r1 ~= err.OK then
+                                res = -309
+                                goto .rel
+                            end
+                            addr_stack @a0, frame.pre_buf
+                            a1 = mem64[dr + DevRec.scratch_va]
+                            a2 = 32
+                            invoke smem.copy
+                            addr_stack @t1, frame.pre_buf
+                            t0 = mem64[t1 + 0]
+                            a0 = mem64[t1 + 8]
+                            t0 |= a0
+                            a0 = mem64[t1 + 16]
+                            t0 |= a0
+                            a0 = mem64[t1 + 24]
+                            t0 |= a0
+                            if t0 == 0 then
+                                res = -310
+                                goto .rel
+                            end
+
+                            // Live reset #1: full capability-probed reset ladder + VirtIO re-init
+                            ep0 = mem64[dr + DevRec.lease_epoch]
+                            a0 := didx
+                            a1 = 0
+                            invoke dev_quiesce_reset_locked
+                            if r0 ~= err.OK then
+                                res = -311
+                                goto .rel
+                            end
+                            t0 = mem64[dr + DevRec.lease_epoch]
+                            t1 = ep0
+                            t1 += 1
+                            if t0 ~= t1 then
+                                res = -312
+                                goto .rel
+                            end
+                            t0:32 = mem32[dr + DevRec.offlined]
+                            if t0:32 ~= 0 then
+                                res = -313
+                                goto .rel
+                            end
+
+                            // Post-reset real VirtIO-Rng entropy read (must succeed, non-zero, & distinct from pre_buf!)
+                            a0 := dr
+                            a1 = 32
+                            invoke virtio_rng_read_locked
+                            if r1 ~= err.OK then
+                                res = -314
+                                goto .rel
+                            end
+                            addr_stack @a0, frame.post_buf
+                            a1 = mem64[dr + DevRec.scratch_va]
+                            a2 = 32
+                            invoke smem.copy
+                            addr_stack @t1, frame.post_buf
+                            t0 = mem64[t1 + 0]
+                            a0 = mem64[t1 + 8]
+                            t0 |= a0
+                            a0 = mem64[t1 + 16]
+                            t0 |= a0
+                            a0 = mem64[t1 + 24]
+                            t0 |= a0
+                            if t0 == 0 then
+                                res = -315
+                                goto .rel
+                            end
+                            addr_stack @a0, frame.pre_buf
+                            addr_stack @a1, frame.post_buf
+                            t0 = mem64[a0 + 0]
+                            t1 = mem64[a1 + 0]
+                            t0 ^= t1
+                            a2 = mem64[a0 + 8]
+                            t1 = mem64[a1 + 8]
+                            a2 ^= t1
+                            t0 |= a2
+                            a2 = mem64[a0 + 16]
+                            t1 = mem64[a1 + 16]
+                            a2 ^= t1
+                            t0 |= a2
+                            a2 = mem64[a0 + 24]
+                            t1 = mem64[a1 + 24]
+                            a2 ^= t1
+                            t0 |= a2
+                            if t0 == 0 then
+                                res = -316
+                                goto .rel
+                            end
+
+                            // Live reset #2: verify idempotency & post-reset DMA still healthy (zero page leaks)
+                            a0 := didx
+                            a1 = 0
+                            invoke dev_quiesce_reset_locked
+                            if r0 ~= err.OK then
+                                res = -317
+                                goto .rel
+                            end
+                            t0 = mem64[dr + DevRec.lease_epoch]
+                            t1 = ep0
+                            t1 += 2
+                            if t0 ~= t1 then
+                                res = -318
+                                goto .rel
+                            end
+                            a0 := dr
+                            a1 = 32
+                            invoke virtio_rng_read_locked
+                            if r1 ~= err.OK then
+                                res = -319
+                                goto .rel
+                            end
+                            goto .rel
+                        end
+                    end
+                end
+
+                // Fallback when --rng is not attached: verify any discovered VirtIO PCI device recorded reset_caps
+                addr @t0, dev_count
+                ep0:32 = mem32[t0]
+                didx = 1
+                while didx <=u ep0 do
+                    t0 := didx
+                    invoke dev_slot
+                    t1 = mem64[t0 + DevRec.common_va]
+                    if t1 ~= 0 then
+                        t1:32 = mem32[t0 + DevRec.reset_caps]
+                        t0 = (devt.PCI_RESET_CAP_PCI | devt.PCI_RESET_CAP_SOFT)
+                        t1 &= t0
+                        if t1 ~= t0 then
+                            res = -320
+                            goto .rel
+                        end
+                    end
+                    didx += 1
+                end
+
+            .rel:
+                a0 := saved
+                invoke dev_lock_release
+                r0 := res
+            end
+            ret
+        end
+
+    // dev_test_reset_timeout_quarantine(cpu) -> ret0=OK or negative failure code
+    // Binds a 2-page pinned DmaBuf + leased DevSession to a synthetic test device slot, injects reset timeout,
+    // proves both PFNs enter PF_STATE_QUARANTINED (pmm_quarantined_pages += 2, pmm_free_order -> ERR_INVAL),
+    // proves device offlines (ERR_DEVICE_LOST on subsequent ops), and cleans up synthetic slots cleanly!
+    align 4
+    contract dev_test_reset_timeout_quarantine
+        inputs    cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 896
+        stack_net 0
+    end
+    dev_test_reset_timeout_quarantine:
+        do
+            let saved @ abi.s0, tdidx @ abi.s1, tsidx @ abi.s2, tdma @ abi.s3, res @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(pa_arr: u64[2], q_before: u64, dr_p: u64), align 16
+                res = err.OK
+                tdidx = 0
+                tsidx = 0
+                tdma = 0
+                t0 = 0
+                addr_stack @t1, frame.pa_arr
+                mem64[t1 + 0] = t0
+                mem64[t1 + 8] = t0
+
+                // 1. Allocate & pin 2 real physical frames for multi-page DmaBuf quarantine verification
+                a0 = 1
+                invoke pmm.pmm_alloc_zero_page
+                if r1 ~= err.OK then
+                    res = -401
+                    goto .done
+                end
+                addr_stack @t1, frame.pa_arr
+                mem64[t1 + 0] = r0
+                a0 := r0
+                invoke pmm.pmm_pin_frame
+                if r0 ~= err.OK then
+                    res = -402
+                    goto .done
+                end
+
+                a0 = 1
+                invoke pmm.pmm_alloc_zero_page
+                if r1 ~= err.OK then
+                    res = -403
+                    goto .done
+                end
+                addr_stack @t1, frame.pa_arr
+                mem64[t1 + 8] = r0
+                a0 := r0
+                invoke pmm.pmm_pin_frame
+                if r0 ~= err.OK then
+                    res = -404
+                    goto .done
+                end
+
+                invoke pmm.pmm_get_quarantined_pages
+                mem64[stack + frame.q_before] = r0
+
+                // 2. Under dev_lock: create synthetic DevRec + leased DevSession + pinned 2-page DmaBufRec
+                invoke dev_lock_take
+                saved := r0
+
+                a0 = devt.DEV_KIND_RNG
+                invoke dev_alloc_static_slot
+                if r0 == 0 then
+                    res = -405
+                    goto .rel_cleanup
+                end
+                tdidx := r0
+                mem64[stack + frame.dr_p] = r1
+                t0 = devt.PCI_RESET_CAP_SOFT
+                mem32[r1 + DevRec.reset_caps] = t0:32
+
+                // Find free DevSession slot
+                tsidx = 1
+                while tsidx <u MAX_DEV_SESSIONS do
+                    t0 := tsidx
+                    invoke session_slot
+                    t1:32 = mem32[t0 + DevSession.in_use]
+                    if t1:32 == 0 then
+                        t1 = 1
+                        mem32[t0 + DevSession.in_use] = t1:32
+                        mem32[t0 + DevSession.dev_idx] = tdidx:32
+                        mem32[t0 + DevSession.has_lease] = t1:32
+                        mem64[t0 + DevSession.lease_epoch] = t1
+                        mem32[t0 + DevSession.ref_count] = t1:32
+                        goto .sess_ok
+                    end
+                    tsidx += 1
+                end
+                tsidx = 0
+                res = -406
+                goto .rel_cleanup
+            .sess_ok:
+
+                // Confirm session resolves cleanly BEFORE timeout
+                a0 := tsidx
+                invoke dev_resolve_session_locked
+                if r1 ~= err.OK then
+                    res = -407
+                    goto .rel_cleanup
+                end
+
+                // Find free DmaBufRec slot & bind both pinned pages to tdidx
+                tdma = 1
+                while tdma <u MAX_DMABUFS do
+                    t0 := tdma
+                    invoke dmabuf_slot
+                    t1:32 = mem32[t0 + DmaBufRec.in_use]
+                    if t1:32 == 0 then
+                        t1 = 1
+                        mem32[t0 + DmaBufRec.in_use] = t1:32
+                        mem32[t0 + DmaBufRec.dev_idx] = tdidx:32
+                        mem32[t0 + DmaBufRec.pinned] = t1:32
+                        mem32[t0 + DmaBufRec.ref_count] = t1:32
+                        t1 = 0
+                        mem32[t0 + DmaBufRec.quarantined] = t1:32
+                        mem64[t0 + DmaBufRec.start_page] = t1
+                        t1 = 2
+                        mem32[t0 + DmaBufRec.num_pages] = t1:32
+                        movi @t1, 2 * typ.PAGE_SIZE
+                        mem64[t0 + DmaBufRec.len_bytes] = t1
+                        addr_stack @t1, frame.pa_arr
+                        mem64[t0 + DmaBufRec.pages_pa_va] = t1
+                        t1 = mem64[t1 + 0]
+                        mem64[t0 + DmaBufRec.first_pa] = t1
+                        goto .dma_ok
+                    end
+                    tdma += 1
+                end
+                tdma = 0
+                res = -408
+                goto .rel_cleanup
+            .dma_ok:
+
+                // 3. Inject reset timeout! Must offline device, bump lease_epoch, quarantine both pages, return ERR_DEVICE_LOST!
+                a0 := tdidx
+                a1 = 1                                  // inject_timeout = 1
+                invoke dev_quiesce_reset_locked
+                t0 = err.ERR_DEVICE_LOST
+                if r0 ~= t0 then
+                    res = -409
+                    goto .rel_cleanup
+                end
+
+                t1 = mem64[stack + frame.dr_p]
+                t0 = mem64[t1 + DevRec.lease_epoch]
+                if t0 ~= 2 then
+                    res = -410
+                    goto .rel_cleanup
+                end
+                t0:32 = mem32[t1 + DevRec.offlined]
+                if t0:32 == 0 then
+                    res = -411
+                    goto .rel_cleanup
+                end
+
+                t0 := tdma
+                invoke dmabuf_slot
+                t1:32 = mem32[t0 + DmaBufRec.quarantined]
+                if t1:32 == 0 then
+                    res = -412
+                    goto .rel_cleanup
+                end
+                t1:32 = mem32[t0 + DmaBufRec.pinned]
+                if t1:32 ~= 0 then
+                    res = -413
+                    goto .rel_cleanup
+                end
+
+                // Subsequent ops on offlined device MUST fail closed with ERR_DEVICE_LOST!
+                a0 := tsidx
+                invoke dev_resolve_session_locked
+                t0 = err.ERR_DEVICE_LOST
+                if r1 ~= t0 then
+                    res = -414
+                    goto .rel_cleanup
+                end
+                a0 := tdidx
+                a1 = 0
+                invoke dev_quiesce_reset_locked
+                t0 = err.ERR_DEVICE_LOST
+                if r0 ~= t0 then
+                    res = -415
+                    goto .rel_cleanup
+                end
+
+            .rel_cleanup:
+                // Leave real system device/session/dmabuf tables completely clean!
+                if tdma ~= 0 then
+                    t0 := tdma
+                    invoke dmabuf_slot
+                    a0 := t0
+                    a1 = DmaBufRec.SIZE
+                    invoke smem.zero
+                end
+                if tsidx ~= 0 then
+                    t0 := tsidx
+                    invoke session_slot
+                    a0 := t0
+                    a1 = DevSession.SIZE
+                    invoke smem.zero
+                end
+                if tdidx ~= 0 then
+                    a0 = mem64[stack + frame.dr_p]
+                    a1 = DevRec.SIZE
+                    invoke smem.zero
+                    addr @t0, dev_count
+                    t1:32 = mem32[t0]
+                    if t1:32 == tdidx:32 then
+                        t1 -= 1
+                        mem32[t0] = t1:32
+                    end
+                end
+                a0 := saved
+                invoke dev_lock_release
+
+                if res ~= err.OK then
+                    goto .done
+                end
+
+                // 4. Outside dev_lock: verify PMM quarantine invariants for both frames!
+                invoke pmm.pmm_get_quarantined_pages
+                t0 = mem64[stack + frame.q_before]
+                t0 += 2
+                if r0 ~= t0 then
+                    res = -416
+                    goto .done
+                end
+
+                addr_stack @t1, frame.pa_arr
+                a0 = mem64[t1 + 0]
+                invoke pmm.pmm_get_frame_state
+                if r0 ~= mm.PF_STATE_QUARANTINED then
+                    res = -417
+                    goto .done
+                end
+                addr_stack @t1, frame.pa_arr
+                a0 = mem64[t1 + 8]
+                invoke pmm.pmm_get_frame_state
+                if r0 ~= mm.PF_STATE_QUARANTINED then
+                    res = -418
+                    goto .done
+                end
+
+                // pmm_free_order MUST reject both quarantined frames with ERR_INVAL!
+                addr_stack @t1, frame.pa_arr
+                a0 = mem64[t1 + 0]
+                a1 = 0
+                invoke pmm.pmm_free_order
+                t0 = err.ERR_INVAL
+                if r0 ~= t0 then
+                    res = -419
+                    goto .done
+                end
+                addr_stack @t1, frame.pa_arr
+                a0 = mem64[t1 + 8]
+                a1 = 0
+                invoke pmm.pmm_free_order
+                t0 = err.ERR_INVAL
+                if r0 ~= t0 then
+                    res = -420
+                    goto .done
+                end
+
+                invoke dev_get_last_quarantined_pa
+                addr_stack @t1, frame.pa_arr
+                t0 = mem64[t1 + 8]
+                if r0 ~= t0 then
+                    res = -421
+                    goto .done
+                end
+            .done:
+                r0 := res
+            end
             ret
         end
 

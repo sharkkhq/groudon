@@ -668,13 +668,13 @@ test-sec: check direct
 			--append=--ktest=sec --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
 	fi
 
-# ---- Live-Update Kernel Primitives Suite (PORT_BIND_UNBIND, Channel Escrow, Zero-Copy VMO + REL0) ----
+# ---- Live-Update Kernel Primitives Suite (PORT_BIND_UNBIND, Channel Escrow, Zero-Copy VMO + REL0, Reset Ladder + Quarantine) ----
 test-update-kernel: check direct
-	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 2 --mem 256M --timeout 15 \
-		--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=10 failed=0"
+	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 2 --mem 256M --rng --timeout 15 \
+		--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=12 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 2 --mem 256M --timeout 15 \
-			--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=10 failed=0"; \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 2 --mem 256M --rng --timeout 15 \
+			--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=12 failed=0"; \
 	fi
 
 # ---- Wave K3 True 0% Idle CPU Tickless Scheduler & External Hardware IRQ Suite ----
@@ -930,7 +930,11 @@ test-signer: $(HELLO_X64) $(SIGNER_X64) $(SIGNER_ARM64) | $(BUILD_DIR)
 	./$(BUILD_DIR)/signer_host_test
 
 test-live-update: check direct user initrd $(GFS_TOOL) $(GPACK_TOOL)
-	$(PYTHON) tools/ci/test_live_update_e2e.py --arch x86_64
+	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
+		$(PYTHON) tools/ci/test_live_update_e2e.py --arch both; \
+	else \
+		$(PYTHON) tools/ci/test_live_update_e2e.py --arch x86_64; \
+	fi
 
 test-porygon: check direct initrd
 	$(PYTHON) tools/ci/test_porygon_e2e.py

@@ -121,6 +121,10 @@ name_update_chan_escrow:
     byte "update_channel_escrow_and_handover", 0
 name_update_vmo_rel0:
     byte "update_zero_copy_vmo_rel0_and_tail", 0
+name_update_pci_reset:
+    byte "update_pci_reset_caps_and_ladder", 0
+name_update_reset_quar:
+    byte "update_reset_timeout_quarantine", 0
 str_overseer_gex:
     byte "overseer.exe", 0
 str_m4check_gex:
@@ -2232,6 +2236,21 @@ end
                     invoke core.core_test_update_vmo_spawn_rel0
                     a1 := r0
                     addr @a0, name_update_vmo_rel0
+                    a2 := sum_p
+                    invoke run_one_case
+
+                    a0 := boot
+                    invoke dev.dev_init
+
+                    invoke dev.dev_test_reset_ladder
+                    a1 := r0
+                    addr @a0, name_update_pci_reset
+                    a2 := sum_p
+                    invoke run_one_case
+
+                    invoke dev.dev_test_reset_timeout_quarantine
+                    a1 := r0
+                    addr @a0, name_update_reset_quar
                     a2 := sum_p
                     invoke run_one_case
                 end

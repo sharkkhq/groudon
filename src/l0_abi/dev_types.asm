@@ -13,9 +13,15 @@ DEV_OP_NET_MAC               = 0x06
 DEV_OP_INPUT_READ            = 0x07
 // 0x10..0x13 retired (legacy in-kernel GFS ops removed; served by userspace storage.exe)
 DEV_OP_BLK_SCOPE             = 0x14
+DEV_OP_QUERY_RESET_CAPS      = 0x15         // query PCI_RESET_CAP_* bitmask for OBJ_DEVICE
+DEV_OP_QUIESCE_RESET         = 0x16         // PID-1 privileged: bump lease_epoch, run reset ladder & re-init (or quarantine on timeout)
 DEV_OP_FI_WEDGE              = 0x80         // arg: 0=off, 1=slow, 2=permanent (B5)
 // 0x81 retired (legacy in-kernel FI_GFS_CUT removed)
 DEV_OP_FI_INPUT_SAT          = 0x82         // arg: saturate input ring (B1)
+PCI_RESET_CAP_SOFT           = 1 << 0       // device-native soft reset (VirtIO STATUS=0, NVMe CC.EN=0, xHCI HCRST, e1000e CTRL.RST)
+PCI_RESET_CAP_FLR            = 1 << 1       // PCIe Cap ID 0x10, DevCap bit 28 (FLR_CAP)
+PCI_RESET_CAP_PM_D3          = 1 << 2       // PCI PM Cap ID 0x01, PMCSR bit 3 (No_Soft_Reset == 0)
+PCI_RESET_CAP_PCI            = 1 << 3       // PCIe-backed device with valid BDF
 DMA_DIR_TO_DEV               = 1 << 0
 DMA_DIR_FROM_DEV             = 1 << 1
 DMA_DIR_BIDIR                = 3
