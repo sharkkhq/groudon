@@ -25,7 +25,7 @@ Four independent axes, never conflated (wire type: `SemVer { major: u16, minor: 
 
 1. **Toolchain (`sapphire`, `hydro`):** `version.toml` + `sapphire version --toml` / `hydro version --toml` + git-tracked `toolchain.toml` in `sharkkhq/ruby`.
 2. **Library & `std/` Modules:** `module_version M, m, p`, optional `import "..." as a require ^M.m`, and deterministic `std/manifest.{toml,kidx}` (`stdlib_merkle`).
-3. **Kernel & IPC Protocols:** `ExeHeader.abi_version = (major << 16) | minor`; explicit `(major, minor)` in `GSTOR001`, `NETD`, Emerald, `Handover v1`, and userspace driver protocols (`GBLK001`, `GNET001`, `GINP001`).
+3. **Kernel & IPC Protocols:** `ExeHeader.abi_version = (major << 16) | minor`; explicit `(major, minor)` in `GSTOR001`, `NETD`, Emerald, `Handover v1`, and userspace driver protocols (`BLK1`, `NET1`, `RNG1`, `INP1`).
 4. **System Generations:** Monotonic `/System/Generations/<gen_id>/generation.toml` manifests atomically referenced by `/System/Active`.
 
 ---

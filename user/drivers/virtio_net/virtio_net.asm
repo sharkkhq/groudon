@@ -1,5 +1,5 @@
 // user/drivers/virtio_net/virtio_net.asm — Standalone Dual-Arch Bare-Metal VirtIO-Net Microdriver
-// Serves GNET001 over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
+// Serves NET1 over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
 // Drives RX Queue 0 and TX Queue 1 in pinned DmaBufs with full ARM64 non-coherent cache sync.
 // Supports live RHO1 handover on Slot 5 (H_DRV_HANDOVER) and standby activation (entry_arg == 100).
 // 100% PIC, 0 RWX, --no-simd, --contracts proven on sysv_x64 & aapcs64, 0% idle CPU.

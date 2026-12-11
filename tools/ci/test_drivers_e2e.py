@@ -9,7 +9,7 @@ in an isolated scratch directory (never mutating workspace `build/`), and proves
   2. Strict W^X `EXE1` PIC validation (`gcheck gex`) and independent `DEP0` + `DBG0.build_id`
      inspection (`sapphire inspect`) across all 6 driver binaries (`x64` & `arm64`).
   3. Live bare-metal Ring-3/EL0 QEMU execution on BOTH `x86_64` and `aarch64`:
-     - Real VirtIO-Rng (`1af4:1044`) hardware entropy via `GRNG001`
+     - Real VirtIO-Rng (`1af4:1044`) hardware entropy via `RNG1`
      - Real VirtIO-Blk (`1af4:1042`) capacity, LBA 1 write, flush, readback, and host-side disk verification
      - Real VirtIO-Net (`1af4:1041`) hardware MAC read and TX queue Ethernet/ARP transmit
      - Live on-the-fly `v1 -> v2` baton-pass hot-swap on `virtio-rng` (under queued burst) and `virtio-blk`

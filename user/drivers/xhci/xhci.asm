@@ -1,5 +1,5 @@
 // user/drivers/xhci/xhci.asm — Standalone Dual-Arch Bare-Metal xHCI USB 3.0 PCIe Microdriver
-// Serves GINP001 (DrvXhciReq 16B / DrvXhciResp 32B) over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
+// Serves INP1 (DrvXhciReq 16B / DrvXhciResp 32B) over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
 // Drives real xHCI DCBAA, Scratchpad, Command Ring, Event Ring, ERST & Doorbell 0 in pinned DmaBufs with full ARM64 DMA sync.
 // Supports live RHO1 handover on Slot 5 (H_DRV_HANDOVER) and standby activation (entry_arg == 100).
 // 100% PIC, 0 RWX, --no-simd, --contracts proven on sysv_x64 & aapcs64, 0% idle CPU.
@@ -77,7 +77,7 @@ XHCI_MAX_SCRATCHPADS    = 512
 XHCI_SLEEP_STEP_NS      = 1000000               // 1 ms Port-sleep quantum
 XHCI_CMD_TIMEOUT_NS     = 2000000000            // 2 s command completion timeout
 
-// ---- GINP001: xHCI Microdriver Channel Protocol ----
+// ---- INP1: xHCI Microdriver Channel Protocol ----
 DRV_XHCI_MAGIC          = 0x31504E49            // "INP1" LE
 DRV_XHCI_OP_INFO        = 1
 DRV_XHCI_OP_PING_CMD    = 2
@@ -1302,7 +1302,7 @@ region text, exec, align=16
         end
 
     // xhci_handle_client() -> ret0=1 if message handled, 0 if none pending
-    // Speaks GINP001 (DrvXhciReq 16B / DrvXhciResp 32B)
+    // Speaks INP1 (DrvXhciReq 16B / DrvXhciResp 32B)
     align 4
     xhci_handle_client:
         do

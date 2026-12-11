@@ -4,21 +4,21 @@
 //
 // Proves live in QEMU on BOTH x86_64 and aarch64:
 //   1. Full-Stack Boot:
-//      - GeodeFS `storage.exe` (entry_arg=0) mounted over `GBLK001` -> `nvme.exe v1` (real PCIe NVMe 0x010802)
+//      - GeodeFS `storage.exe` (entry_arg=0) mounted over `BLK1` -> `nvme.exe v1` (real PCIe NVMe 0x010802)
 //        verifies `get_volume_info` + reads pre-seeded `/Home/before.txt` ("before-driver-swap")
-//      - TCP/IP `network.exe` (entry_arg=0) running over `GNET001` -> `e1000e.exe v1` (real PCIe 8086:10d3)
+//      - TCP/IP `network.exe` (entry_arg=0) running over `NET1` -> `e1000e.exe v1` (real PCIe 8086:10d3)
 //        verifies `NETD_OP_STATUS` returns exact MAC `52:54:00:d3:00:01` and `link_up == 1`
 //   2. Live On-the-Fly `nvme.exe` Hot-Swap (v1 -> v2) underneath continuously mounted `storage.exe`:
 //      - 2-phase RHO1 baton-pass (`PREPARE` -> standby `v2` `ACTIVATE` -> `READY` -> `PING`/`PONG` -> `RETIRE v1`)
 //      - Through the exact same `storage.exe` channel: writes `/Home/after_swap.txt` ("written-after-nvme-hotswap"),
 //        flushes volume, and reads back both `/Home/before.txt` and `/Home/after_swap.txt`
 //   3. Mandatory Fault Injection — Probation Kill (`SYS_PROC_KILL`) of `nvme.exe v2` underneath running `storage.exe`:
-//      - Supervisor retains escrowed `GBLK001` server handle + cached RO HandoverBlob (`storage.exe` never sees ERR_PEER_CLOSED)
+//      - Supervisor retains escrowed `BLK1` server handle + cached RO HandoverBlob (`storage.exe` never sees ERR_PEER_CLOSED)
 //      - Runs `DEV_OP_QUIESCE_RESET`, respawns `nvme.exe v3` (standby) + `ACTIVATE` with cached blob -> `READY`
 //      - Through the exact same `storage.exe` channel: writes `/Home/after_crash.txt` ("survived-driver-probation-kill"),
 //        flushes volume, and reads back all 3 files
 //   4. Live On-the-Fly `e1000e.exe` Hot-Swap (v1 -> v2) underneath continuously alive `network.exe`:
-//      - 2-phase RHO1 baton-pass over escrowed `GNET001`
+//      - 2-phase RHO1 baton-pass over escrowed `NET1`
 //      - Queries `NETD_OP_STATUS` through the exact same `network.exe` channel; verifies MAC `52:54:00:d3:00:01`,
 //        `link_up == 1`, and zero `ERR_PEER_CLOSED`
 //   5. Clean GeodeFS Unmount (`storage.unmount_volume`), clean service/driver retirement, and power-off.
@@ -808,7 +808,7 @@ region text, exec, align=16
     // spawn_service(arg0=img_vmo, arg1=dev_chan_h, arg2=cli_srv_h, arg3=opt_ho_srv_h, arg4=opt_ho_slot)
     //   -> (ret0=proc_h, ret1=err)
     // Spawns production `storage.exe` or `network.exe` (entry_arg=0) with:
-    //   Slot 3 = dev_chan_h (GRANT_MOVE — GBLK001 or GNET001 client ChannelEnd)
+    //   Slot 3 = dev_chan_h (GRANT_MOVE — BLK1 or NET1 client ChannelEnd)
     //   Slot 4 = cli_srv_h  (GRANT_MOVE — GFS or NETD CTL0 server ChannelEnd)
     //   Optional opt_ho_slot = opt_ho_srv_h (GRANT_MOVE, if nonzero)
     align 4
@@ -1430,11 +1430,11 @@ region text, exec, align=16
 
                 // ====================================================================
                 // SCENARIO 1/5: Full-Stack Boot
-                //   GeodeFS (`storage.exe` -> GBLK001 -> `nvme.exe v1`)
-                // + TCP/IP  (`network.exe` -> GNET001 -> `e1000e.exe v1`)
+                //   GeodeFS (`storage.exe` -> BLK1 -> `nvme.exe v1`)
+                // + TCP/IP  (`network.exe` -> NET1 -> `e1000e.exe v1`)
                 // ====================================================================
 
-                // 1a. Spawn nvme.exe v1 with escrowed GBLK001 server end (ref_count >= 2)
+                // 1a. Spawn nvme.exe v1 with escrowed BLK1 server end (ref_count >= 2)
                 addr_stack @a0, frame.dev_cli
                 addr @a1, g_nvme_srv
                 invoke make_chan_pair
@@ -1477,7 +1477,7 @@ region text, exec, align=16
                     invoke fail_step
                 end
 
-                // 1b. Spawn production storage.exe (entry_arg=0) over GBLK001 client end in Slot 3
+                // 1b. Spawn production storage.exe (entry_arg=0) over BLK1 client end in Slot 3
                 addr @a0, g_stor_cli
                 addr_stack @a1, frame.svc_srv
                 invoke make_chan_pair
@@ -1534,7 +1534,7 @@ region text, exec, align=16
                     invoke fail_step
                 end
 
-                // 1c. Spawn e1000e.exe v1 with escrowed GNET001 server end (ref_count >= 2)
+                // 1c. Spawn e1000e.exe v1 with escrowed NET1 server end (ref_count >= 2)
                 addr_stack @a0, frame.dev_cli
                 addr @a1, g_net_srv
                 invoke make_chan_pair
@@ -1577,7 +1577,7 @@ region text, exec, align=16
                     invoke fail_step
                 end
 
-                // 1d. Spawn production network.exe (entry_arg=0) over GNET001 client end in Slot 3
+                // 1d. Spawn production network.exe (entry_arg=0) over NET1 client end in Slot 3
                 addr @a0, g_netd_cli
                 addr_stack @a1, frame.svc_srv
                 invoke make_chan_pair
@@ -1667,7 +1667,7 @@ region text, exec, align=16
                 end
                 mem64[stack + frame.blob_tmp] = r0
 
-                // Spawn standby nvme.exe v2 (entry_arg = 100) on escrowed GBLK001 server end
+                // Spawn standby nvme.exe v2 (entry_arg = 100) on escrowed BLK1 server end
                 addr @a0, g_nvme_ho2
                 addr_stack @a1, frame.ho_drv
                 invoke make_chan_pair
@@ -1832,7 +1832,7 @@ region text, exec, align=16
                     invoke fail_step
                 end
 
-                // Respawn nvme.exe v3 (standby) on escrowed GBLK001 handle & activate from cached RO HandoverBlob!
+                // Respawn nvme.exe v3 (standby) on escrowed BLK1 handle & activate from cached RO HandoverBlob!
                 addr @a0, g_nvme_ho3
                 addr_stack @a1, frame.ho_drv
                 invoke make_chan_pair

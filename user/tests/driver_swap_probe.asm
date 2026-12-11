@@ -943,7 +943,7 @@ region text, exec, align=16
                 mem64[t0] = r0
 
                 // ====================================================================
-                // PASS 1/5: Real Bare-Metal VirtIO-Rng Microdriver (GRNG001)
+                // PASS 1/5: Real Bare-Metal VirtIO-Rng Microdriver (RNG1)
                 // ====================================================================
                 addr @a0, g_rng_cli
                 addr @a1, g_rng_srv
@@ -1058,7 +1058,7 @@ region text, exec, align=16
                 invoke log_cstr
 
                 // ====================================================================
-                // PASS 2/5: Real Bare-Metal VirtIO-Blk Microdriver (GBLK001)
+                // PASS 2/5: Real Bare-Metal VirtIO-Blk Microdriver (BLK1)
                 // ====================================================================
                 addr @a0, g_blk_cli
                 addr @a1, g_blk_srv
@@ -1288,7 +1288,7 @@ region text, exec, align=16
                 invoke log_cstr
 
                 // ====================================================================
-                // PASS 3/5: Real Bare-Metal VirtIO-Net Microdriver (GNET001)
+                // PASS 3/5: Real Bare-Metal VirtIO-Net Microdriver (NET1)
                 // ====================================================================
                 addr @a0, g_net_cli
                 addr @a1, g_net_srv
@@ -1544,7 +1544,7 @@ region text, exec, align=16
                     invoke fail_step
                 end
 
-                // Queue a burst of 4 GRNG001 requests WHILE v1 is quiesced!
+                // Queue a burst of 4 RNG1 requests WHILE v1 is quiesced!
                 i_s = 101
                 while i_s <=u 104 do
                     a0 = drv.DRV_RNG_OP_READ
@@ -1661,7 +1661,7 @@ region text, exec, align=16
                 a5 = 0
                 invoke send_ho_cmd
 
-                // Drain ALL 4 queued GRNG001 replies -> served by v2 (gen == 1), ZERO ERR_PEER_CLOSED!
+                // Drain ALL 4 queued RNG1 replies -> served by v2 (gen == 1), ZERO ERR_PEER_CLOSED!
                 i_s = 101
                 while i_s <=u 104 do
                     a0 := i_s
@@ -1947,7 +1947,7 @@ region text, exec, align=16
                 a4 = ipc.PORT_BIND_UNBIND
                 invoke drv.port_bind_sig
 
-                // Queue a GRNG001 request WHILE NO DRIVER PROCESS EXISTS -> MUST NOT return ERR_PEER_CLOSED!
+                // Queue a RNG1 request WHILE NO DRIVER PROCESS EXISTS -> MUST NOT return ERR_PEER_CLOSED!
                 a0 = drv.DRV_RNG_OP_READ
                 a1 = 32
                 a2 = 301

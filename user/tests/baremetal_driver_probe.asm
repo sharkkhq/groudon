@@ -9,7 +9,7 @@
 //      & connected USB keyboard port, executes live NO-OP Command TRB completion on hardware rings
 //   4. Live v1 -> v2 baton-pass hot-swap on ALL THREE bare-metal drivers (+ pre-commit RESUME_LOCAL
 //      rollback on NVMe) with ZERO ERR_PEER_CLOSED!
-//   5. Post-handover probation kill (SYS_PROC_KILL) of nvme.exe v2 -> queued GBLK001 READ while no
+//   5. Post-handover probation kill (SYS_PROC_KILL) of nvme.exe v2 -> queued BLK1 READ while no
 //      driver exists -> DEV_OP_QUIESCE_RESET -> warm respawn v3 from cached RO HandoverBlob -> exact LBA 1 match!
 
 import "l0/types.asm" as typ
@@ -43,7 +43,7 @@ PCI_CLASS_NVME      = 0x010802
 PCI_CLASS_XHCI      = 0x0c0330
 PCI_VDEV_E1000E     = 0x10d38086
 
-// GINP001 wire protocol (matching user/drivers/xhci/xhci.asm)
+// INP1 wire protocol (matching user/drivers/xhci/xhci.asm)
 DRV_XHCI_MAGIC      = 0x31504E49
 DRV_XHCI_OP_INFO    = 1
 DRV_XHCI_OP_PING_CMD = 2
@@ -1128,7 +1128,7 @@ region text, exec, align=16
                 mem64[t0] = r0
 
                 // ====================================================================
-                // PASS 1/5: Real Bare-Metal NVMe Microdriver (GBLK001)
+                // PASS 1/5: Real Bare-Metal NVMe Microdriver (BLK1)
                 // ====================================================================
                 addr @a0, g_nvme_cli
                 addr @a1, g_nvme_srv
@@ -1315,7 +1315,7 @@ region text, exec, align=16
                 invoke log_cstr
 
                 // ====================================================================
-                // PASS 2/5: Real Bare-Metal Intel e1000e Microdriver (GNET001)
+                // PASS 2/5: Real Bare-Metal Intel e1000e Microdriver (NET1)
                 // ====================================================================
                 addr @a0, g_net_cli
                 addr @a1, g_net_srv
@@ -1448,7 +1448,7 @@ region text, exec, align=16
                 invoke log_cstr
 
                 // ====================================================================
-                // PASS 3/5: Real Bare-Metal xHCI USB 3.0 Microdriver (GINP001)
+                // PASS 3/5: Real Bare-Metal xHCI USB 3.0 Microdriver (INP1)
                 // ====================================================================
                 addr @a0, g_xhci_cli
                 addr @a1, g_xhci_srv
@@ -2045,7 +2045,7 @@ region text, exec, align=16
                 a4 = ipc.PORT_BIND_UNBIND
                 invoke drv.port_bind_sig
 
-                // Queue GBLK001 READ (LBA 1, seq=301) WHILE NO NVMe DRIVER PROCESS EXISTS -> ZERO ERR_PEER_CLOSED!
+                // Queue BLK1 READ (LBA 1, seq=301) WHILE NO NVMe DRIVER PROCESS EXISTS -> ZERO ERR_PEER_CLOSED!
                 addr @a0, g_tx_buf
                 a1 = drv.DrvBlkReq.SIZE
                 invoke mem.zero

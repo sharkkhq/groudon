@@ -2,7 +2,7 @@
 // Spec: docs/spec/07-storage-fs-and-networking.md §3, docs/spec/17-updates-and-versioning.md §2–§3
 // Pre-wired handles from overseer:
 //   Slot 0 = Self Proc, Slot 1 = Self VmSpace, Slot 2 = Owning Job,
-//   Slot 3 = DEV_KIND_NET (OBJ_DEVICE NetQueue) OR standalone GNET001 microdriver (OBJ_CHANNEL_END),
+//   Slot 3 = DEV_KIND_NET (OBJ_DEVICE NetQueue) OR standalone NET1 microdriver (OBJ_CHANNEL_END),
 //   Slot 4 = App ByteStream (roles 1/2) OR H_NETD_CTL0 ChannelEnd (roles 0/100),
 //   Slot 5 = optional H_NETD_CTL1 ChannelEnd (roles 0/100),
 //   Slot 6 = optional H_NETD_HANDOVER ChannelEnd (roles 0/100; live baton-pass control channel)
@@ -99,19 +99,19 @@ KEY_CTL0        = 400
 KEY_CTL1        = 401
 KEY_HANDOVER    = 402
 KEY_TICK        = 500
-KEY_GNET_RX_POLL = 501                      // on-demand GNET001 RX poll timer (active sockets/UDP only)
-KEY_GNET_SYNC   = 1                         // gnet_port_h binding key for H_NET_DEV
+KEY_NET_CHAN_RX_POLL = 501                      // on-demand NET1 RX poll timer (active sockets/UDP only)
+KEY_NET_CHAN_SYNC   = 1                         // net_chan_port_h binding key for H_NET_DEV
 KEY_SOCK_BASE   = 600
 RTO_NS          = 250000000                 // 250 ms RTO
 TICK_NS         = 50000000                  // 50 ms tick timer
-GNET_RX_POLL_NS = 2000000                   // 2 ms active GNET001 RX poll cadence (0% idle CPU when inactive)
-GNET_WAIT_STEP_NS = 50000000                // 50 ms Port wait quantum during GNET001 RPC / driver handover
-GNET_RPC_TIMEOUT_NS = 2000000000            // 2 s total GNET001 RPC deadline
-GNET_TX_STAGE_SZ = 1536                     // >= DrvNetReq(16) + max Ethernet frame(1518) = 1534 B
-GNET_RX_STAGE_SZ = 2048                     // >= DrvNetResp(32) + max Ethernet frame(1518) = 1550 B
-GNET_MIN_FRAME  = 14
-GNET_MAX_FRAME  = 1518
-GNET_RX_BURST   = 16                        // max GNET001 RX frames drained per active poll wakeup
+NET_CHAN_RX_POLL_NS = 2000000                   // 2 ms active NET1 RX poll cadence (0% idle CPU when inactive)
+NET_CHAN_WAIT_STEP_NS = 50000000                // 50 ms Port wait quantum during NET1 RPC / driver handover
+NET_CHAN_RPC_TIMEOUT_NS = 2000000000            // 2 s total NET1 RPC deadline
+NET_CHAN_TX_STAGE_SZ = 1536                     // >= DrvNetReq(16) + max Ethernet frame(1518) = 1534 B
+NET_CHAN_RX_STAGE_SZ = 2048                     // >= DrvNetResp(32) + max Ethernet frame(1518) = 1550 B
+NET_CHAN_MIN_FRAME  = 14
+NET_CHAN_MAX_FRAME  = 1518
+NET_CHAN_RX_BURST   = 16                        // max NET1 RX frames drained per active poll wakeup
 RETX_BUF_STRIDE = 1536                      // >= TCP_MSS (1400)
 STREAM_CAP      = 65536                     // 64 KiB ByteStream ring capacity
 UDP_MAX_SLOTS   = 8                         // concurrent in-flight UDP (DNS/SNTP) requests
@@ -187,22 +187,22 @@ region bss, write, nobits, align=16
     ho_sock_hnds:   reserve u64[HO_MAX_HANDLES]
     ho_quiesced_rx: reserve u8[8]           // RX slots completed while quiesced (reposted on HO_OP_RESUME_LOCAL)
 
-    // GNET001 Userspace Microdriver Channel Backend State (Wave D3B)
+    // NET1 Userspace Microdriver Channel Backend State (Wave D3B)
     pkt_vmo_h:       reserve u64            // backing 32 KiB VmObj handle for pkt_va (pinned only when OBJ_DEVICE)
-    net_is_channel:  reserve u32            // 0 = kernel DEV_KIND_NET (OBJ_DEVICE), 1 = GNET001 microdriver (OBJ_CHANNEL_END)
+    net_is_channel:  reserve u32            // 0 = kernel DEV_KIND_NET (OBJ_DEVICE), 1 = NET1 microdriver (OBJ_CHANNEL_END)
     nic_link_up:     reserve u32            // 1 = link up, 0 = link down (live from DrvNetResp.link_up when channel)
-    gnet_poll_armed: reserve u32            // 1 = KEY_GNET_RX_POLL timer currently armed on port_h
-    gnet_pad:        reserve u32
-    gnet_port_h:     reserve u64            // dedicated sync Port for Slot 3 GNET001 RPCs
-    gnet_seq:        reserve u64            // monotonic GNET001 request sequence counter
-    gnet_chan_desc:  reserve u8[ipc.ChanMsgDesc.SIZE]
-    gnet_ev_buf:     reserve u8[ipc.PortEvent.SIZE]
-    gnet_rx_hnd:     reserve u64[8]
-    gnet_tx_buf:     reserve u8[GNET_TX_STAGE_SZ]
-    gnet_rx_buf:     reserve u8[GNET_RX_STAGE_SZ]
+    net_chan_poll_armed: reserve u32            // 1 = KEY_NET_CHAN_RX_POLL timer currently armed on port_h
+    net_chan_pad:        reserve u32
+    net_chan_port_h:     reserve u64            // dedicated sync Port for Slot 3 NET1 RPCs
+    net_chan_seq:        reserve u64            // monotonic NET1 request sequence counter
+    net_chan_chan_desc:  reserve u8[ipc.ChanMsgDesc.SIZE]
+    net_chan_ev_buf:     reserve u8[ipc.PortEvent.SIZE]
+    net_chan_rx_hnd:     reserve u64[8]
+    net_chan_tx_buf:     reserve u8[NET_CHAN_TX_STAGE_SZ]
+    net_chan_rx_buf:     reserve u8[NET_CHAN_RX_STAGE_SZ]
 end
 
-contract gnet_rpc
+contract net_chan_rpc
     inputs    abi.arg0, abi.arg1, abi.arg2
     outputs   abi.ret0, abi.ret1
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
@@ -210,7 +210,7 @@ contract gnet_rpc
     stack_net 0
 end
 
-contract gnet_init_channel
+contract net_chan_init_channel
     inputs    none
     outputs   abi.ret0
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
@@ -226,7 +226,7 @@ contract init_net_backend
     stack_net 0
 end
 
-contract arm_gnet_rx_poll
+contract arm_net_chan_rx_poll
     inputs    none
     outputs   none
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
@@ -300,10 +300,10 @@ region text, exec, align=16
             ret
         end
 
-    // helper: gnet_rpc(arg0=op, arg1=frame_ptr_or_0, arg2=frame_len_or_0) -> (ret0=rx_or_tx_len, ret1=err)
-    // Synchronous GNET001 RPC over Slot 3 OBJ_CHANNEL_END with ERR_AGAIN retry via gnet_port_h (SIG_WRITABLE / SIG_READABLE).
+    // helper: net_chan_rpc(arg0=op, arg1=frame_ptr_or_0, arg2=frame_len_or_0) -> (ret0=rx_or_tx_len, ret1=err)
+    // Synchronous NET1 RPC over Slot 3 OBJ_CHANNEL_END with ERR_AGAIN retry via net_chan_port_h (SIG_WRITABLE / SIG_READABLE).
     align 4
-    gnet_rpc:
+    net_chan_rpc:
         do
             let op_s @ abi.s0, fptr_s @ abi.s1, flen_s @ abi.s2, seq_s @ abi.s3, end_s @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
@@ -316,7 +316,7 @@ region text, exec, align=16
                 t0 = 0
                 mem64[stack + frame.bad_cnt] = t0
 
-                addr @t0, gnet_port_h
+                addr @t0, net_chan_port_h
                 t0 = mem64[t0]
                 if t0 == 0 then
                     r0 = 0
@@ -324,19 +324,19 @@ region text, exec, align=16
                     goto .done
                 end
 
-                // Validate inline TX frame bounds (14..1518 B -> total msg <= 1534 B <= GNET_TX_STAGE_SZ)
+                // Validate inline TX frame bounds (14..1518 B -> total msg <= 1534 B <= NET_CHAN_TX_STAGE_SZ)
                 if op_s == drv.DRV_NET_OP_TX then
                     if fptr_s == 0 then
                         r0 = 0
                         r1 = err.ERR_INVAL
                         goto .done
                     end
-                    if flen_s <u GNET_MIN_FRAME then
+                    if flen_s <u NET_CHAN_MIN_FRAME then
                         r0 = 0
                         r1 = err.ERR_INVAL
                         goto .done
                     end
-                    if flen_s >u GNET_MAX_FRAME then
+                    if flen_s >u NET_CHAN_MAX_FRAME then
                         r0 = 0
                         r1 = err.ERR_RANGE
                         goto .done
@@ -344,13 +344,13 @@ region text, exec, align=16
                 end
 
                 // Assign monotonic sequence number
-                addr @t0, gnet_seq
+                addr @t0, net_chan_seq
                 seq_s = mem64[t0]
                 seq_s += 1
                 mem64[t0] = seq_s
 
-                // Pack 16B DrvNetReq header (+ optional TX frame bytes) into bounded gnet_tx_buf
-                addr @t0, gnet_tx_buf
+                // Pack 16B DrvNetReq header (+ optional TX frame bytes) into bounded net_chan_tx_buf
+                addr @t0, net_chan_tx_buf
                 movi @t1, drv.DRV_NET_MAGIC
                 mem32[t0 + drv.DrvNetReq.magic] = t1:32
                 mem16[t0 + drv.DrvNetReq.op] = op_s
@@ -381,12 +381,12 @@ region text, exec, align=16
                 a5 = 0
                 invoke usys.u_syscall5
                 end_s := r0
-                movi @t0, GNET_RPC_TIMEOUT_NS
+                movi @t0, NET_CHAN_RPC_TIMEOUT_NS
                 end_s += t0
 
             .send_try:
-                addr @a2, gnet_chan_desc
-                addr @t0, gnet_tx_buf
+                addr @a2, net_chan_chan_desc
+                addr @t0, net_chan_tx_buf
                 mem64[a2 + ipc.ChanMsgDesc.bytes_ptr] = t0
                 t1 = 0
                 mem64[a2 + ipc.ChanMsgDesc.handles_ptr] = t1
@@ -411,7 +411,7 @@ region text, exec, align=16
                     goto .done
                 end
 
-                // Channel temporarily full (e.g. driver handover quiesce): wait on gnet_port_h for SIG_WRITABLE
+                // Channel temporarily full (e.g. driver handover quiesce): wait on net_chan_port_h for SIG_WRITABLE
                 a0 = sc.SYS_CLOCK_MONOTONIC
                 a1 = 0
                 a2 = 0
@@ -424,21 +424,21 @@ region text, exec, align=16
                     r1 = err.ERR_TIMED_OUT
                     goto .done
                 end
-                movi @t0, GNET_WAIT_STEP_NS
+                movi @t0, NET_CHAN_WAIT_STEP_NS
                 a4 := r0
                 a4 += t0
                 if a4 >u end_s then
                     a4 := end_s
                 end
                 a0 = sc.SYS_PORT_WAIT
-                addr @t0, gnet_port_h
+                addr @t0, net_chan_port_h
                 a1 = mem64[t0]
-                addr @a2, gnet_ev_buf
+                addr @a2, net_chan_ev_buf
                 a3 = 1
                 a5 = 0
                 invoke usys.u_syscall5
                 if r1 == err.OK then
-                    addr @t0, gnet_ev_buf
+                    addr @t0, net_chan_ev_buf
                     t1 = mem64[t0 + ipc.PortEvent.result0]
                     t1 &= ipc.SIG_PEER_CLOSED
                     if t1 ~= 0 then
@@ -450,12 +450,12 @@ region text, exec, align=16
                 goto .send_try
 
             .recv_try:
-                addr @a2, gnet_chan_desc
-                addr @t0, gnet_rx_buf
+                addr @a2, net_chan_chan_desc
+                addr @t0, net_chan_rx_buf
                 mem64[a2 + ipc.ChanMsgDesc.bytes_ptr] = t0
-                addr @t0, gnet_rx_hnd
+                addr @t0, net_chan_rx_hnd
                 mem64[a2 + ipc.ChanMsgDesc.handles_ptr] = t0
-                movi @t1, GNET_RX_STAGE_SZ
+                movi @t1, NET_CHAN_RX_STAGE_SZ
                 mem32[a2 + ipc.ChanMsgDesc.bytes_len] = t1:32
                 t1 = 8
                 mem32[a2 + ipc.ChanMsgDesc.handles_len] = t1:32
@@ -487,21 +487,21 @@ region text, exec, align=16
                         r1 = err.ERR_TIMED_OUT
                         goto .done
                     end
-                    movi @t0, GNET_WAIT_STEP_NS
+                    movi @t0, NET_CHAN_WAIT_STEP_NS
                     a4 := r0
                     a4 += t0
                     if a4 >u end_s then
                         a4 := end_s
                     end
                     a0 = sc.SYS_PORT_WAIT
-                    addr @t0, gnet_port_h
+                    addr @t0, net_chan_port_h
                     a1 = mem64[t0]
-                    addr @a2, gnet_ev_buf
+                    addr @a2, net_chan_ev_buf
                     a3 = 1
                     a5 = 0
                     invoke usys.u_syscall5
                     if r1 == err.OK then
-                        addr @t0, gnet_ev_buf
+                        addr @t0, net_chan_ev_buf
                         t0 = mem64[t0 + ipc.PortEvent.result0]
                         t1 := t0
                         t1 &= ipc.SIG_PEER_CLOSED
@@ -527,7 +527,7 @@ region text, exec, align=16
 
                 fptr_s = 0
                 while fptr_s <u flen_s do
-                    addr @t0, gnet_rx_hnd
+                    addr @t0, net_chan_rx_hnd
                     a1 = mem64[t0 + fptr_s * 8]
                     if a1 ~= 0 then
                         a0 = sc.SYS_HANDLE_CLOSE
@@ -545,7 +545,7 @@ region text, exec, align=16
                 if t0 <u drv.DrvNetResp.SIZE then
                     goto .recv_bad
                 end
-                addr @t0, gnet_rx_buf
+                addr @t0, net_chan_rx_buf
                 t1:32 = mem32[t0 + drv.DrvNetResp.magic]
                 movi @a0, drv.DRV_NET_MAGIC
                 if t1:32 ~= a0:32 then
@@ -594,7 +594,7 @@ region text, exec, align=16
 
                 if op_s == drv.DRV_NET_OP_INFO then
                     addr @a0, my_mac
-                    addr @a1, gnet_rx_buf
+                    addr @a1, net_chan_rx_buf
                     a1 += drv.DrvNetResp.mac
                     a2 = 6
                     invoke mem.copy
@@ -604,17 +604,17 @@ region text, exec, align=16
                 end
 
                 if op_s == drv.DRV_NET_OP_TX then
-                    addr @t0, gnet_rx_buf
+                    addr @t0, net_chan_rx_buf
                     r0:32 = mem32[t0 + drv.DrvNetResp.frame_len]
                     r1 = err.OK
                     goto .done
                 end
 
                 // DRV_NET_OP_RX_POLL: bounds-check returned Ethernet frame length against received message bytes
-                addr @t0, gnet_rx_buf
+                addr @t0, net_chan_rx_buf
                 r0:32 = mem32[t0 + drv.DrvNetResp.frame_len]
-                if r0 >=u GNET_MIN_FRAME then
-                    if r0 <=u GNET_MAX_FRAME then
+                if r0 >=u NET_CHAN_MIN_FRAME then
+                    if r0 <=u NET_CHAN_MAX_FRAME then
                         t1 := r0
                         t1 += drv.DrvNetResp.SIZE
                         a0 = mem64[stack + frame.mbytes]
@@ -631,15 +631,15 @@ region text, exec, align=16
             ret
         end
 
-    // helper: gnet_init_channel() -> ret0=err
-    // Creates dedicated sync Port (gnet_port_h), binds Slot 3 H_NET_DEV, and queries DRV_NET_OP_INFO for MAC & link_up.
+    // helper: net_chan_init_channel() -> ret0=err
+    // Creates dedicated sync Port (net_chan_port_h), binds Slot 3 H_NET_DEV, and queries DRV_NET_OP_INFO for MAC & link_up.
     align 4
-    gnet_init_channel:
+    net_chan_init_channel:
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
             frame save abi.lr, align 16
-                addr @t0, gnet_port_h
+                addr @t0, net_chan_port_h
                 t0 = mem64[t0]
                 if t0 == 0 then
                     a0 = sc.SYS_PORT_CREATE
@@ -653,14 +653,14 @@ region text, exec, align=16
                         r0 := r1
                         goto .done
                     end
-                    addr @t0, gnet_port_h
+                    addr @t0, net_chan_port_h
                     mem64[t0] = r0
 
                     a1 := r0
                     a0 = sc.SYS_PORT_BIND
                     movi @a2, H_NET_DEV
                     a3 = ipc.SIG_READABLE | ipc.SIG_WRITABLE | ipc.SIG_PEER_CLOSED
-                    a4 = KEY_GNET_SYNC
+                    a4 = KEY_NET_CHAN_SYNC
                     a5 = 0
                     invoke usys.u_syscall5
                     if r1 ~= err.OK then
@@ -672,7 +672,7 @@ region text, exec, align=16
                 a0 = drv.DRV_NET_OP_INFO
                 a1 = 0
                 a2 = 0
-                invoke gnet_rpc
+                invoke net_chan_rpc
                 r0 := r1
             .done:
             end
@@ -681,7 +681,7 @@ region text, exec, align=16
 
     // helper: init_net_backend(arg0=acquire_lease)
     // Auto-detects Slot 3 (H_NET_DEV) via SYS_HANDLE_INSPECT:
-    //   - OBJ_CHANNEL_END -> net_is_channel=1, skips DmaBuf & lease, queries GNET001 DRV_NET_OP_INFO
+    //   - OBJ_CHANNEL_END -> net_is_channel=1, skips DmaBuf & lease, queries NET1 DRV_NET_OP_INFO
     //   - OBJ_DEVICE      -> net_is_channel=0, runs unchanged DEV_OP_NET_MAC + SYS_DMABUF_CREATE (+ optional lease)
     align 4
     init_net_backend:
@@ -709,7 +709,7 @@ region text, exec, align=16
                         addr @t0, nic_link_up
                         t1 = 0
                         mem32[t0] = t1:32
-                        invoke gnet_init_channel
+                        invoke net_chan_init_channel
                         goto .done
                     end
                 end
@@ -796,9 +796,9 @@ region text, exec, align=16
             ret
         end
 
-    // helper: arm_gnet_rx_poll() — arms lightweight on-demand GNET001 RX poll timer ONLY when net_is_channel != 0
+    // helper: arm_net_chan_rx_poll() — arms lightweight on-demand NET1 RX poll timer ONLY when net_is_channel != 0
     align 4
-    arm_gnet_rx_poll:
+    arm_net_chan_rx_poll:
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
@@ -808,7 +808,7 @@ region text, exec, align=16
                 if t1:32 == 0 then
                     goto .done
                 end
-                addr @t0, gnet_poll_armed
+                addr @t0, net_chan_poll_armed
                 t1:32 = mem32[t0]
                 if t1:32 ~= 0 then
                     goto .done
@@ -823,18 +823,18 @@ region text, exec, align=16
                 a4 = 0
                 a5 = 0
                 invoke usys.u_syscall5
-                movi @t0, GNET_RX_POLL_NS
+                movi @t0, NET_CHAN_RX_POLL_NS
                 a2 := r0
                 a2 += t0
                 a0 = sc.SYS_PORT_TIMER
                 addr @t0, port_h
                 a1 = mem64[t0]
-                movi @a3, KEY_GNET_RX_POLL
+                movi @a3, KEY_NET_CHAN_RX_POLL
                 a4 = 0
                 a5 = 0
                 invoke usys.u_syscall5
                 if r1 ~= err.OK then
-                    addr @t0, gnet_poll_armed
+                    addr @t0, net_chan_poll_armed
                     t1 = 0
                     mem32[t0] = t1:32
                 end
@@ -843,7 +843,7 @@ region text, exec, align=16
             ret
         end
 
-    // helper: send_tx(arg0=len) — transmits pkt_va[4096..4096+len) via GNET001 (if channel) or IO_OP_NET_TX (if device)
+    // helper: send_tx(arg0=len) — transmits pkt_va[4096..4096+len) via NET1 (if channel) or IO_OP_NET_TX (if device)
     align 4
     send_tx:
         do
@@ -861,7 +861,7 @@ region text, exec, align=16
                     movi @t0, 4096
                     a1 += t0
                     a2 := nlen
-                    invoke gnet_rpc
+                    invoke net_chan_rpc
                     goto .tx_done
                 end
 
@@ -1211,14 +1211,14 @@ region text, exec, align=16
                     goto .st_done
                 end
 
-                // When running over GNET001 microdriver channel, refresh live MAC & link_up!
+                // When running over NET1 microdriver channel, refresh live MAC & link_up!
                 addr @t0, net_is_channel
                 t1:32 = mem32[t0]
                 if t1:32 ~= 0 then
                     a0 = drv.DRV_NET_OP_INFO
                     a1 = 0
                     a2 = 0
-                    invoke gnet_rpc
+                    invoke net_chan_rpc
                     if r1 ~= err.OK then
                         addr @t0, nic_link_up
                         t1 = 0
@@ -1508,7 +1508,7 @@ region text, exec, align=16
                         r0 += t0
                         mem64[sk + tcp.TcpSock.deadline_ns] = r0
                         invoke arm_tick_if_needed
-                        invoke arm_gnet_rx_poll
+                        invoke arm_net_chan_rx_poll
 
                         a0 := sk
                         a1:32 = mem32[sk + tcp.TcpSock.retx_seq]
@@ -1540,7 +1540,7 @@ region text, exec, align=16
                     r0 += t0
                     mem64[sk + tcp.TcpSock.deadline_ns] = r0
                     invoke arm_tick_if_needed
-                    invoke arm_gnet_rx_poll
+                    invoke arm_net_chan_rx_poll
 
                     a0 := sk
                     a1:32 = mem32[sk + tcp.TcpSock.retx_seq]
@@ -1868,7 +1868,7 @@ region text, exec, align=16
                     r0 += t0
                     mem64[idx + tcp.TcpSock.deadline_ns] = r0
                     invoke arm_tick_if_needed
-                    invoke arm_gnet_rx_poll
+                    invoke arm_net_chan_rx_poll
 
                     // ARP lookup for next_hop
                     addr @a0, arp_tbl
@@ -1989,7 +1989,7 @@ region text, exec, align=16
                     t0 = mem64[stack + frame.sk_s]
                     mem64[t0 + UdpSlot.deadline_ns] = r0
                     invoke arm_tick_if_needed
-                    invoke arm_gnet_rx_poll
+                    invoke arm_net_chan_rx_poll
                     a0 := idx
                     invoke udp_try_send
                     goto .msg_done
@@ -2057,7 +2057,7 @@ region text, exec, align=16
                     t0 = mem64[stack + frame.sk_s]
                     mem64[t0 + UdpSlot.deadline_ns] = r0
                     invoke arm_tick_if_needed
-                    invoke arm_gnet_rx_poll
+                    invoke arm_net_chan_rx_poll
                     a0 := idx
                     invoke udp_try_send
                     goto .msg_done
@@ -2630,7 +2630,7 @@ region text, exec, align=16
                 if t0:32 ~= 0 then
                     invoke has_active_net_io
                     if r0 ~= 0 then
-                        invoke arm_gnet_rx_poll
+                        invoke arm_net_chan_rx_poll
                     end
                 end
             end
@@ -2696,7 +2696,7 @@ region text, exec, align=16
                     a1 := t1
                     invoke usys.u_syscall5
                 end
-                addr @t0, gnet_port_h
+                addr @t0, net_chan_port_h
                 t1 = mem64[t0]
                 if t1 ~= 0 then
                     a0 = sc.SYS_HANDLE_CLOSE
@@ -3072,9 +3072,9 @@ region text, exec, align=16
                     mem32[t0] = t1:32
                     goto .prep_wait
                 end
-                movi @t0, KEY_GNET_RX_POLL
+                movi @t0, KEY_NET_CHAN_RX_POLL
                 if t1 == t0 then
-                    addr @t0, gnet_poll_armed
+                    addr @t0, net_chan_poll_armed
                     t1 = 0
                     mem32[t0] = t1:32
                     goto .prep_wait
@@ -3789,7 +3789,7 @@ region text, exec, align=16
                 a1 := have_h
                 invoke ho_close_sock_hnds
 
-                // 7. Auto-detect Slot 3 backend (OBJ_CHANNEL_END GNET001 vs OBJ_DEVICE DEV_KIND_NET + lease)
+                // 7. Auto-detect Slot 3 backend (OBJ_CHANNEL_END NET1 vs OBJ_DEVICE DEV_KIND_NET + lease)
                 a0 = 1
                 invoke init_net_backend
 
@@ -3797,7 +3797,7 @@ region text, exec, align=16
                 a0 = 1
                 invoke ho_bind_client_handles
 
-                // 9. Post all 7 RX DMA slots (OBJ_DEVICE only) & re-arm tick / active GNET001 RX poll
+                // 9. Post all 7 RX DMA slots (OBJ_DEVICE only) & re-arm tick / active NET1 RX poll
                 addr @t0, net_is_channel
                 t1:32 = mem32[t0]
                 if t1:32 == 0 then
@@ -4178,7 +4178,7 @@ region text, exec, align=16
                 tx += t0
 
                 if idx == 0 then
-                    // Auto-detect Slot 3 backend (OBJ_CHANNEL_END GNET001 vs OBJ_DEVICE DEV_KIND_NET)
+                    // Auto-detect Slot 3 backend (OBJ_CHANNEL_END NET1 vs OBJ_DEVICE DEV_KIND_NET)
                     a0 = 0
                     invoke init_net_backend
 
@@ -4549,10 +4549,10 @@ region text, exec, align=16
                     goto .r0_loop
                 end
 
-                // ---- Event 4b: On-Demand GNET001 Microdriver RX Poll (KEY_GNET_RX_POLL == 501; 0% idle CPU when inactive!) ----
-                movi @t0, KEY_GNET_RX_POLL
+                // ---- Event 4b: On-Demand NET1 Microdriver RX Poll (KEY_NET_CHAN_RX_POLL == 501; 0% idle CPU when inactive!) ----
+                movi @t0, KEY_NET_CHAN_RX_POLL
                 if t1 == t0 then
-                    addr @t0, gnet_poll_armed
+                    addr @t0, net_chan_poll_armed
                     t1 = 0
                     mem32[t0] = t1:32
 
@@ -4568,19 +4568,19 @@ region text, exec, align=16
                     end
 
                     idx = 0
-                    while idx <u GNET_RX_BURST do
+                    while idx <u NET_CHAN_RX_BURST do
                         a0 = drv.DRV_NET_OP_RX_POLL
                         a1 = 0
                         a2 = 0
-                        invoke gnet_rpc
+                        invoke net_chan_rpc
                         if r1 ~= err.OK then
                             break
                         end
                         acts := r0
-                        if acts >=u GNET_MIN_FRAME then
-                            if acts <=u GNET_MAX_FRAME then
+                        if acts >=u NET_CHAN_MIN_FRAME then
+                            if acts <=u NET_CHAN_MAX_FRAME then
                                 addr @a0, rx_copy_buf
-                                addr @a1, gnet_rx_buf
+                                addr @a1, net_chan_rx_buf
                                 a1 += drv.DrvNetResp.SIZE
                                 a2 := acts
                                 invoke mem.copy
@@ -4595,7 +4595,7 @@ region text, exec, align=16
                     // Re-arm poll ONLY if active TCP sockets or UDP requests remain in flight!
                     invoke has_active_net_io
                     if r0 ~= 0 then
-                        invoke arm_gnet_rx_poll
+                        invoke arm_net_chan_rx_poll
                     end
                 end
 
@@ -4644,7 +4644,7 @@ _start:
         addr @t0, pkt_va
         mem64[t0] = rx
 
-        // Role 0: Production Client Service (auto-detects OBJ_DEVICE vs GNET001 OBJ_CHANNEL_END inside role0_service!)
+        // Role 0: Production Client Service (auto-detects OBJ_DEVICE vs NET1 OBJ_CHANNEL_END inside role0_service!)
         if role == 0 then
             a0 = 0
             invoke role0_service

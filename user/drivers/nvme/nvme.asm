@@ -1,5 +1,5 @@
 // user/drivers/nvme/nvme.asm — Standalone Dual-Arch Bare-Metal NVMe PCIe Microdriver
-// Serves GBLK001 over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
+// Serves BLK1 over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
 // Drop-in interchangeable with virtio-blk.exe!
 // Supports live RHO1 handover on Slot 5 (H_DRV_HANDOVER) and standby activation (entry_arg == 100).
 // 100% PIC, 0 RWX, --no-simd, --contracts proven on sysv_x64 & aapcs64, 0% idle CPU.
@@ -1227,7 +1227,7 @@ region text, exec, align=16
         end
 
     // nvme_handle_client() -> ret0=1 if message handled, 0 if none pending
-    // Speaks the EXACT SAME GBLK001 wire protocol as virtio-blk.exe!
+    // Speaks the EXACT SAME BLK1 wire protocol as virtio-blk.exe!
     align 4
     nvme_handle_client:
         do

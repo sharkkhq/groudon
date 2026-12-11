@@ -14,7 +14,7 @@ post-handover probation crash recovery directly underneath live production
      with real production `build/{x64,arm64}/{nvme,e1000e,storage,network}.exe`.
   4. Boots QEMU on BOTH `x86_64` and `aarch64` with real `-device nvme` and
      `-device e1000e,mac=52:54:00:d3:00:01` and verifies all 5 scenarios:
-       1/5: Full-stack boot (`storage.exe -> GBLK001 -> nvme.exe v1` + `network.exe -> GNET001 -> e1000e.exe v1`)
+       1/5: Full-stack boot (`storage.exe -> BLK1 -> nvme.exe v1` + `network.exe -> NET1 -> e1000e.exe v1`)
        2/5: Live `nvme.exe v1 -> v2` baton-pass hot-swap underneath continuously mounted `storage.exe`
        3/5: Mandatory probation `SYS_PROC_KILL` of `nvme.exe v2` + `DEV_OP_QUIESCE_RESET` +
             escrowed warm respawn `v3` from cached RO HandoverBlob underneath running `storage.exe`

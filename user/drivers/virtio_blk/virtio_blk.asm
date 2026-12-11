@@ -1,5 +1,5 @@
 // user/drivers/virtio_blk/virtio_blk.asm — Standalone Dual-Arch Bare-Metal VirtIO-Blk Microdriver
-// Serves GBLK001 over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
+// Serves BLK1 over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
 // Supports live RHO1 handover on Slot 5 (H_DRV_HANDOVER) and standby activation (entry_arg == 100).
 // 100% PIC, 0 RWX, --no-simd, --contracts proven on sysv_x64 & aapcs64, 0% idle CPU.
 

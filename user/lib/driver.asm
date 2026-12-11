@@ -81,7 +81,7 @@ VIRTIO_NET_HDR_SIZE     = 12
 // Frozen Driver Channel Wire Protocols (layout=c, Compile-Time Size Proofs)
 // ============================================================================
 
-// ---- GRNG001: VirtIO-Rng Microdriver Protocol ----
+// ---- RNG1: VirtIO-Rng Microdriver Protocol ----
 DRV_RNG_MAGIC           = 0x31474E52            // "RNG1" LE
 DRV_RNG_OP_INFO         = 1
 DRV_RNG_OP_READ         = 2
@@ -104,7 +104,7 @@ struct DrvRngResp, layout=c
 end
 assert DrvRngResp.SIZE == 80
 
-// ---- GBLK001: VirtIO-Blk Microdriver Protocol ----
+// ---- BLK1: Block Microdriver Protocol ----
 DRV_BLK_MAGIC           = 0x314B4C42            // "BLK1" LE
 DRV_BLK_OP_INFO         = 1
 DRV_BLK_OP_READ         = 2
@@ -132,7 +132,7 @@ struct DrvBlkResp, layout=c
 end
 assert DrvBlkResp.SIZE == 32
 
-// ---- GNET001: VirtIO-Net Microdriver Protocol ----
+// ---- NET1: Network Microdriver Protocol ----
 DRV_NET_MAGIC           = 0x3154454E            // "NET1" LE
 DRV_NET_OP_INFO         = 1
 DRV_NET_OP_TX           = 2

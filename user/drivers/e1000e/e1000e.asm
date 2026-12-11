@@ -1,5 +1,5 @@
 // user/drivers/e1000e/e1000e.asm — Standalone Dual-Arch Bare-Metal Intel e1000e PCIe Microdriver
-// Serves GNET001 over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
+// Serves NET1 over Slot 4 (H_DRV_CLIENT) using raw PCIe handle Slot 3 (H_DRV_PCI).
 // Drop-in interchangeable with virtio-net.exe!
 // Drives 32-entry legacy RX & TX descriptor rings + packet buffers in pinned DmaBufs with full ARM64 DMA sync.
 // Supports live RHO1 handover on Slot 5 (H_DRV_HANDOVER) and standby activation (entry_arg == 100).
@@ -1299,7 +1299,7 @@ region text, exec, align=16
         end
 
     // e1000_handle_client() -> ret0=1 if message handled, 0 if none pending
-    // Speaks the EXACT SAME GNET001 wire protocol as virtio-net.exe!
+    // Speaks the EXACT SAME NET1 wire protocol as virtio-net.exe!
     align 4
     e1000_handle_client:
         do
