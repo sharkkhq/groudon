@@ -8931,10 +8931,39 @@ _start:
                     addr @a4, k_stor_ho_h
                     invoke overseer_spawn_storage_escrowed
                     if r0 == err.OK then
-                        a0 := r_b
-                        addr @a1, k_storage_port
-                        addr @a2, k_storage_vinfo
-                        invoke storage.get_volume_info
+                        // Verify storage.exe mounted GFS cleanly via non-escrowed k_stor_ho_h
+                        // BEFORE calling get_volume_info on escrowed r_b (so blank-disk exit 1
+                        // fails fast with ERR_PEER_CLOSED instead of blocking on k_stor_escrow_h!).
+                        addr @t0, k_stor_ho_h
+                        a0 = mem64[t0]
+                        a1 = handover.HO_OP_PING
+                        a2 = 0
+                        a3 = 0
+                        a4 = 0
+                        a5 = 0
+                        invoke overseer_ho_send
+                        if r0 == err.OK then
+                            addr @t0, k_stor_ho_h
+                            a0 = mem64[t0]
+                            movi @a1, 3000
+                            addr @a2, k_ho_rx_h
+                            a3 = 8
+                            invoke overseer_ho_recv_wait
+                            if r1 == err.OK then
+                                addr @t0, k_ho_msg_rx
+                                t1:32 = mem32[t0 + handover.HandoverControlMsg.op]
+                                if t1:32 == handover.HO_OP_PONG then
+                                    a0 := r_b
+                                    addr @a1, k_storage_port
+                                    addr @a2, k_storage_vinfo
+                                    invoke storage.get_volume_info
+                                else
+                                    r0 = err.ERR_INVAL
+                                end
+                            else
+                                r0 := r1
+                            end
+                        end
                         if r0 == err.OK then
                             addr @t0, k_storage_chan_h
                             mem64[t0] = r_b
