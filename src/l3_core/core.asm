@@ -677,32 +677,37 @@ region text
                 arr_va = mem64[vp + st.VmObjRec.pages_pa_va]
                 jidx:32 = mem32[vp + st.VmObjRec.owner_job_idx]
 
-                // Free every backing page
-                i = 0
-                while i <u npages do
-                    a0 = mem64[arr_va + i * 8]
-                    if a0 ~= 0 then
-                        a1 = 0
-                        invoke pmm.pmm_free_order
+                t0 = mem16[vp + st.VmObjRec.kind]
+                if t0 ~= mm.VMO_KIND_MMIO then
+                    // Free every backing page
+                    i = 0
+                    while i <u npages do
+                        a0 = mem64[arr_va + i * 8]
+                        if a0 ~= 0 then
+                            a1 = 0
+                            invoke pmm.pmm_free_order
+                        end
+                        i += 1
                     end
-                    i += 1
+
+                    // Free PA array
+                    a0 := npages
+                    a0 <<= 3
+                    invoke bytes_to_buddy_order
+                    a1 := r0
+                    movi @t0, typ.RUBY_HHDM_BASE
+                    a0 = arr_va
+                    a0 -= t0
+                    invoke pmm.pmm_free_order
+
+                    // Uncharge owning Job
+                    a0 := jidx
+                    a1 = npages
+                    a1 <<= typ.PAGE_SHIFT
+                    invoke core_job_uncharge_locked
                 end
 
-                // Free PA array
-                a0 := npages
-                a0 <<= 3
-                invoke bytes_to_buddy_order
-                a1 := r0
-                movi @t0, typ.RUBY_HHDM_BASE
-                a0 = arr_va
-                a0 -= t0
-                invoke pmm.pmm_free_order
-
-                // Uncharge owning Job & drop owning Job ref_count
-                a0 := jidx
-                a1 = npages
-                a1 <<= typ.PAGE_SHIFT
-                invoke core_job_uncharge_locked
+                // Drop owning Job ref_count
                 a0 := jidx
                 invoke job_ref_dec_locked
 
@@ -711,6 +716,8 @@ region text
                 mem32[vp + st.VmObjRec.ref_count] = t0:32
                 mem32[vp + st.VmObjRec.map_count] = t0:32
                 mem32[vp + st.VmObjRec.write_maps] = t0:32
+                mem16[vp + st.VmObjRec.kind] = t0
+                mem16[vp + st.VmObjRec.flags] = t0
                 mem64[vp + st.VmObjRec.id] = t0
                 mem64[vp + st.VmObjRec.pages_pa_va] = t0
                 mem64[vp + st.VmObjRec.page_count] = t0
@@ -1526,6 +1533,122 @@ region text
             ret
         end
 
+    // ---- core_vmo_create_mmio_locked(arg0=job_idx, arg1=bar_pa, arg2=size_bytes, arg3=flags) -> (ret0=vmo_idx, ret1=err) ----
+    // Kernel-only MMIO VmObj constructor: 0 PMM pages allocated, 0 Job RAM charged; stores bar_pa directly in pages_pa_va!
+    align 4
+    contract core_vmo_create_mmio_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 96
+        stack_net 0
+    end
+    core_vmo_create_mmio_locked:
+        do
+            let in_jidx @ abi.arg0, in_pa @ abi.arg1, in_sz @ abi.arg2, in_flg @ abi.arg3
+            let jidx @ abi.s0, bpa @ abi.s1, bsz @ abi.s2, bflg @ abi.s3, vidx @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            if in_jidx >=u st.MAX_JOBS then
+                goto .early_inval
+            end
+            if in_pa == 0 then
+                goto .early_inval
+            end
+            if in_sz == 0 then
+                goto .early_inval
+            end
+            t0 = in_pa
+            t0 |= in_sz
+            t0 &= typ.PAGE_OFFSET_MASK
+            if t0 ~= 0 then
+                goto .early_inval
+            end
+            movi @t1, 0x04000000                        // 64 MiB max single MMIO BAR VmObj
+            if in_sz >u t1 then
+                goto .early_inval
+            end
+            t0 = in_pa
+            t0 += in_sz
+            if t0 <u in_pa then
+                goto .early_inval
+            end
+            t0 -= 1
+            t0 >>= 48
+            if t0 ~= 0 then
+            .early_inval:
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
+                jidx = in_jidx
+                bpa = in_pa
+                bsz = in_sz
+                bflg = in_flg
+                bflg &= mm.VMO_F_MMIO_WC
+
+                t0 = jidx
+                invoke job_slot
+                t1:32 = mem32[t0 + st.JobObj.in_use]
+                if t1:32 == 0 then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    goto .done
+                end
+
+                vidx = 0
+                while vidx <u st.MAX_VMOBJS do
+                    t0 = vidx
+                    invoke vmo_slot
+                    t1:32 = mem32[t0 + st.VmObjRec.in_use]
+                    if t1:32 == 0 then
+                        goto .got_slot
+                    end
+                    vidx += 1
+                end
+                r0 = 0
+                r1 = err.ERR_QUOTA
+                goto .done
+
+            .got_slot:
+                t0 = vidx
+                invoke vmo_slot
+                addr @a0, core_next_id
+                a1 = mem64[a0]
+                a1 += 1
+                mem64[a0] = a1
+                mem64[t0 + st.VmObjRec.id] = a1
+                mem32[t0 + st.VmObjRec.owner_job_idx] = jidx:32
+                a0 = mm.VMO_KIND_MMIO
+                mem16[t0 + st.VmObjRec.kind] = a0
+                mem16[t0 + st.VmObjRec.flags] = bflg
+                mem64[t0 + st.VmObjRec.size_bytes] = bsz
+                a0 = bsz
+                a0 >>= typ.PAGE_SHIFT
+                mem64[t0 + st.VmObjRec.page_count] = a0
+                mem64[t0 + st.VmObjRec.pages_pa_va] = bpa
+                a0 = 0
+                mem32[t0 + st.VmObjRec.map_count] = a0:32
+                mem32[t0 + st.VmObjRec.write_maps] = a0:32
+                a0 = 1
+                mem32[t0 + st.VmObjRec.ref_count] = a0:32
+                mem32[t0 + st.VmObjRec.in_use] = a0:32
+
+                t0 = jidx
+                invoke job_slot
+                a0:32 = mem32[t0 + st.JobObj.ref_count]
+                a0:32 += 1
+                mem32[t0 + st.JobObj.ref_count] = a0:32
+
+                r0 := vidx
+                r1 = err.OK
+            .done:
+            end
+            ret
+        end
+
     // ---- core_vmo_write_bytes_locked(arg0=vmo_idx, arg1=vmo_off, arg2=src_va, arg3=len) ----
     // Copies kernel buffer into a VmObj's physical backing frames via HHDM (used for GEX loading / initrd).
     align 4
@@ -1587,6 +1710,12 @@ region text
                 t0 = in_vidx
                 invoke vmo_slot
                 vrec := t0
+
+                t0 = mem16[vrec + st.VmObjRec.kind]
+                if t0 == mm.VMO_KIND_MMIO then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
 
                 t0:32 = mem32[vrec + st.VmObjRec.write_maps]
                 if t0:32 ~= 0 then
@@ -1816,16 +1945,16 @@ region text
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, cpu
         outputs   abi.ret0
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 352
+        stack_max 384
         stack_net 0
     end
     core_vm_map_vmo_pages_locked:
         do
             let in_root @ abi.arg0, in_va @ abi.arg1, in_vmo @ abi.arg2, in_poff @ abi.arg3, in_len @ abi.arg4, in_prot @ abi.arg5
             let root @ abi.s0, uva @ abi.s1, npgs @ abi.s2, prot @ abi.s3, i @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, r0 @ abi.ret0, t0 @ abi.t0
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(pa_arr: u64, poff: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(pa_arr: u64, poff: u64, vkind: u64, mattr: u64), align 16
                 root = in_root
                 uva = in_va
                 npgs = in_len
@@ -1835,8 +1964,21 @@ region text
 
                 t0 = in_vmo
                 invoke vmo_slot
-                t0 = mem64[t0 + st.VmObjRec.pages_pa_va]
-                mem64[stack + frame.pa_arr] = t0
+                a0 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                mem64[stack + frame.pa_arr] = a0
+                a0 = mem16[t0 + st.VmObjRec.kind]
+                mem64[stack + frame.vkind] = a0
+                a1 = typ.MEM_ATTR_WB
+                if a0 == mm.VMO_KIND_MMIO then
+                    a0 = mem16[t0 + st.VmObjRec.flags]
+                    a0 &= mm.VMO_F_MMIO_WC
+                    if a0 ~= 0 then
+                        a1 = typ.MEM_ATTR_WC
+                    else
+                        a1 = typ.MEM_ATTR_UC
+                    end
+                end
+                mem64[stack + frame.mattr] = a1
 
                 a0 = in_len
                 a0 >>= 20
@@ -1853,14 +1995,23 @@ region text
                     a0 = mem64[stack + frame.pa_arr]
                     a1 = mem64[stack + frame.poff]
                     a1 += i
-                    a2 = mem64[a0 + a1 * 8]             // pa
+                    t0 = mem64[stack + frame.vkind]
+                    if t0 == mm.VMO_KIND_MMIO then
+                        a1 <<= typ.PAGE_SHIFT
+                        a2 = a0
+                        a2 += a1                        // direct BAR PA + (poff + i) * 4096
+                    else
+                        a2 = mem64[a0 + a1 * 8]         // backing RAM PA
+                    end
                     a0 := root
                     a1 = i
                     a1 <<= typ.PAGE_SHIFT
                     a1 += uva
                     a3 := prot
-                    invoke vmm.vmm_map_user_page
+                    a4 = mem64[stack + frame.mattr]
+                    invoke vmm.vmm_map_user_page_attr
                     if r0 ~= err.OK then
+                        prot := r0                      // preserve exact VMM error across rollback
                         while i ~= 0 do
                             i -= 1
                             a0 := root
@@ -1869,7 +2020,7 @@ region text
                             a1 += uva
                             invoke vmm.vmm_unmap_user_page
                         end
-                        r0 = err.ERR_OOM
+                        r0 := prot
                         goto .done
                     end
                     i += 1
@@ -1885,7 +2036,7 @@ region text
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, cpu
         outputs   abi.ret0, abi.ret1
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 480
+        stack_max 512
         stack_net 0
     end
     core_vm_map_locked:
@@ -1969,6 +2120,10 @@ region text
                     a0 = prot
                     a0 &= mm.VM_PROT_EXEC
                     if a0 ~= 0 then
+                        a1 = mem16[t0 + st.VmObjRec.kind]
+                        if a1 == mm.VMO_KIND_MMIO then
+                            goto .err_inval
+                        end
                         a1 = t1
                         a1 &= mm.VMO_F_SEALED_EXEC
                         if a1 == 0 then
@@ -2251,6 +2406,12 @@ region text
                         vi <<= 6
                         addr @t1, vmobjs_pool
                         vi += t1
+                        t0 = mem16[vi + st.VmObjRec.kind]
+                        if t0 == mm.VMO_KIND_MMIO then
+                            r0 = 0
+                            r1 = err.ERR_INVAL
+                            ret
+                        end
                         r0 = mem64[vi + st.VmObjRec.id]
                         r1 := off
                         ret
@@ -5172,7 +5333,7 @@ end
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, cpu
         outputs   abi.ret0, abi.ret1
         clobbers  abi.volatile_gp, flags
-        stack_max 528
+        stack_max 576
         stack_net 0
     end
     core_sys_vm_reserve:
@@ -5409,7 +5570,7 @@ end
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, cpu
         outputs   abi.ret0, abi.ret1
         clobbers  abi.volatile_gp, flags
-        stack_max 576
+        stack_max 624
         stack_net 0
     end
     core_sys_vm_map:
@@ -6784,7 +6945,12 @@ end
                     a0 = mem64[stack + frame.c_irq]
                     invoke core_lock_release
                     r0 = 0
-                    r1 = err.ERR_FAULT
+                    t0 = err.ERR_INVAL
+                    if obj_off == t0 then
+                        r1 = err.ERR_INVAL
+                    else
+                        r1 = err.ERR_FAULT
+                    end
                     goto .done
                 end
 
@@ -6925,7 +7091,12 @@ end
 
                 if vmo_id == 0 then
                     r0 = 0
-                    r1 = err.ERR_FAULT
+                    t0 = err.ERR_INVAL
+                    if obj_off == t0 then
+                        r1 = err.ERR_INVAL
+                    else
+                        r1 = err.ERR_FAULT
+                    end
                     goto .done
                 end
 
@@ -11436,9 +11607,13 @@ end
                                     a1 = 2              // reaping
                                     mem32[t0 + st.VmObjRec.in_use] = a1:32
                                     mem64[stack + frame.p_ptr] = t0
-                                    // If VMO_F_SEALED_EXEC or VMO_F_SEALED_RO: restore HHDM RW+NX BEFORE global shootdown + PMM free!
+                                    // If VMO_F_SEALED_EXEC or VMO_F_SEALED_RO (non-MMIO): restore HHDM RW+NX BEFORE global shootdown + PMM free!
+                                    a2 = mem16[t0 + st.VmObjRec.kind]
                                     a1 = a0
                                     a1 &= mm.VMO_F_SEALED_EXEC | mm.VMO_F_SEALED_RO
+                                    if a2 == mm.VMO_KIND_MMIO then
+                                        a1 = 0
+                                    end
                                     if a1 ~= 0 then
                                         j = 0
                                         a2 = mem64[t0 + st.VmObjRec.page_count]
@@ -11494,28 +11669,31 @@ end
                     t0:32 = mem32[t0 + i * 4]
                     invoke vmo_slot
                     mem64[stack + frame.p_ptr] = t0
-                    a2 = mem64[t0 + st.VmObjRec.page_count]
-                    j = 0
-                    while j <u a2 do
-                        t0 = mem64[stack + frame.p_ptr]
-                        t1 = mem64[t0 + st.VmObjRec.pages_pa_va]
-                        a0 = mem64[t1 + j * 8]
-                        a1 = 0
-                        invoke pmm.pmm_free_order       // safely skips pinned/quarantined frames!
-                        t0 = mem64[stack + frame.p_ptr]
+                    a0 = mem16[t0 + st.VmObjRec.kind]
+                    if a0 ~= mm.VMO_KIND_MMIO then
                         a2 = mem64[t0 + st.VmObjRec.page_count]
-                        j += 1
+                        j = 0
+                        while j <u a2 do
+                            t0 = mem64[stack + frame.p_ptr]
+                            t1 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                            a0 = mem64[t1 + j * 8]
+                            a1 = 0
+                            invoke pmm.pmm_free_order   // safely skips pinned/quarantined frames!
+                            t0 = mem64[stack + frame.p_ptr]
+                            a2 = mem64[t0 + st.VmObjRec.page_count]
+                            j += 1
+                        end
+                        t0 = mem64[stack + frame.p_ptr]
+                        a0 = mem64[t0 + st.VmObjRec.page_count]
+                        a0 <<= 3
+                        invoke bytes_to_buddy_order
+                        a1 := r0
+                        t0 = mem64[stack + frame.p_ptr]
+                        a0 = mem64[t0 + st.VmObjRec.pages_pa_va]
+                        movi @t1, typ.RUBY_HHDM_BASE
+                        a0 -= t1
+                        invoke pmm.pmm_free_order
                     end
-                    t0 = mem64[stack + frame.p_ptr]
-                    a0 = mem64[t0 + st.VmObjRec.page_count]
-                    a0 <<= 3
-                    invoke bytes_to_buddy_order
-                    a1 := r0
-                    t0 = mem64[stack + frame.p_ptr]
-                    a0 = mem64[t0 + st.VmObjRec.pages_pa_va]
-                    movi @t1, typ.RUBY_HHDM_BASE
-                    a0 -= t1
-                    invoke pmm.pmm_free_order
                     i += 1
                 end
 
@@ -11548,9 +11726,12 @@ end
                         t0:32 = mem32[t0 + i * 4]
                         invoke vmo_slot
                         mem64[stack + frame.p_ptr] = t0
-                        a0:32 = mem32[t0 + st.VmObjRec.owner_job_idx]
-                        a1 = mem64[t0 + st.VmObjRec.size_bytes]
-                        invoke core_job_uncharge_locked
+                        a0 = mem16[t0 + st.VmObjRec.kind]
+                        if a0 ~= mm.VMO_KIND_MMIO then
+                            a0:32 = mem32[t0 + st.VmObjRec.owner_job_idx]
+                            a1 = mem64[t0 + st.VmObjRec.size_bytes]
+                            invoke core_job_uncharge_locked
+                        end
                         t0 = mem64[stack + frame.p_ptr]
                         a0:32 = mem32[t0 + st.VmObjRec.owner_job_idx]
                         invoke job_ref_dec_locked
@@ -11559,6 +11740,7 @@ end
                         mem32[t0 + st.VmObjRec.in_use] = a0:32
                         mem64[t0 + st.VmObjRec.id] = a0
                         mem64[t0 + st.VmObjRec.pages_pa_va] = a0
+                        mem16[t0 + st.VmObjRec.kind] = a0
                         mem16[t0 + st.VmObjRec.flags] = a0
                         i += 1
                     end
@@ -11895,6 +12077,80 @@ end
             ret
         end
 
+    // core_grant_mmio_vmo(arg0=pidx, arg1=bar_pa, arg2=size_bytes, arg3=flags, cpu) -> (ret0=handle, ret1=err)
+    // L4 helper: creates a kernel-only VMO_KIND_MMIO and mints a non-executable handle into pidx's handle table.
+    // Caller MUST NOT hold dev_lock(2) (strict lock order: core(1) < dev(2))!
+    align 4
+    contract core_grant_mmio_vmo
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, cpu
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 320
+        stack_net 0
+    end
+    core_grant_mmio_vmo:
+        do
+            let in_pidx @ abi.arg0, in_pa @ abi.arg1, in_sz @ abi.arg2, in_flg @ abi.arg3
+            let pidx @ abi.s0, bpa @ abi.s1, bsz @ abi.s2, bflg @ abi.s3, saved @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            if in_pidx >=u st.MAX_PROCS then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(out_h: u64, res_e: u64, vidx: u64), align 16
+                pidx = in_pidx
+                bpa = in_pa
+                bsz = in_sz
+                bflg = in_flg
+                t0 = 0
+                mem64[stack + frame.out_h] = t0
+
+                invoke core_lock_take
+                saved := r0
+
+                t0 = pidx
+                invoke proc_slot
+                t1:32 = mem32[t0 + st.ProcObj.state]
+                if t1:32 ~= st.PROC_ALIVE then
+                    t1 = err.ERR_ACCESS
+                    mem64[stack + frame.res_e] = t1
+                    goto .rel
+                end
+                a0:32 = mem32[t0 + st.ProcObj.job_idx]
+                a1 := bpa
+                a2 := bsz
+                a3 := bflg
+                invoke core_vmo_create_mmio_locked
+                if r1 ~= err.OK then
+                    mem64[stack + frame.res_e] = r1
+                    goto .rel
+                end
+                mem64[stack + frame.vidx] = r0
+
+                // Mint non-executable MMIO handle: READ | WRITE | MAP | INSPECT (NEVER RIGHT_EXEC!)
+                a0 := pidx
+                a1 = typ.OBJ_VMOBJ
+                a2 = mem64[stack + frame.vidx]
+                movi @a3, typ.RIGHT_READ | typ.RIGHT_WRITE | typ.RIGHT_MAP | typ.RIGHT_INSPECT
+                invoke core_handle_alloc_locked
+                mem64[stack + frame.out_h] = r0
+                mem64[stack + frame.res_e] = r1
+                if r1 ~= err.OK then
+                    a0 = mem64[stack + frame.vidx]
+                    invoke core_vmo_destroy_fresh_locked
+                end
+            .rel:
+                a0 := saved
+                invoke core_lock_release
+                r0 = mem64[stack + frame.out_h]
+                r1 = mem64[stack + frame.res_e]
+            end
+            ret
+        end
+
     // core_vmo_ref_inc(arg0=vmo_idx, cpu) — L4 helper: takes core_lock(1), increments VmObjRec.ref_count!
     // Caller MUST NOT hold dev_lock(2)!
     align 4
@@ -12004,6 +12260,8 @@ end
                         res = err.ERR_ACCESS
                     elseif a1 == mm.VMO_KIND_FILE_RO then
                         res = err.ERR_ACCESS
+                    elseif a1 == mm.VMO_KIND_MMIO then
+                        res = err.ERR_INVAL
                     else
                         t1:32 = mem32[t0 + st.VmObjRec.write_maps]
                         movi @a0, 0xffffffff
@@ -12282,6 +12540,91 @@ end
     // ============================================================================
     // Wave 3 In-Kernel Verification Suite (--ktest=update)
     // ============================================================================
+
+    // core_test_setup_pid1_env(arg0=out_h3_ptr, cpu) -> ret0=err
+    // Initializes fresh core state with a live PID 1 Proc + real VmSpace, switches current thread to PID 1,
+    // and writes [job_h, space_h, root_pa] into out_h3_ptr so real PID-1 syscalls can be tested in ktest.
+    align 4
+    contract core_test_setup_pid1_env
+        inputs    abi.arg0, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 384
+        stack_net 0
+    end
+    core_test_setup_pid1_env:
+        do
+            let in_out @ abi.arg0
+            let outp @ abi.s0, sidx @ abi.s1, root_pa @ abi.s2, saved @ abi.s3, res @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
+                outp = in_out
+                res = err.OK
+                a0 = 1
+                invoke core_init
+
+                invoke core_lock_take
+                saved := r0
+
+                a0 = 0
+                invoke core_vmspace_create_locked
+                if r1 ~= err.OK then
+                    res := r1
+                    goto .rel
+                end
+                sidx := r0
+                t0 = sidx
+                invoke space_slot
+                root_pa = mem64[t0 + st.VmSpaceRec.root_pa]
+
+                t0 = 1
+                invoke proc_slot
+                t1 = 2
+                mem64[t0 + st.ProcObj.id] = t1
+                t1 = 0
+                mem32[t0 + st.ProcObj.job_idx] = t1:32
+                mem32[t0 + st.ProcObj.vmspace_idx] = sidx:32
+                t1 = st.PROC_ALIVE
+                mem32[t0 + st.ProcObj.state] = t1:32
+                t1 = 1
+                mem32[t0 + st.ProcObj.ref_count] = t1:32
+
+                // Bind current thread (tid 0) to PID 1
+                t0 = 0
+                invoke thread_slot
+                t1 = 1
+                mem32[t0 + st.ThreadObj.proc_idx] = t1:32
+
+                a0 = 1
+                a1 = typ.OBJ_JOB
+                a2 = 0
+                movi @a3, typ.RIGHT_ALL
+                invoke core_handle_alloc_locked
+                if r1 ~= err.OK then
+                    res := r1
+                    goto .rel
+                end
+                mem64[outp + 0] = r0
+
+                a0 = 1
+                a1 = typ.OBJ_VMSPACE
+                a2 := sidx
+                movi @a3, typ.RIGHT_ALL
+                invoke core_handle_alloc_locked
+                if r1 ~= err.OK then
+                    res := r1
+                    goto .rel
+                end
+                mem64[outp + 8] = r0
+                mem64[outp + 16] = root_pa
+            .rel:
+                a0 := saved
+                invoke core_lock_release
+                r0 := res
+            end
+            ret
+        end
 
     // core_test_setup_env(arg0=out_h3_ptr, cpu) -> ret0=err
     // Initializes fresh core state, installs Root Job handle & a real ChannelEnd pair (0,1) in Proc 0.

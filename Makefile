@@ -680,13 +680,13 @@ test-sec: check direct
 			--append=--ktest=sec --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
 	fi
 
-# ---- Live-Update Kernel Primitives Suite (PORT_BIND_UNBIND, Channel Escrow, Zero-Copy VMO + REL0, Reset Ladder + Quarantine) ----
+# ---- Live-Update Kernel Primitives Suite (PORT_BIND_UNBIND, Channel Escrow, Zero-Copy VMO + REL0, Reset Ladder, IOMMU/MMIO + PCI_RAW) ----
 test-update-kernel: check direct
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 2 --mem 256M --rng --timeout 15 \
-		--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=12 failed=0"
+		--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=14 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
 		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 2 --mem 256M --rng --timeout 15 \
-			--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=12 failed=0"; \
+			--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=14 failed=0"; \
 	fi
 
 # ---- Wave K3 True 0% Idle CPU Tickless Scheduler & External Hardware IRQ Suite ----

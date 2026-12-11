@@ -6,8 +6,8 @@
 [toolchain]
 sapphire_version = "0.1.0"
 hydro_version = "0.1.0"
-sapphire_commit = "53b92bb20a9f57d2a001dfd61acd45998ff93d7e"
+sapphire_commit = "d4ad0df"
 
 [stdlib]
 version = "1.0.0"
-merkle = "ec9f4efdec7bb81388fe6642cf118235b4cf095eb3c7c1cbfc42e1eb138935b1"
+merkle = "fda20760bd24d49d1e163887be32c365b5c177497f082c9ec4cf5d2ce4b5dafe"

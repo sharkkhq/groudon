@@ -22,6 +22,10 @@ if_arch x86
     VMM_USER_RX     = (1 << 0) | (1 << 2)                                 // P | U/S (nG, exec)
     VMM_USER_RO     = (1 << 0) | (1 << 2) | (1 << 63)                     // P | U/S | NX (nG)
     VMM_USER_RW     = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 63)          // P | W | U/S | NX (nG)
+    VMM_USER_RO_UC  = (1 << 0) | (1 << 2) | (1 << 4) | (1 << 63)          // P | U/S | PCD(PAT2=UC) | NX
+    VMM_USER_RW_UC  = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 63) // P | W | U/S | PCD(PAT2=UC) | NX
+    VMM_USER_RO_WC  = (1 << 0) | (1 << 2) | (1 << 3) | (1 << 63)          // P | U/S | PWT(PAT1=WC) | NX
+    VMM_USER_RW_WC  = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 63) // P | W | U/S | PWT(PAT1=WC) | NX
     L4_KERN_START   = 256
     L4_HHDM_START   = 272
     L4_HHDM_END     = 400
@@ -44,6 +48,10 @@ elseif_arch aarch64
     VMM_USER_RX     = 3 | (3 << 6) | (3 << 8) | (1 << 10) | (1 << 11) | (1 << 53)
     VMM_USER_RO     = 3 | (3 << 6) | (3 << 8) | (1 << 10) | (1 << 11) | (1 << 53) | (1 << 54)
     VMM_USER_RW     = 3 | (1 << 6) | (3 << 8) | (1 << 10) | (1 << 11) | (1 << 53) | (1 << 54)
+    VMM_USER_RO_UC  = 3 | (2 << 2) | (3 << 6) | (1 << 10) | (1 << 11) | (1 << 53) | (1 << 54)
+    VMM_USER_RW_UC  = 3 | (2 << 2) | (1 << 6) | (1 << 10) | (1 << 11) | (1 << 53) | (1 << 54)
+    VMM_USER_RO_WC  = 3 | (1 << 2) | (3 << 6) | (3 << 8) | (1 << 10) | (1 << 11) | (1 << 53) | (1 << 54)
+    VMM_USER_RW_WC  = 3 | (1 << 2) | (1 << 6) | (3 << 8) | (1 << 10) | (1 << 11) | (1 << 53) | (1 << 54)
     L4_KERN_START   = 0
     L4_HHDM_START   = 272
     L4_HHDM_END     = 400
@@ -590,13 +598,35 @@ region text
                     if prot ~= mm.VM_PROT_READ then
                         goto .inval
                     end
+                    if attr ~= typ.MEM_ATTR_WB then
+                        goto .inval
+                    end
                 else
                     movi @t0, typ.USER_SPACE_END
                     if va >=u t0 then
                         goto .inval
                     end
                 end
-                if prot == mm.VM_PROT_READ | mm.VM_PROT_EXEC then
+                if attr >u typ.MEM_ATTR_UC then
+                    goto .inval
+                end
+                if attr == typ.MEM_ATTR_UC then
+                    if prot == mm.VM_PROT_READ | mm.VM_PROT_WRITE then
+                        movi @t1, VMM_USER_RW_UC
+                    elseif prot == mm.VM_PROT_READ then
+                        movi @t1, VMM_USER_RO_UC
+                    else
+                        goto .inval
+                    end
+                elseif attr == typ.MEM_ATTR_WC then
+                    if prot == mm.VM_PROT_READ | mm.VM_PROT_WRITE then
+                        movi @t1, VMM_USER_RW_WC
+                    elseif prot == mm.VM_PROT_READ then
+                        movi @t1, VMM_USER_RO_WC
+                    else
+                        goto .inval
+                    end
+                elseif prot == mm.VM_PROT_READ | mm.VM_PROT_EXEC then
                     movi @t1, VMM_USER_RX
                 elseif prot == mm.VM_PROT_READ | mm.VM_PROT_WRITE then
                     movi @t1, VMM_USER_RW
@@ -1791,19 +1821,19 @@ region text
             ret
         end
 
-    // vmm_map_user_page(arg0=root_pa, arg1=va, arg2=pa, arg3=prot, cpu) -> ret0=OK or ERR_INVAL/ERR_OOM
-    // Strict W^X + user-canonical enforcement + nG=1 + PXN=1 + U/S on every level.
+    // vmm_map_user_page_attr(arg0=root_pa, arg1=va, arg2=pa, arg3=prot, arg4=mem_attr, cpu) -> ret0=OK or ERR_INVAL/ERR_OOM
+    // Strict W^X + user-canonical enforcement + nG=1 + PXN=1 + U/S on every level; rejects VM_PROT_EXEC on UC/WC!
     align 4
-    contract vmm_map_user_page
-        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, cpu
+    contract vmm_map_user_page_attr
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, cpu
         outputs   abi.ret0
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
         stack_max 256
         stack_net 0
     end
-    vmm_map_user_page:
+    vmm_map_user_page_attr:
         do
-            let in_root @ abi.arg0, in_va @ abi.arg1, in_pa @ abi.arg2, in_prot @ abi.arg3
+            let in_root @ abi.arg0, in_va @ abi.arg1, in_pa @ abi.arg2, in_prot @ abi.arg3, in_attr @ abi.arg4
             let tbl @ abi.s0, va @ abi.s1, pa @ abi.s2, flg @ abi.s3, saved @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
@@ -1815,7 +1845,7 @@ region text
                 a0 := in_va
                 a1 := in_pa
                 a2 := in_prot
-                a3 = 0
+                a3 := in_attr
                 a4 = 1
                 invoke vmm_validate_leaf
                 if r1 ~= err.OK then
@@ -1872,6 +1902,26 @@ region text
                 invoke lck.lock_release
                 r0 := pa
             .u_done:
+            end
+            ret
+        end
+
+    // vmm_map_user_page(arg0=root_pa, arg1=va, arg2=pa, arg3=prot, cpu) -> ret0=OK or ERR_INVAL/ERR_OOM
+    // Delegates to vmm_map_user_page_attr with MEM_ATTR_WB.
+    align 4
+    contract vmm_map_user_page
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 288
+        stack_net 0
+    end
+    vmm_map_user_page:
+        do
+            let a4 @ abi.arg4
+            frame save abi.lr, align 16
+                a4 = typ.MEM_ATTR_WB
+                invoke vmm_map_user_page_attr
             end
             ret
         end

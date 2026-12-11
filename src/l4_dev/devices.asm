@@ -104,7 +104,8 @@ VIRTIO_BLK_T_OUT         = 1
 VIRTIO_BLK_T_FLUSH       = 4
 VIRTIO_BLK_T_DISCARD     = 11
 
-MAX_DEV_SLOTS            = 32               // 1..31 (idx 0 unused)
+MAX_DEV_SLOTS            = 64               // 1..63 (idx 0 unused)
+MAX_PCI_RAW              = 32               // discovered PCIe endpoints for DEV_KIND_PCI_RAW
 MAX_DMABUFS              = 128
 MAX_DEV_SESSIONS         = 128              // per-open handle session recording lease_epoch!
 
@@ -209,6 +210,29 @@ struct NetRxSlot, layout=c
 end
 assert NetRxSlot.SIZE == 40
 
+// ---- Discovered PCIe Endpoint Record for Userspace Microdrivers (176 bytes) ----
+struct PciRawRec, layout=c
+    in_use:       u32                       // +0x00
+    bdf:          u32                       // +0x04 (bus<<8)|(dev<<3)|func
+    vendor_dev:   u32                       // +0x08 (dev_id<<16)|vendor_id
+    class_rev:    u32                       // +0x0C PCI reg 0x08
+    bar_pa:       u64[6]                    // +0x10 BAR0..BAR5 physical base
+    bar_size:     u64[6]                    // +0x40 BAR0..BAR5 byte size (0 if unused)
+    bar_flags:    u32[6]                    // +0x70 bit0=IO, bit1=64bit, bit2=prefetchable
+    irq_vec:      u32                       // +0x88 routed vector (x86) or SPI (arm64)
+    irq_is_level: u32                       // +0x8C 1 if level-triggered INTx/SPI
+    irq_masked:   u32                       // +0x90 1 if masked awaiting DEV_OP_PCI_IRQ_ACK
+    irq_count:    u32                       // +0x94 delivered IRQ count
+    reset_caps:   u32                       // +0x98 PCI_RESET_CAP_*
+    flr_cap_off:  u16                       // +0x9C PCIe Cap 0x10 offset
+    pm_cap_off:   u16                       // +0x9E PCI PM Cap 0x01 offset
+    kernel_didx:  u32                       // +0xA0 kernel DevRec index owning this BDF (0 if none)
+    raw_didx:     u32                       // +0xA4 DEV_KIND_PCI_RAW DevRec index (0 until opened)
+    claimed_raw:  u32                       // +0xA8 1 if exclusively claimed by raw userspace driver
+    owner_sidx:   u32                       // +0xAC DevSession index holding exclusive raw claim
+end
+assert PciRawRec.SIZE == 176
+
 region rodata
     str_dev_blk:  byte "[DEV] Modern VirtIO-Blk online (cap_sectors=", 0
     str_dev_rng:  byte "[DEV] Modern VirtIO-Rng online\n", 0
@@ -304,6 +328,9 @@ region bss, nobits, align=64
     ps2_e1_rem:        reserve u32          // remaining bytes to swallow in 0xE1 Pause sequence
     dev_last_quar_pa:  reserve u64          // records last quarantined PA for B5 verification
     devs_pool:         reserve u8[MAX_DEV_SLOTS * DevRec.SIZE]
+    pci_raw_count:     reserve u32
+    pci_raw_pad:       reserve u32
+    pci_raw_pool:      reserve u8[MAX_PCI_RAW * PciRawRec.SIZE]
     sessions_pool:     reserve u8[MAX_DEV_SESSIONS * DevSession.SIZE]
     dmabufs_pool:      reserve u8[MAX_DMABUFS * DmaBufRec.SIZE]
     // Per-probe BAR VA cache (6 BARs)
@@ -387,6 +414,24 @@ region text
             movi @t1, DevRec.SIZE
             t0 *= t1
             addr @t1, devs_pool
+            t0 += t1
+            ret
+        end
+
+    align 4
+    contract pci_raw_slot
+        inputs    abi.t0
+        outputs   abi.t0
+        clobbers  abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    pci_raw_slot:
+        do
+            let t0 @ abi.t0, t1 @ abi.t1
+            movi @t1, PciRawRec.SIZE
+            t0 *= t1
+            addr @t1, pci_raw_pool
             t0 += t1
             ret
         end
@@ -1381,6 +1426,750 @@ region text
                 t0 >>= 16
                 t0 &= 0xffff
                 mem16[dr + DevRec.pm_cap_off] = t0
+            end
+            ret
+        end
+
+    // pci_raw_record_endpoint(arg0=bdf, arg1=vendor_dev) — records Type-0 non-bridge PCIe endpoint in pci_raw_pool!
+    align 4
+    contract pci_raw_record_endpoint
+        inputs    abi.arg0, abi.arg1
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 352
+        stack_net 0
+    end
+    pci_raw_record_endpoint:
+        do
+            let in_bdf @ abi.arg0, in_vd @ abi.arg1
+            let bdf @ abi.s0, vd @ abi.s1, rec @ abi.s2, bi @ abi.s3, bpa @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(crev: u64, ocmd: u64, olo: u64, ohi: u64, bfl: u64, bsz: u64), align 16
+                bdf = in_bdf
+                vd = in_vd
+
+                addr @t0, pci_raw_count
+                t1:32 = mem32[t0]
+                if t1:32 >=u MAX_PCI_RAW then
+                    goto .done
+                end
+
+                // Require Type-0 PCIe endpoint header (skip Type-1/Type-2 bridges)
+                a0 := bdf
+                a1 = 0x0c
+                invoke pci_cfg_read32
+                r0 >>= 16
+                r0 &= 0x7f
+                if r0 ~= 0 then
+                    goto .done
+                end
+
+                // Skip PCI Bridge Devices (base class 0x06: Host/ISA/PCI-PCI bridge)
+                a0 := bdf
+                a1 = 0x08
+                invoke pci_cfg_read32
+                mem64[stack + frame.crev] = r0
+                t0 = r0
+                t0 >>= 24
+                t0 &= 0xff
+                if t0 == 0x06 then
+                    goto .done
+                end
+
+                // Allocate next PciRawRec slot
+                addr @t0, pci_raw_count
+                a1:32 = mem32[t0]
+                t1 = a1
+                t1 += 1
+                mem32[t0] = t1:32
+                t0 := a1
+                invoke pci_raw_slot
+                rec := t0
+
+                a0 := rec
+                a1 = PciRawRec.SIZE
+                invoke smem.zero
+                t0 = 1
+                mem32[rec + PciRawRec.in_use] = t0:32
+                mem32[rec + PciRawRec.bdf] = bdf:32
+                mem32[rec + PciRawRec.vendor_dev] = vd:32
+                t0 = mem64[stack + frame.crev]
+                mem32[rec + PciRawRec.class_rev] = t0:32
+
+                // Save Command register and disable MEM/IO decode while sizing BAR0..BAR5
+                a0 := bdf
+                a1 = 0x04
+                invoke pci_cfg_read32
+                mem64[stack + frame.ocmd] = r0
+                a2 := r0
+                movi @t0, 0xfffffffc
+                a2 &= t0
+                a0 := bdf
+                a1 = 0x04
+                invoke pci_cfg_write32
+
+                bi = 0
+                while bi <u 6 do
+                    a0 := bdf
+                    a1 = bi
+                    a1 <<= 2
+                    a1 += 0x10
+                    invoke pci_cfg_read32
+                    mem64[stack + frame.olo] = r0
+                    t0 = r0
+                    t0 &= 1
+                    if t0 ~= 0 then
+                        // I/O BAR (bit0 = 1)
+                        t1 = 1
+                        mem64[stack + frame.bfl] = t1
+                        bpa = r0
+                        movi @t0, 0xfffffffc
+                        bpa &= t0
+                        a0 := bdf
+                        a1 = bi
+                        a1 <<= 2
+                        a1 += 0x10
+                        movi @a2, 0xffffffff
+                        invoke pci_cfg_write32
+                        a0 := bdf
+                        a1 = bi
+                        a1 <<= 2
+                        a1 += 0x10
+                        invoke pci_cfg_read32
+                        t0 = r0
+                        movi @t1, 0xfffffffc
+                        t0 &= t1
+                        t0 &= 0xffff
+                        mem64[stack + frame.bsz] = t0
+                        a2 = mem64[stack + frame.olo]
+                        a0 := bdf
+                        a1 = bi
+                        a1 <<= 2
+                        a1 += 0x10
+                        invoke pci_cfg_write32
+                        t0 = mem64[stack + frame.bsz]
+                        t1 = 0
+                        if t0 ~= 0 then
+                            t1 = 0xffff
+                            t1 -= t0
+                            t1 += 1
+                        end
+                        a0 = rec
+                        a0 += PciRawRec.bar_pa
+                        mem64[a0 + bi * 8] = bpa
+                        a0 = rec
+                        a0 += PciRawRec.bar_size
+                        mem64[a0 + bi * 8] = t1
+                        a0 = rec
+                        a0 += PciRawRec.bar_flags
+                        t0 = 1
+                        mem32[a0 + bi * 4] = t0:32
+                        bi += 1
+                        continue
+                    end
+
+                    // MMIO BAR: parse 64-bit (bit1) & prefetchable (bit2)
+                    t1 = 0
+                    t0 = r0
+                    t0 &= 6
+                    if t0 == 4 then
+                        if bi <u 5 then
+                            t1 |= 2
+                        end
+                    end
+                    t0 = r0
+                    t0 &= 8
+                    if t0 ~= 0 then
+                        t1 |= 4
+                    end
+                    mem64[stack + frame.bfl] = t1
+
+                    bpa = r0
+                    movi @t0, 0xfffffff0
+                    bpa &= t0
+                    t0 = 0
+                    mem64[stack + frame.ohi] = t0
+                    t1 &= 2
+                    if t1 ~= 0 then
+                        a0 := bdf
+                        a1 = bi
+                        a1 <<= 2
+                        a1 += 0x14
+                        invoke pci_cfg_read32
+                        mem64[stack + frame.ohi] = r0
+                        t0 = r0
+                        t0 <<= 32
+                        bpa |= t0
+                    end
+
+                    // Write all-1s to probe BAR size
+                    a0 := bdf
+                    a1 = bi
+                    a1 <<= 2
+                    a1 += 0x10
+                    movi @a2, 0xffffffff
+                    invoke pci_cfg_write32
+                    t1 = mem64[stack + frame.bfl]
+                    t1 &= 2
+                    if t1 ~= 0 then
+                        a0 := bdf
+                        a1 = bi
+                        a1 <<= 2
+                        a1 += 0x14
+                        movi @a2, 0xffffffff
+                        invoke pci_cfg_write32
+                    end
+
+                    a0 := bdf
+                    a1 = bi
+                    a1 <<= 2
+                    a1 += 0x10
+                    invoke pci_cfg_read32
+                    movi @t0, 0xfffffff0
+                    r0 &= t0
+                    mem64[stack + frame.bsz] = r0
+
+                    t1 = mem64[stack + frame.bfl]
+                    t1 &= 2
+                    if t1 ~= 0 then
+                        a0 := bdf
+                        a1 = bi
+                        a1 <<= 2
+                        a1 += 0x14
+                        invoke pci_cfg_read32
+                        t0 = r0
+                        t0 <<= 32
+                        t1 = mem64[stack + frame.bsz]
+                        t0 |= t1
+                        if t0 ~= 0 then
+                            t0 = ~t0
+                            t0 += 1
+                        end
+                        mem64[stack + frame.bsz] = t0
+                    else
+                        t0 = mem64[stack + frame.bsz]
+                        if t0 ~= 0 then
+                            movi @t1, 0xffffffff
+                            t1 -= t0
+                            t1 += 1
+                            t0 := t1
+                        end
+                        mem64[stack + frame.bsz] = t0
+                    end
+
+                    // Assign unassigned MMIO BAR from firmware-probed pci_mmio_bump (naturally aligned, <= 64 MiB)
+                    t0 = mem64[stack + frame.bsz]
+                    if t0 ~= 0 then
+                        if bpa == 0 then
+                            movi @t1, 0x04000000
+                            if t0 <=u t1 then
+                                a2 := t0
+                                movi @t1, typ.PAGE_SIZE
+                                if a2 <u t1 then
+                                    a2 := t1
+                                end
+                                addr @t0, pci_mmio_bump
+                                bpa = mem64[t0]
+                                t1 = a2
+                                t1 -= 1
+                                bpa += t1
+                                t1 &= bpa
+                                bpa -= t1
+                                t1 = bpa
+                                t1 += a2
+                                mem64[t0] = t1
+                                // Program newly assigned PA into BAR register(s)
+                                a0 = bpa
+                                movi @t0, 0xffffffff
+                                a0 &= t0
+                                mem64[stack + frame.olo] = a0
+                                a0 = bpa
+                                a0 >>= 32
+                                mem64[stack + frame.ohi] = a0
+                            end
+                        end
+                    end
+
+                    // Restore BAR low (and high if 64-bit)
+                    a0 := bdf
+                    a1 = bi
+                    a1 <<= 2
+                    a1 += 0x10
+                    a2 = mem64[stack + frame.olo]
+                    invoke pci_cfg_write32
+                    t1 = mem64[stack + frame.bfl]
+                    t1 &= 2
+                    if t1 ~= 0 then
+                        a0 := bdf
+                        a1 = bi
+                        a1 <<= 2
+                        a1 += 0x14
+                        a2 = mem64[stack + frame.ohi]
+                        invoke pci_cfg_write32
+                    end
+
+                    a0 = rec
+                    a0 += PciRawRec.bar_pa
+                    mem64[a0 + bi * 8] = bpa
+                    a0 = rec
+                    a0 += PciRawRec.bar_size
+                    t0 = mem64[stack + frame.bsz]
+                    mem64[a0 + bi * 8] = t0
+                    a0 = rec
+                    a0 += PciRawRec.bar_flags
+                    t0 = mem64[stack + frame.bfl]
+                    mem32[a0 + bi * 4] = t0:32
+
+                    t0 &= 2
+                    if t0 ~= 0 then
+                        bi += 2
+                    else
+                        bi += 1
+                    end
+                end
+
+                // Restore PCI Command register
+                a0 := bdf
+                a1 = 0x04
+                a2 = mem64[stack + frame.ocmd]
+                invoke pci_cfg_write32
+
+                // Probe PCI reset capabilities (FLR / PM D3hot->D0)
+                a0 = bdf
+                a0 >>= 8
+                a0 &= 0xff
+                a1 = bdf
+                a1 >>= 3
+                a1 &= 0x1f
+                a2 = bdf
+                a2 &= 7
+                invoke dev_probe_pci_reset_caps_locked
+                mem32[rec + PciRawRec.reset_caps] = r0:32
+                t0 = r1
+                t0 &= 0xffff
+                mem16[rec + PciRawRec.flr_cap_off] = t0
+                t0 = r1
+                t0 >>= 16
+                t0 &= 0xffff
+                mem16[rec + PciRawRec.pm_cap_off] = t0
+
+                // Link any kernel driver DevRec already owning this BDF
+                addr @t0, dev_count
+                bi:32 = mem32[t0]
+                if bi >=u MAX_DEV_SLOTS then
+                    bi = MAX_DEV_SLOTS - 1
+                end
+                bpa = 1
+                while bpa <=u bi do
+                    t0 := bpa
+                    invoke dev_slot
+                    t1:32 = mem32[t0 + DevRec.in_use]
+                    if t1:32 ~= 0 then
+                        t1:32 = mem32[t0 + DevRec.kind]
+                        if t1:32 ~= devt.DEV_KIND_PCI_RAW then
+                            t1:32 = mem32[t0 + DevRec.bdf]
+                            if t1:32 == bdf:32 then
+                                mem32[rec + PciRawRec.kernel_didx] = bpa:32
+                                t1:32 = mem32[t0 + DevRec.irq_mode]
+                                if t1:32 ~= 0 then
+                                    a0 = t1
+                                    a0 >>= 8
+                                    a0 &= 0xff
+                                    mem32[rec + PciRawRec.irq_vec] = a0:32
+                                    t1 &= 4
+                                    if t1 ~= 0 then
+                                        a0 = 1
+                                        mem32[rec + PciRawRec.irq_is_level] = a0:32
+                                    end
+                                end
+                                break
+                            end
+                        end
+                    end
+                    bpa += 1
+                end
+            .done:
+            end
+            ret
+        end
+
+    // pci_raw_cfg_write_mediated_locked(arg0=rec_ptr, arg1=reg_off, arg2=val32) -> ret0=err
+    // Mediated PCI config write: allows safe Command/Status & non-MSI/MSI-X device caps; blocks BAR/ROM/MSI corruption!
+    align 4
+    contract pci_raw_cfg_write_mediated_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 160
+        stack_net 0
+    end
+    pci_raw_cfg_write_mediated_locked:
+        do
+            let in_rec @ abi.arg0, in_off @ abi.arg1, in_val @ abi.arg2
+            let rec @ abi.s0, roff @ abi.s1, val @ abi.s2, bdf @ abi.s3, cap @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            t0 = in_off
+            t0 &= 3
+            if t0 ~= 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+            if in_off >=u 256 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(hops: u64, vis_lo: u64, vis_hi: u64), align 16
+                rec = in_rec
+                roff = in_off
+                val = in_val
+                bdf:32 = mem32[rec + PciRawRec.bdf]
+
+                if roff == 0x04 then
+                    // Mediated Command/Status write: preserve IO_SPACE & reserved bits; mediate BUS_MASTER!
+                    a0 := bdf
+                    a1 = 0x04
+                    invoke pci_cfg_read32
+                    cap := r0                           // save cur command/status across cross-target alias
+                    t0 = cap
+                    t0 &= 4
+                    t1 = val
+                    t1 &= 4
+                    if t0 ~= t1 then
+                        // Reject BUS_MASTER mutation while a kernel driver still owns this BDF!
+                        a0:32 = mem32[rec + PciRawRec.kernel_didx]
+                        if a0:32 ~= 0 then
+                            a0:32 = mem32[rec + PciRawRec.claimed_raw]
+                            if a0:32 == 0 then
+                                r0 = err.ERR_BUSY
+                                goto .done
+                            end
+                        end
+                    end
+                    movi @t0, 0x0000fae9                // preserve low 16 bits outside safe writable mask 0x0516
+                    cap &= t0
+                    movi @t1, 0xffff0516                // MEM|BM|MWI|SERR|INTX_DIS + W1C status bits
+                    a2 = val
+                    a2 &= t1
+                    a2 |= cap
+                    a0 := bdf
+                    a1 = 0x04
+                    invoke pci_cfg_write32
+                    r0 = err.OK
+                    goto .done
+                end
+
+                // Block raw BAR / ROM / Header / IRQ-line overwrites (< 0x40)
+                if roff <u 0x40 then
+                    r0 = err.ERR_ACCESS
+                    goto .done
+                end
+
+                // Walk PCI capability list to block MSI (0x05) & MSI-X (0x11) table/register corruption
+                a0 := bdf
+                a1 = 0x04
+                invoke pci_cfg_read32
+                t0 = r0
+                t0 &= (1 << 20)
+                if t0 ~= 0 then
+                    a0 := bdf
+                    a1 = 0x34
+                    invoke pci_cfg_read32
+                    cap = r0
+                    cap &= 0xfc
+                    t0 = 0
+                    mem64[stack + frame.vis_lo] = t0
+                    mem64[stack + frame.vis_hi] = t0
+                    t0 = 48
+                    mem64[stack + frame.hops] = t0
+                    while cap >=u 0x40 do
+                        t0 = mem64[stack + frame.hops]
+                        if t0 == 0 then
+                            break
+                        end
+                        t0 -= 1
+                        mem64[stack + frame.hops] = t0
+                        t0 = cap
+                        t0 >>= 2
+                        if t0 <u 32 then
+                            addr @t1, bit32_lut
+                            t1:32 = mem32[t1 + t0 * 4]
+                            a0 = mem64[stack + frame.vis_lo]
+                            a1 = a0
+                            a1 &= t1
+                            if a1 ~= 0 then
+                                break
+                            end
+                            a0 |= t1
+                            mem64[stack + frame.vis_lo] = a0
+                        else
+                            t0 -= 32
+                            addr @t1, bit32_lut
+                            t1:32 = mem32[t1 + t0 * 4]
+                            a0 = mem64[stack + frame.vis_hi]
+                            a1 = a0
+                            a1 &= t1
+                            if a1 ~= 0 then
+                                break
+                            end
+                            a0 |= t1
+                            mem64[stack + frame.vis_hi] = a0
+                        end
+                        a0 := bdf
+                        a1 := cap
+                        invoke pci_cfg_read32
+                        t0 = r0
+                        t0 &= 0xff                      // cap_id
+                        if t0 == 0x05 then
+                            // MSI capability (up to 24 bytes)
+                            t1 = cap
+                            t1 += 24
+                            if roff >=u cap then
+                                if roff <u t1 then
+                                    r0 = err.ERR_ACCESS
+                                    goto .done
+                                end
+                            end
+                        elseif t0 == 0x11 then
+                            // MSI-X capability (12 bytes)
+                            t1 = cap
+                            t1 += 12
+                            if roff >=u cap then
+                                if roff <u t1 then
+                                    r0 = err.ERR_ACCESS
+                                    goto .done
+                                end
+                            end
+                        end
+                        cap = r0
+                        cap >>= 8
+                        cap &= 0xfc
+                    end
+                end
+
+                a0 := bdf
+                a1 := roff
+                a2 := val
+                invoke pci_cfg_write32
+                r0 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // pci_raw_release_owner_locked(arg0=sidx) — releases any exclusive raw PCIe claim held by closing DevSession sidx
+    align 4
+    contract pci_raw_release_owner_locked
+        inputs    abi.arg0
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 128
+        stack_net 0
+    end
+    pci_raw_release_owner_locked:
+        do
+            let in_sidx @ abi.arg0
+            let sidx @ abi.s0, i @ abi.s1, cnt @ abi.s2, rec @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                sidx = in_sidx
+                addr @t0, pci_raw_count
+                cnt:32 = mem32[t0]
+                if cnt >u MAX_PCI_RAW then
+                    cnt = MAX_PCI_RAW
+                end
+                i = 0
+                while i <u cnt do
+                    t0 := i
+                    invoke pci_raw_slot
+                    rec := t0
+                    t1:32 = mem32[rec + PciRawRec.claimed_raw]
+                    if t1:32 ~= 0 then
+                        t1:32 = mem32[rec + PciRawRec.owner_sidx]
+                        if t1:32 == sidx:32 then
+                            // Quiesce DMA (clear BUS_MASTER) and silence INTx (set INTX_DISABLE)
+                            a0:32 = mem32[rec + PciRawRec.bdf]
+                            a1 = 0x04
+                            invoke pci_cfg_read32
+                            a2 := r0
+                            movi @t0, 0xfffffffb
+                            a2 &= t0
+                            a2 |= (1 << 10)
+                            a0:32 = mem32[rec + PciRawRec.bdf]
+                            a1 = 0x04
+                            invoke pci_cfg_write32
+
+                            // Unmask shared GIC SPI if this dead raw session left it masked
+                            t0:32 = mem32[rec + PciRawRec.irq_masked]
+                            if t0:32 ~= 0 then
+                                t0:32 = mem32[rec + PciRawRec.irq_is_level]
+                                if t0:32 ~= 0 then
+                                    t0 = DEV_IS_ARM64
+                                    if t0 ~= 0 then
+                                        a0:32 = mem32[rec + PciRawRec.irq_vec]
+                                        a1 = 0
+                                        invoke irq.irq_mask_spi
+                                    end
+                                end
+                            end
+                            t0 = 0
+                            mem32[rec + PciRawRec.irq_masked] = t0:32
+                            mem32[rec + PciRawRec.claimed_raw] = t0:32
+                            mem32[rec + PciRawRec.owner_sidx] = t0:32
+                        end
+                    end
+                    i += 1
+                end
+            end
+            ret
+        end
+
+    // pci_raw_claim_locked(arg0=rec_ptr, arg1=raw_didx, arg2=sidx, cpu) -> (ret0=irq_vec, ret1=err)
+    // Detaches any kernel driver on this BDF, quiesces/resets hardware, routes IRQ, and grants exclusive raw ownership.
+    align 4
+    contract pci_raw_claim_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2, cpu
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 736
+        stack_net 0
+    end
+    pci_raw_claim_locked:
+        do
+            let in_rec @ abi.arg0, in_rdidx @ abi.arg1, in_sidx @ abi.arg2
+            let rec @ abi.s0, rdidx @ abi.s1, sidx @ abi.s2, bdf @ abi.s3, kdr @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
+                rec = in_rec
+                rdidx = in_rdidx
+                sidx = in_sidx
+                bdf:32 = mem32[rec + PciRawRec.bdf]
+
+                t0:32 = mem32[rec + PciRawRec.claimed_raw]
+                if t0:32 ~= 0 then
+                    t1:32 = mem32[rec + PciRawRec.owner_sidx]
+                    if t1:32 ~= sidx:32 then
+                        r0 = 0
+                        r1 = err.ERR_BUSY
+                        goto .done
+                    end
+                    r0:32 = mem32[rec + PciRawRec.irq_vec]
+                    r1 = err.OK
+                    goto .done
+                end
+
+                // 1. Atomically detach any kernel driver owning this BDF
+                t0:32 = mem32[rec + PciRawRec.kernel_didx]
+                if t0:32 ~= 0 then
+                    invoke dev_slot
+                    kdr := t0
+                    t1:32 = mem32[kdr + DevRec.in_use]
+                    if t1:32 ~= 0 then
+                        t1:32 = mem32[kdr + DevRec.offlined]
+                        if t1:32 == 0 then
+                            // Invalidate active kernel leases
+                            t1 = mem64[kdr + DevRec.lease_epoch]
+                            t1 += 1
+                            mem64[kdr + DevRec.lease_epoch] = t1
+                            // Halt VirtIO DMA if VirtIO-backed
+                            t1 = mem64[kdr + DevRec.common_va]
+                            if t1 ~= 0 then
+                                a0 = t1
+                                a0 += 0x14
+                                a1 = 0
+                                invoke mmio.mmio_write8
+                                movi @a2, 100000
+                                while a2 ~= 0 do
+                                    a0 = mem64[kdr + DevRec.common_va]
+                                    a0 += 0x14
+                                    invoke mmio.mmio_read8
+                                    if r0 == 0 then
+                                        break
+                                    end
+                                    invoke atom.spin_hint
+                                    a2 -= 1
+                                end
+                            end
+                            // Silence kernel ISR drain & mark kernel DevRec detached
+                            t1 = 0
+                            mem64[kdr + DevRec.isr_va] = t1
+                            t1 = 1
+                            mem32[kdr + DevRec.offlined] = t1:32
+                            // Clear bare-metal online flags if detached device was NVMe / e1000e
+                            t0:32 = mem32[kdr + DevRec.kind]
+                            t1:32 = mem32[kdr + DevRec.backend]
+                            if t0:32 == devt.DEV_KIND_BLK then
+                                if t1:32 == BLK_BACKEND_NVME then
+                                    addr @a0, nvme_online
+                                    a1 = 0
+                                    mem32[a0] = a1:32
+                                end
+                            elseif t0:32 == devt.DEV_KIND_NET then
+                                if t1:32 == NET_BACKEND_E1000E then
+                                    addr @a0, e1000e_online
+                                    a1 = 0
+                                    mem32[a0] = a1:32
+                                end
+                            end
+                        end
+                    end
+                end
+
+                // 2. Run hardware quiesce & reset ladder on raw_didx (FLR / PM D3hot->D0 + BAR restore)
+                a0 := rdidx
+                a1 = 0
+                invoke dev_quiesce_reset_locked
+                if r0 ~= err.OK then
+                    r1 := r0
+                    r0 = 0
+                    goto .done
+                end
+
+                // 3. Route PCI IRQ (MSI/MSI-X on x86_64; GIC SPI on aarch64) if not already routed
+                t0:32 = mem32[rec + PciRawRec.irq_vec]
+                if t0:32 == 0 then
+                    addr @t0, pci_next_msi_vec
+                    a1:32 = mem32[t0]
+                    if a1 <u tt.VEC_PCI_MSI_BASE_X64 then
+                        a1 = tt.VEC_PCI_MSI_BASE_X64
+                    end
+                    t1 = a1
+                    t1 += 1
+                    if t1 >u tt.VEC_EXT_MAX_X64 then
+                        t1 = tt.VEC_PCI_MSI_BASE_X64
+                    end
+                    mem32[t0] = t1:32
+                    a0 := bdf
+                    a2 = 0
+                    a3 = 0
+                    invoke pci_setup_interrupt
+                    if r0 ~= 0 then
+                        t0 = r0
+                        t0 >>= 8
+                        t0 &= 0xff
+                        mem32[rec + PciRawRec.irq_vec] = t0:32
+                        t1 = r0
+                        t1 &= 4
+                        if t1 ~= 0 then
+                            t0 = 1
+                            mem32[rec + PciRawRec.irq_is_level] = t0:32
+                        end
+                    end
+                end
+
+                // 4. Mark exclusive raw ownership
+                t0 = 1
+                mem32[rec + PciRawRec.claimed_raw] = t0:32
+                mem32[rec + PciRawRec.owner_sidx] = sidx:32
+                t0 = 0
+                mem32[rec + PciRawRec.irq_masked] = t0:32
+                r0:32 = mem32[rec + PciRawRec.irq_vec]
+                r1 = err.OK
+            .done:
             end
             ret
         end
@@ -2859,6 +3648,9 @@ region text
                                 a1 := vd
                                 invoke baremetal_probe_pci
                             end
+                            a0 = mem64[stack + frame.bdf_s]
+                            a1 := vd
+                            invoke pci_raw_record_endpoint
                         .next_fn:
                             t0 = mem64[stack + frame.fn_i]
                             t0 += 1
@@ -3935,6 +4727,8 @@ region text
                                         a0 = 0
                                         mem32[t1] = a0:32
                                     end
+                                    a0 := i
+                                    invoke pci_raw_release_owner_locked
                                 end
                             end
                         end
@@ -4029,6 +4823,8 @@ region text
                                     if a0:32 == oidx:32 then
                                         mem32[t0] = t1:32
                                     end
+                                    a0 := oidx
+                                    invoke pci_raw_release_owner_locked
                                 end
                             end
                         end
@@ -4669,6 +5465,61 @@ region text
                     end
                 end
 
+                // 2c. Userspace raw PCIe microdriver IRQ delivery -> Port SIG_READABLE wakeup (0% Idle CPU!)
+                addr @t0, pci_raw_count
+                cnt:32 = mem32[t0]
+                if cnt >u MAX_PCI_RAW then
+                    cnt = MAX_PCI_RAW
+                end
+                idx = 0
+                while idx <u cnt do
+                    t0 := idx
+                    invoke pci_raw_slot
+                    t1:32 = mem32[t0 + PciRawRec.claimed_raw]
+                    if t1:32 ~= 0 then
+                        t1:32 = mem32[t0 + PciRawRec.irq_vec]
+                        if t1:32 ~= 0 then
+                            if t1:32 == vec:32 then
+                                a0:32 = mem32[t0 + PciRawRec.irq_count]
+                                a0:32 += 1
+                                mem32[t0 + PciRawRec.irq_count] = a0:32
+                                a1:32 = mem32[t0 + PciRawRec.irq_is_level]
+                                if a1:32 ~= 0 then
+                                    a2 = 1
+                                    mem32[t0 + PciRawRec.irq_masked] = a2:32
+                                    a2 = DEV_IS_ARM64
+                                    if a2 ~= 0 then
+                                        a0 := vec
+                                        a1 = 1
+                                        invoke irq.irq_mask_spi
+                                    else
+                                        a0:32 = mem32[t0 + PciRawRec.bdf]
+                                        a1 = 0x04
+                                        invoke pci_cfg_read32
+                                        a2 := r0
+                                        a2 |= (1 << 10)
+                                        t0 := idx
+                                        invoke pci_raw_slot
+                                        a0:32 = mem32[t0 + PciRawRec.bdf]
+                                        a1 = 0x04
+                                        invoke pci_cfg_write32
+                                    end
+                                end
+                                t0 := idx
+                                invoke pci_raw_slot
+                                a1:32 = mem32[t0 + PciRawRec.owner_sidx]
+                                if a1:32 ~= 0 then
+                                    a0 = typ.OBJ_DEVICE
+                                    a2 = ipc.SIG_READABLE
+                                    invoke core.core_ipc_notify_locked
+                                    woke = 1
+                                end
+                            end
+                        end
+                    end
+                    idx += 1
+                end
+
                 // 3. Hardware UART RX IRQ (COM1 IRQ4 vec 52 on x86_64; PL011 SPI 33 on aarch64)
                 if vec == DEV_UART_IRQ_ID then
                     invoke serial.serial_ack_rx_irq
@@ -4698,8 +5549,9 @@ region text
                 end
 
                 // Wake any blocked Port waiters & nudge local/peer schedulers
-                woke = r0
-                woke >>= 32                             // net_woke
+                t1 = r0
+                t1 >>= 32                               // net_woke
+                woke |= t1
                 movi @t0, 0xffffffff
                 r0 &= t0                                // in_sidx
                 if r0 ~= 0 then
@@ -4812,6 +5664,15 @@ region text
                     goto .unpin_vmo_err
                 end
                 didx := r0                              // DevSession index
+
+                // Reject VMO_KIND_MMIO: userspace may never pin an MMIO BAR as a DMA buffer!
+                a0 := vidx
+                invoke core.core_vmo_flags
+                if r1 == mm.VMO_KIND_MMIO then
+                    t0 = err.ERR_INVAL
+                    mem64[stack + frame.slot_s] = t0
+                    goto .unpin_vmo_err
+                end
 
                 // Inspect VmObj backing PA array & verify range [st_p, st_p+np) <= page_count!
                 a0 := vidx
@@ -5105,7 +5966,50 @@ region text
                 a0 = 0
                 a1 = flg
                 a1 &= 0xff
-                if a1 == 0 then
+                if dk == devt.DEV_KIND_PCI_RAW then
+                    // Open ordinal-th discovered PCIe endpoint from pci_raw_pool, lazily allocating its DevRec!
+                    addr @t0, pci_raw_count
+                    t1:32 = mem32[t0]
+                    if a1 <u t1 then
+                        t0 := a1
+                        invoke pci_raw_slot
+                        sidx := t0                      // PciRawRec*
+                        a0:32 = mem32[sidx + PciRawRec.raw_didx]
+                        if a0:32 == 0 then
+                            a0 = devt.DEV_KIND_PCI_RAW
+                            invoke dev_alloc_static_slot
+                            if r0 == 0 then
+                                dk = err.ERR_OOM
+                                goto .rel_err
+                            end
+                            // Populate DevRec for SYS_DEV_QUERY & reset ladder!
+                            a0 := r0                    // didx
+                            mem32[sidx + PciRawRec.raw_didx] = a0:32
+                            t0:32 = mem32[sidx + PciRawRec.vendor_dev]
+                            mem32[r1 + DevRec.vendor_dev] = t0:32
+                            t0:32 = mem32[sidx + PciRawRec.bdf]
+                            mem32[r1 + DevRec.bdf] = t0:32
+                            t0:32 = mem32[sidx + PciRawRec.class_rev]
+                            mem32[r1 + DevRec.aux0] = t0:32
+                            t0:32 = mem32[sidx + PciRawRec.reset_caps]
+                            mem32[r1 + DevRec.aux1] = t0:32
+                            mem32[r1 + DevRec.reset_caps] = t0:32
+                            t0 = mem16[sidx + PciRawRec.flr_cap_off]
+                            mem16[r1 + DevRec.flr_cap_off] = t0
+                            t0 = mem16[sidx + PciRawRec.pm_cap_off]
+                            mem16[r1 + DevRec.pm_cap_off] = t0
+                            t0 = flg
+                            t0 &= 0xff
+                            mem32[r1 + DevRec.backend] = t0:32
+                            sidx := r1                  // save DevRec* across plat_get_info
+                            a2 := a0                    // save didx
+                            invoke plat.plat_get_info
+                            t0:32 = mem32[r0 + pt.PlatformInfo.iommu_flags]
+                            mem32[sidx + DevRec.aux2] = t0:32
+                            a0 := a2
+                        end
+                    end
+                elseif a1 == 0 then
                     match dk
                     when devt.DEV_KIND_BLK then
                         addr @t0, dev_blk_idx
@@ -5334,6 +6238,8 @@ end
                 a2 = typ.RIGHT_CONTROL
                 if op == devt.DEV_OP_QUERY_RESET_CAPS then
                     a2 = typ.RIGHT_INSPECT
+                elseif op == devt.DEV_OP_DMABUF_IOVA then
+                    movi @a2, typ.RIGHT_DMA
                 end
                 invoke core.core_handle_resolve_cur
                 t0 = err.ERR_ACCESS
@@ -5365,7 +6271,7 @@ end
                     end
                 end
 
-                // Pre-resolve VmObj handle BEFORE taking dev_lock(2) (strict lock order: core(1) < dev(2)!)
+                // Pre-resolve VmObj/DmaBuf handle BEFORE taking dev_lock(2) (strict lock order: core(1) < dev(2)!)
                 if op == devt.DEV_OP_PRESENT_IMPORT_BACKING then
                     a0 := ca0
                     a1 = typ.OBJ_VMOBJ
@@ -5380,6 +6286,16 @@ end
                     invoke core.core_vmo_ref_inc
                     invoke core.core_cur_proc_job_idx
                     ca1 := r0                           // capture importing proc idx (unused for IMPORT_BACKING)
+                elseif op == devt.DEV_OP_DMABUF_IOVA then
+                    a0 := ca0
+                    a1 = typ.OBJ_DMABUF
+                    movi @a2, typ.RIGHT_DMA
+                    invoke core.core_handle_resolve_cur
+                    if r1 ~= err.OK then
+                        r0 = 0
+                        goto .done
+                    end
+                    mem64[stack + frame.aux_s] = r0
                 end
 
                 invoke dev_lock_take
@@ -5408,6 +6324,8 @@ end
                     a1 = devt.DEV_KIND_NET
                 when devt.DEV_OP_BLK_SCOPE then
                     a1 = devt.DEV_KIND_BLK
+                when devt.DEV_OP_PCI_CFG_READ, devt.DEV_OP_PCI_CFG_WRITE, devt.DEV_OP_PCI_BAR_INFO, devt.DEV_OP_PCI_MAP_BAR, devt.DEV_OP_PCI_IRQ_ACK, devt.DEV_OP_DMABUF_IOVA, devt.DEV_OP_PCI_CLAIM_RAW then
+                    a1 = devt.DEV_KIND_PCI_RAW
                 end
                 if a1 ~= 0 then
                     if a0 ~= a1 then
@@ -5700,6 +6618,221 @@ end
                         mem64[stack + frame.res_v] = r0
                         goto .rel_ok
                     end
+                when devt.DEV_OP_PCI_CFG_READ then
+                    // ca0 = reg_off (4B-aligned < 256) -> (val32, OK)
+                    t0 = ca0
+                    t0 &= 3
+                    if t0 ~= 0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    elseif ca0 >=u 256 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    else
+                        a0:32 = mem32[t1 + DevRec.bdf]
+                        a1 := ca0
+                        invoke pci_cfg_read32
+                        mem64[stack + frame.res_v] = r0
+                        goto .rel_ok
+                    end
+                when devt.DEV_OP_PCI_CFG_WRITE then
+                    // ca0 = (val32 << 32) | reg_off (mediated PCI config write)
+                    t0:32 = mem32[t1 + DevRec.backend]
+                    invoke pci_raw_slot
+                    a0 := t0
+                    a1 = ca0
+                    movi @t0, 0xffffffff
+                    a1 &= t0
+                    a2 = ca0
+                    a2 >>= 32
+                    invoke pci_raw_cfg_write_mediated_locked
+                    mem64[stack + frame.res_e] = r0
+                when devt.DEV_OP_PCI_BAR_INFO then
+                    // ca0 = bar_idx (0..5), ca1 = 0:size / 1:flags -> (val, OK) or ERR_NOT_FOUND
+                    if ca0 >=u 6 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    elseif ca1 >u 1 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    else
+                        t0:32 = mem32[t1 + DevRec.backend]
+                        invoke pci_raw_slot
+                        t1 := t0
+                        t1 += PciRawRec.bar_size
+                        a0 = mem64[t1 + ca0 * 8]
+                        if a0 == 0 then
+                            t1 = err.ERR_NOT_FOUND
+                            mem64[stack + frame.res_e] = t1
+                        elseif ca1 == 0 then
+                            mem64[stack + frame.res_v] = a0
+                            goto .rel_ok
+                        else
+                            t1 := t0
+                            t1 += PciRawRec.bar_flags
+                            a0:32 = mem32[t1 + ca0 * 4]
+                            mem64[stack + frame.res_v] = a0
+                            goto .rel_ok
+                        end
+                    end
+                when devt.DEV_OP_PCI_MAP_BAR then
+                    // ca0 = bar_idx (0..5), ca1 = flags (bit0=WC_HINT); mint VMO_KIND_MMIO handle AFTER dev_lock_release!
+                    if ca0 >=u 6 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    elseif ca1 >u 1 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    else
+                        t0:32 = mem32[t1 + DevRec.backend]
+                        invoke pci_raw_slot
+                        t1 := t0
+                        t1 += PciRawRec.bar_size
+                        a0 = mem64[t1 + ca0 * 8]
+                        if a0 == 0 then
+                            t1 = err.ERR_NOT_FOUND
+                            mem64[stack + frame.res_e] = t1
+                        else
+                            t1 := t0
+                            t1 += PciRawRec.bar_flags
+                            a1:32 = mem32[t1 + ca0 * 4]
+                            a1 &= 1
+                            if a1 ~= 0 then
+                                t1 = err.ERR_UNSUPPORTED
+                                mem64[stack + frame.res_e] = t1
+                            else
+                                t1 := t0
+                                t1 += PciRawRec.bar_pa
+                                a1 = mem64[t1 + ca0 * 8]
+                                a2 = a1
+                                a2 &= typ.PAGE_OFFSET_MASK
+                                if a1 == 0 then
+                                    t1 = err.ERR_INVAL
+                                    mem64[stack + frame.res_e] = t1
+                                elseif a2 ~= 0 then
+                                    t1 = err.ERR_INVAL
+                                    mem64[stack + frame.res_e] = t1
+                                else
+                                    // Round BAR size up to 4 KiB page multiple (capped at 64 MiB)
+                                    movi @t1, typ.PAGE_OFFSET_MASK
+                                    a0 += t1
+                                    a0 &= ~typ.PAGE_OFFSET_MASK
+                                    movi @t1, 0x04000000
+                                    if a0 >u t1 then
+                                        t1 = err.ERR_RANGE
+                                        mem64[stack + frame.res_e] = t1
+                                    else
+                                        addr_stack @t1, frame.tmp
+                                        mem64[t1 + 0] = a1          // bar_pa
+                                        mem64[t1 + 8] = a0          // map_sz
+                                        a2 = 0
+                                        if ca1 ~= 0 then
+                                            a2 = mm.VMO_F_MMIO_WC
+                                        end
+                                        mem64[t1 + 16] = a2         // vmo_flags
+                                        goto .rel_ok
+                                    end
+                                end
+                            end
+                        end
+                    end
+                when devt.DEV_OP_PCI_IRQ_ACK then
+                    // Unmask level-triggered INTx/SPI after userspace cleared device ISR -> (irq_count, OK)
+                    t0:32 = mem32[t1 + DevRec.backend]
+                    invoke pci_raw_slot
+                    a3 := t0
+                    t1:32 = mem32[a3 + PciRawRec.irq_masked]
+                    if t1:32 ~= 0 then
+                        t1 = 0
+                        mem32[a3 + PciRawRec.irq_masked] = t1:32
+                        t1:32 = mem32[a3 + PciRawRec.irq_is_level]
+                        if t1:32 ~= 0 then
+                            t1 = DEV_IS_ARM64
+                            if t1 ~= 0 then
+                                a0:32 = mem32[a3 + PciRawRec.irq_vec]
+                                a1 = 0
+                                invoke irq.irq_mask_spi
+                            else
+                                a0:32 = mem32[a3 + PciRawRec.bdf]
+                                a1 = 0x04
+                                invoke pci_cfg_read32
+                                a2 := r0
+                                movi @t0, 0xfffffbff
+                                a2 &= t0
+                                a0:32 = mem32[a3 + PciRawRec.bdf]
+                                a1 = 0x04
+                                invoke pci_cfg_write32
+                            end
+                        end
+                    end
+                    t0:32 = mem32[a3 + PciRawRec.irq_count]
+                    mem64[stack + frame.res_v] = t0
+                    goto .rel_ok
+                when devt.DEV_OP_DMABUF_IOVA then
+                    // frame.aux_s = dmabuf_idx, ca1 = page_index -> (iova_pa, OK)
+                    t0 = mem64[stack + frame.aux_s]
+                    if t0 == 0 then
+                        t1 = err.ERR_BAD_HANDLE
+                        mem64[stack + frame.res_e] = t1
+                    elseif t0 >=u MAX_DMABUFS then
+                        t1 = err.ERR_BAD_HANDLE
+                        mem64[stack + frame.res_e] = t1
+                    else
+                        invoke dmabuf_slot
+                        a3 := t0                        // DmaBufRec*
+                        a0:32 = mem32[a3 + DmaBufRec.in_use]
+                        if a0:32 == 0 then
+                            t1 = err.ERR_BAD_HANDLE
+                            mem64[stack + frame.res_e] = t1
+                        else
+                            a0:32 = mem32[a3 + DmaBufRec.quarantined]
+                            if a0:32 ~= 0 then
+                                t1 = err.ERR_DEVICE_LOST
+                                mem64[stack + frame.res_e] = t1
+                            else
+                                a0:32 = mem32[a3 + DmaBufRec.pinned]
+                                if a0:32 == 0 then
+                                    t1 = err.ERR_INVAL
+                                    mem64[stack + frame.res_e] = t1
+                                else
+                                    // Verify DmaBuf is bound to THIS DEV_KIND_PCI_RAW device!
+                                    t0 := sidx
+                                    invoke session_slot
+                                    a0:32 = mem32[t0 + DevSession.dev_idx]
+                                    a1:32 = mem32[a3 + DmaBufRec.dev_idx]
+                                    if a0:32 ~= a1:32 then
+                                        t1 = err.ERR_ACCESS
+                                        mem64[stack + frame.res_e] = t1
+                                    else
+                                        a0:32 = mem32[a3 + DmaBufRec.num_pages]
+                                        if ca1 >=u a0 then
+                                            t1 = err.ERR_RANGE
+                                            mem64[stack + frame.res_e] = t1
+                                        else
+                                            a0 = mem64[a3 + DmaBufRec.start_page]
+                                            a0 += ca1
+                                            a1 = mem64[a3 + DmaBufRec.pages_pa_va]
+                                            a2 = mem64[a1 + a0 * 8]
+                                            mem64[stack + frame.res_v] = a2
+                                            goto .rel_ok
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                when devt.DEV_OP_PCI_CLAIM_RAW then
+                    // Detach kernel driver on BDF, quiesce/reset hardware, route IRQ & claim exclusive raw ownership!
+                    t0:32 = mem32[t1 + DevRec.backend]
+                    invoke pci_raw_slot
+                    a0 := t0
+                    t0 := sidx
+                    invoke session_slot
+                    a1:32 = mem32[t0 + DevSession.dev_idx]
+                    a2 := sidx
+                    invoke pci_raw_claim_locked
+                    mem64[stack + frame.res_v] = r0
+                    mem64[stack + frame.res_e] = r1
                 end
                 goto .rel
 
@@ -5731,6 +6864,19 @@ end
                     goto .done
                 end
                 match op
+                when devt.DEV_OP_PCI_MAP_BAR then
+                    invoke core.core_cur_proc_job_idx
+                    a0 := r0
+                    addr_stack @t0, frame.tmp
+                    a1 = mem64[t0 + 0]
+                    a2 = mem64[t0 + 8]
+                    a3 = mem64[t0 + 16]
+                    invoke core.core_grant_mmio_vmo
+                    if r1 ~= err.OK then
+                        r0 = 0
+                        goto .done
+                    end
+                    mem64[stack + frame.res_v] = r0
                 when devt.DEV_OP_RNG_READ then
                     a0 := ca0
                     addr_stack @a1, frame.tmp
@@ -6928,11 +8074,14 @@ end
                 end
                 t0 = mem64[stack + frame.inj]
                 if t0 == 0 then
-                    // Live hardware re-init requires a kernel-managed VirtIO common_va; refuse otherwise (fail closed)
-                    t1 = mem64[dr + DevRec.common_va]
-                    if t1 == 0 then
-                        r0 = err.ERR_UNSUPPORTED
-                        goto .done
+                    // Live hardware re-init requires a kernel-managed VirtIO common_va OR DEV_KIND_PCI_RAW!
+                    t1:32 = mem32[dr + DevRec.kind]
+                    if t1:32 ~= devt.DEV_KIND_PCI_RAW then
+                        t1 = mem64[dr + DevRec.common_va]
+                        if t1 == 0 then
+                            r0 = err.ERR_UNSUPPORTED
+                            goto .done
+                        end
                     end
                 end
 
@@ -6954,6 +8103,21 @@ end
                 end
 
                 bdf:32 = mem32[dr + DevRec.bdf]
+
+                // For DEV_KIND_PCI_RAW, quiesce DMA (clear BUS_MASTER) & silence INTx before FLR/PM reset!
+                t0:32 = mem32[dr + DevRec.kind]
+                if t0:32 == devt.DEV_KIND_PCI_RAW then
+                    a0 := bdf
+                    a1 = 0x04
+                    invoke pci_cfg_read32
+                    a2 := r0
+                    movi @t0, 0xfffffffb
+                    a2 &= t0
+                    a2 |= (1 << 10)
+                    a0 := bdf
+                    a1 = 0x04
+                    invoke pci_cfg_write32
+                end
 
                 // 2. Ladder Step 1: Device-Native Soft Reset (VirtIO STATUS = 0 + readback == 0 <= 50 ms)
                 t0 = rcaps
@@ -7220,7 +8384,12 @@ end
                 end
 
             .reinit:
-                // 4. Clean post-reset VirtIO re-initialization
+                // 4. Clean post-reset VirtIO re-initialization (skip for DEV_KIND_PCI_RAW: userspace owns re-init!)
+                t0:32 = mem32[dr + DevRec.kind]
+                if t0:32 == devt.DEV_KIND_PCI_RAW then
+                    r0 = err.OK
+                    goto .done
+                end
                 a0 := dr
                 invoke virtio_reinit_locked
                 if r0 ~= err.OK then
@@ -7791,6 +8960,611 @@ end
                     res = -421
                     goto .done
                 end
+            .done:
+                r0 := res
+            end
+            ret
+        end
+
+    // ---- Wave B1 Kernel Test Entrypoints (called by --ktest=update) ----
+    // dev_test_iommu_and_mmio_vmo(arg0=boot_va, cpu) -> ret0=OK or negative failure code
+    // Proves:
+    //   1. PlatformInfo IOMMU probe invariants are consistent
+    //   2. Kernel-only VMO_KIND_MMIO allocates 0 PMM pages
+    //   3. VM_PROT_EXEC, seal_exec, futex, and dmabuf_create ALL fail closed on VMO_KIND_MMIO
+    //   4. MEM_ATTR_UC user mapping passes vmm_audit_wx_and_hhdm (0 RWX pages)
+    //   5. Clean unmap + close + reap frees 0 backing PMM pages (no PMM corruption)
+    align 4
+    contract dev_test_iommu_and_mmio_vmo
+        inputs    abi.arg0, cpu
+        outputs   abi.ret0
+        clobbers  abi.volatile_gp, flags
+        stack_max 832
+        stack_net 0
+    end
+    dev_test_iommu_and_mmio_vmo:
+        do
+            let in_boot @ abi.arg0
+            let boot @ abi.s0, mmio_h @ abi.s1, dev_h @ abi.s2, uva @ abi.s3, res @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(env: u64[3], free0: u64, free1: u64), align 16
+                boot = in_boot
+                mmio_h = 0
+                dev_h = 0
+                uva = 0
+                res = err.OK
+
+                // 1. Live PlatformInfo IOMMU probe consistency check
+                invoke plat.plat_get_info
+                if r0 == 0 then
+                    res = -501
+                    goto .done
+                end
+                t0:32 = mem32[r0 + pt.PlatformInfo.iommu_count]
+                t1 = mem64[r0 + pt.PlatformInfo.iommu_base]
+                if t0:32 == 0 then
+                    if t1 ~= 0 then
+                        res = -502
+                        goto .done
+                    end
+                else
+                    if t1 == 0 then
+                        res = -503
+                        goto .done
+                    end
+                    a0:32 = mem32[r0 + pt.PlatformInfo.iommu_flags]
+                    movi @a1, pt.PLAT_F_IOMMU_VTD | pt.PLAT_F_IOMMU_AMDVI | pt.PLAT_F_IOMMU_SMMUV3
+                    a0 &= a1
+                    if a0 == 0 then
+                        res = -504
+                        goto .done
+                    end
+                end
+
+                // 2. Set up live PID 1 environment with real VmSpace
+                addr_stack @a0, frame.env
+                invoke core.core_test_setup_pid1_env
+                if r0 ~= err.OK then
+                    res = -505
+                    goto .done
+                end
+
+                // Record free PMM pages before creating VMO_KIND_MMIO
+                invoke pmm.pmm_stats
+                mem64[stack + frame.free0] = r0
+
+                // 3. Mint kernel-only 2-page VMO_KIND_MMIO handle into PID 1
+                a0 = 1
+                movi @a1, 0x10000000
+                movi @a2, 8192
+                a3 = 0
+                invoke core.core_grant_mmio_vmo
+                if r1 ~= err.OK then
+                    res = -506
+                    goto .done
+                end
+                if r0 == 0 then
+                    res = -507
+                    goto .done
+                end
+                mmio_h := r0
+
+                // Must allocate 0 PMM pages!
+                invoke pmm.pmm_stats
+                t0 = mem64[stack + frame.free0]
+                if r0 ~= t0 then
+                    res = -508
+                    goto .cleanup
+                end
+
+                // 4. Reject VM_PROT_EXEC on UC/WC directly in VMM and via core_sys_vm_map!
+                addr_stack @t0, frame.env
+                a0 = mem64[t0 + 16]                     // root_pa
+                movi @a1, 0x20000000
+                movi @a2, 0x10000000
+                a3 = mm.VM_PROT_READ | mm.VM_PROT_EXEC
+                a4 = typ.MEM_ATTR_UC
+                invoke vmm.vmm_map_user_page_attr
+                t0 = err.ERR_INVAL
+                if r0 ~= t0 then
+                    res = -509
+                    goto .cleanup
+                end
+
+                addr_stack @t0, frame.env
+                a0 = mem64[t0 + 16]                     // root_pa
+                movi @a1, 0x20000000
+                movi @a2, 0x10000000
+                a3 = mm.VM_PROT_READ | mm.VM_PROT_EXEC
+                a4 = typ.MEM_ATTR_WC
+                invoke vmm.vmm_map_user_page_attr
+                t0 = err.ERR_INVAL
+                if r0 ~= t0 then
+                    res = -510
+                    goto .cleanup
+                end
+
+                addr_stack @t0, frame.env
+                a0 = mem64[t0 + 8]                      // space_h
+                a1 = 0
+                a2 := mmio_h
+                a3 = 0
+                a4 = 4096
+                a5 = mm.VM_PROT_READ | mm.VM_PROT_EXEC
+                invoke core.core_sys_vm_map
+                if r1 == err.OK then
+                    res = -511
+                    goto .cleanup
+                end
+
+                // 5. Reject seal_exec on VMO_KIND_MMIO (ERR_INVAL)!
+                a0 := mmio_h
+                a1 = 0
+                invoke core.core_sys_vmo_seal_exec
+                t0 = err.ERR_INVAL
+                if r1 ~= t0 then
+                    res = -512
+                    goto .cleanup
+                end
+
+                // 6. Reject dmabuf_create on VMO_KIND_MMIO (ERR_INVAL)!
+                a0 = devt.DEV_KIND_RNG
+                a1 = 0
+                invoke dev_sys_open
+                if r1 ~= err.OK then
+                    a0 = devt.DEV_KIND_PCI_RAW
+                    a1 = 0
+                    invoke dev_sys_open
+                end
+                if r1 ~= err.OK then
+                    res = -513
+                    goto .cleanup
+                end
+                dev_h := r0
+
+                a0 := mmio_h
+                a1 = 0
+                a2 = 4096
+                a3 = devt.DMA_DIR_BIDIR
+                a4 := dev_h
+                invoke dev_sys_dmabuf_create
+                t0 = err.ERR_INVAL
+                if r1 ~= t0 then
+                    res = -514
+                    goto .cleanup
+                end
+
+                // 7. Map VMO_KIND_MMIO RW (MEM_ATTR_UC) into user VmSpace & audit 0 RWX pages!
+                addr_stack @t0, frame.env
+                a0 = mem64[t0 + 8]                      // space_h
+                a1 = 0
+                a2 := mmio_h
+                a3 = 0
+                a4 = 8192
+                a5 = mm.VM_PROT_READ | mm.VM_PROT_WRITE
+                invoke core.core_sys_vm_map
+                if r1 ~= err.OK then
+                    res = -515
+                    goto .cleanup
+                end
+                uva := r0
+
+                // Reject futex on VMO_KIND_MMIO mapping (ERR_INVAL)!
+                a0 := uva
+                a1 = 1
+                invoke core.core_sys_futex_wake
+                t0 = err.ERR_INVAL
+                if r1 ~= t0 then
+                    res = -516
+                    goto .cleanup
+                end
+
+                // G3 live W^X + HHDM PTE audit MUST pass (0 RWX pages)!
+                a0 := boot
+                invoke vmm.vmm_audit_wx_and_hhdm
+                if r0 ~= err.OK then
+                    res = -517
+                    goto .cleanup
+                end
+
+                // 8. Record PMM free count after map, then unmap + close + reap -> MUST free 0 backing pages!
+                invoke pmm.pmm_stats
+                mem64[stack + frame.free1] = r0
+
+                addr_stack @t0, frame.env
+                a0 = mem64[t0 + 8]                      // space_h
+                a1 := uva
+                a2 = 8192
+                invoke core.core_sys_vm_unmap
+                if r1 ~= err.OK then
+                    res = -518
+                    goto .cleanup
+                end
+                uva = 0
+
+                a0 := mmio_h
+                invoke core.core_sys_handle_close
+                mmio_h = 0
+                invoke core.core_reap_step
+
+                invoke pmm.pmm_stats
+                t0 = mem64[stack + frame.free1]
+                if r0 ~= t0 then
+                    res = -519
+                    goto .cleanup
+                end
+
+            .cleanup:
+                if uva ~= 0 then
+                    addr_stack @t0, frame.env
+                    a0 = mem64[t0 + 8]
+                    a1 := uva
+                    a2 = 8192
+                    invoke core.core_sys_vm_unmap
+                end
+                if mmio_h ~= 0 then
+                    a0 := mmio_h
+                    invoke core.core_sys_handle_close
+                end
+                if dev_h ~= 0 then
+                    a0 := dev_h
+                    invoke core.core_sys_handle_close
+                end
+                invoke core.core_reap_step
+            .done:
+                r0 := res
+            end
+            ret
+        end
+
+    // dev_test_pci_raw_bar_iova_and_irq(cpu) -> ret0=OK or negative failure code
+    // Proves:
+    //   1. Opens a real QEMU PCIe endpoint via DEV_KIND_PCI_RAW (preferring VirtIO-Rng when --rng passed)
+    //   2. DEV_OP_PCI_CFG_READ matches vendor_dev; mediated DEV_OP_PCI_CFG_WRITE blocks raw BAR overwrite
+    //   3. DEV_OP_PCI_BAR_INFO + DEV_OP_PCI_MAP_BAR mints a valid non-executable VMO_KIND_MMIO
+    //   4. SYS_DMABUF_CREATE + DEV_OP_DMABUF_IOVA returns valid 4 KiB-aligned IOVA/PA & rejects OOB page index
+    //   5. DEV_OP_PCI_CLAIM_RAW + DEV_OP_PCI_IRQ_ACK + clean teardown restore all resources
+    align 4
+    contract dev_test_pci_raw_bar_iova_and_irq
+        inputs    cpu
+        outputs   abi.ret0
+        clobbers  abi.volatile_gp, flags
+        stack_max 1760
+        stack_net 0
+    end
+    dev_test_pci_raw_bar_iova_and_irq:
+        do
+            let dev_h @ abi.s0, bar_vmo @ abi.s1, anon_vmo @ abi.s2, dma_h @ abi.s3, res @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(env: u64[3], ord: u64, exp_vd: u64, bar_idx: u64, uva: u64), align 16
+                dev_h = 0
+                bar_vmo = 0
+                anon_vmo = 0
+                dma_h = 0
+                res = err.OK
+                t0 = 0
+                mem64[stack + frame.uva] = t0
+
+                addr_stack @a0, frame.env
+                invoke core.core_test_setup_pid1_env
+                if r0 ~= err.OK then
+                    res = -601
+                    goto .done
+                end
+
+                // 1. Pick VirtIO-Rng endpoint if present, otherwise first PCIe endpoint with a valid MMIO BAR!
+                addr @t0, pci_raw_count
+                a2:32 = mem32[t0]
+                if a2:32 == 0 then
+                    res = -602
+                    goto .done
+                end
+                movi @t1, 0xffffffff
+                mem64[stack + frame.ord] = t1
+                a0 = 0
+                while a0 <u a2 do
+                    t0 := a0
+                    invoke pci_raw_slot
+                    a1:32 = mem32[t0 + PciRawRec.vendor_dev]
+                    movi @t1, (PCI_DEV_RNG_MODERN << 16) | PCI_VENDOR_VIRTIO
+                    if a1:32 == t1:32 then
+                        mem64[stack + frame.ord] = a0
+                        mem64[stack + frame.exp_vd] = a1
+                        goto .found_ep
+                    end
+                    movi @t1, (PCI_DEV_RNG_LEGACY << 16) | PCI_VENDOR_VIRTIO
+                    if a1:32 == t1:32 then
+                        mem64[stack + frame.ord] = a0
+                        mem64[stack + frame.exp_vd] = a1
+                        goto .found_ep
+                    end
+                    // Fallback: remember first endpoint with any MMIO BAR
+                    t1 = mem64[stack + frame.ord]
+                    movi @a3, 0xffffffff
+                    if t1 == a3 then
+                        a3 = 0
+                        while a3 <u 6 do
+                            t1 := t0
+                            t1 += PciRawRec.bar_size
+                            a4 = mem64[t1 + a3 * 8]
+                            if a4 ~= 0 then
+                                t1 := t0
+                                t1 += PciRawRec.bar_flags
+                                a5:32 = mem32[t1 + a3 * 4]
+                                a5 &= 1
+                                if a5 == 0 then
+                                    mem64[stack + frame.ord] = a0
+                                    mem64[stack + frame.exp_vd] = a1
+                                    break
+                                end
+                            end
+                            a3 += 1
+                        end
+                    end
+                    a0 += 1
+                end
+
+            .found_ep:
+                t0 = mem64[stack + frame.ord]
+                movi @t1, 0xffffffff
+                if t0 == t1 then
+                    res = -603
+                    goto .done
+                end
+
+                // Open real DEV_KIND_PCI_RAW handle via dev_sys_open!
+                a0 = devt.DEV_KIND_PCI_RAW
+                a1 = mem64[stack + frame.ord]
+                invoke dev_sys_open
+                if r1 ~= err.OK then
+                    res = -604
+                    goto .done
+                end
+                dev_h := r0
+
+                // 2. Verify DEV_OP_PCI_CFG_READ(0x00) matches vendor_dev & negative checks!
+                a0 := dev_h
+                a1 = devt.DEV_OP_PCI_CFG_READ
+                a2 = 0x00
+                a3 = 0
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -605
+                    goto .cleanup
+                end
+                t0 = mem64[stack + frame.exp_vd]
+                if r0:32 ~= t0:32 then
+                    res = -606
+                    goto .cleanup
+                end
+
+                // Unaligned CFG_READ must fail with ERR_INVAL
+                a0 := dev_h
+                a1 = devt.DEV_OP_PCI_CFG_READ
+                a2 = 0x01
+                a3 = 0
+                invoke dev_sys_control
+                t0 = err.ERR_INVAL
+                if r1 ~= t0 then
+                    res = -607
+                    goto .cleanup
+                end
+
+                // Mediated CFG_WRITE MUST block raw BAR0 overwrite (ERR_ACCESS)!
+                a0 := dev_h
+                a1 = devt.DEV_OP_PCI_CFG_WRITE
+                movi @a2, 0xdeadbeef00000010
+                a3 = 0
+                invoke dev_sys_control
+                t0 = err.ERR_ACCESS
+                if r1 ~= t0 then
+                    res = -608
+                    goto .cleanup
+                end
+
+                // 3. Find a valid MMIO BAR via DEV_OP_PCI_BAR_INFO and map it via DEV_OP_PCI_MAP_BAR!
+                movi @t0, 0xffffffff
+                mem64[stack + frame.bar_idx] = t0
+                a4 = 0
+                while a4 <u 6 do
+                    mem64[stack + frame.bar_idx] = a4
+                    a0 := dev_h
+                    a1 = devt.DEV_OP_PCI_BAR_INFO
+                    a2 := a4
+                    a3 = 0
+                    invoke dev_sys_control
+                    if r1 == err.OK then
+                        if r0 ~= 0 then
+                            a0 := dev_h
+                            a1 = devt.DEV_OP_PCI_BAR_INFO
+                            a2 = mem64[stack + frame.bar_idx]
+                            a3 = 1
+                            invoke dev_sys_control
+                            if r1 == err.OK then
+                                r0 &= 1
+                                if r0 == 0 then
+                                    goto .got_mmio_bar
+                                end
+                            end
+                        end
+                    end
+                    a4 = mem64[stack + frame.bar_idx]
+                    a4 += 1
+                end
+                res = -609
+                goto .cleanup
+
+            .got_mmio_bar:
+                a0 := dev_h
+                a1 = devt.DEV_OP_PCI_MAP_BAR
+                a2 = mem64[stack + frame.bar_idx]
+                a3 = 0
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -610
+                    goto .cleanup
+                end
+                bar_vmo := r0
+
+                // Map 1 page of the minted BAR VMO into PID 1 VmSpace (UC RW)!
+                addr_stack @t0, frame.env
+                a0 = mem64[t0 + 8]                      // space_h
+                a1 = 0
+                a2 := bar_vmo
+                a3 = 0
+                a4 = 4096
+                a5 = mm.VM_PROT_READ | mm.VM_PROT_WRITE
+                invoke core.core_sys_vm_map
+                if r1 ~= err.OK then
+                    res = -611
+                    goto .cleanup
+                end
+                mem64[stack + frame.uva] = r0
+
+                // 4. Create 2-page anon VMO -> SYS_DMABUF_CREATE -> DEV_OP_DMABUF_IOVA!
+                addr_stack @t0, frame.env
+                a0 = mem64[t0 + 0]                      // job_h
+                a1 = 8192
+                a2 = 0
+                invoke core.core_sys_vmo_create
+                if r1 ~= err.OK then
+                    res = -612
+                    goto .cleanup
+                end
+                anon_vmo := r0
+
+                a0 := anon_vmo
+                a1 = 0
+                a2 = 8192
+                a3 = devt.DMA_DIR_BIDIR
+                a4 := dev_h
+                invoke dev_sys_dmabuf_create
+                if r1 ~= err.OK then
+                    res = -613
+                    goto .cleanup
+                end
+                dma_h := r0
+
+                // Page 0 IOVA: non-zero & 4 KiB page-aligned
+                a0 := dev_h
+                a1 = devt.DEV_OP_DMABUF_IOVA
+                a2 := dma_h
+                a3 = 0
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -614
+                    goto .cleanup
+                end
+                if r0 == 0 then
+                    res = -615
+                    goto .cleanup
+                end
+                t0 = r0
+                t0 &= typ.PAGE_OFFSET_MASK
+                if t0 ~= 0 then
+                    res = -616
+                    goto .cleanup
+                end
+
+                // Page 1 IOVA: non-zero & 4 KiB page-aligned
+                a0 := dev_h
+                a1 = devt.DEV_OP_DMABUF_IOVA
+                a2 := dma_h
+                a3 = 1
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -617
+                    goto .cleanup
+                end
+                if r0 == 0 then
+                    res = -618
+                    goto .cleanup
+                end
+                t0 = r0
+                t0 &= typ.PAGE_OFFSET_MASK
+                if t0 ~= 0 then
+                    res = -619
+                    goto .cleanup
+                end
+
+                // Out-of-bounds page index 2 MUST fail with ERR_RANGE!
+                a0 := dev_h
+                a1 = devt.DEV_OP_DMABUF_IOVA
+                a2 := dma_h
+                a3 = 2
+                invoke dev_sys_control
+                t0 = err.ERR_RANGE
+                if r1 ~= t0 then
+                    res = -620
+                    goto .cleanup
+                end
+
+                // 5. Verify DEV_OP_QUERY_RESET_CAPS + DEV_OP_PCI_CLAIM_RAW + DEV_OP_PCI_IRQ_ACK!
+                a0 := dev_h
+                a1 = devt.DEV_OP_QUERY_RESET_CAPS
+                a2 = 0
+                a3 = 0
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -621
+                    goto .cleanup
+                end
+                r0 &= devt.PCI_RESET_CAP_PCI
+                if r0 == 0 then
+                    res = -622
+                    goto .cleanup
+                end
+
+                a0 := dev_h
+                a1 = devt.DEV_OP_PCI_CLAIM_RAW
+                a2 = 0
+                a3 = 0
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -623
+                    goto .cleanup
+                end
+
+                a0 := dev_h
+                a1 = devt.DEV_OP_PCI_IRQ_ACK
+                a2 = 0
+                a3 = 0
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -624
+                    goto .cleanup
+                end
+
+            .cleanup:
+                t0 = mem64[stack + frame.uva]
+                if t0 ~= 0 then
+                    addr_stack @t1, frame.env
+                    a0 = mem64[t1 + 8]
+                    a1 := t0
+                    a2 = 4096
+                    invoke core.core_sys_vm_unmap
+                end
+                if dma_h ~= 0 then
+                    a0 := dma_h
+                    invoke core.core_sys_handle_close
+                end
+                if anon_vmo ~= 0 then
+                    a0 := anon_vmo
+                    invoke core.core_sys_handle_close
+                end
+                if bar_vmo ~= 0 then
+                    a0 := bar_vmo
+                    invoke core.core_sys_handle_close
+                end
+                if dev_h ~= 0 then
+                    a0 := dev_h
+                    invoke core.core_sys_handle_close
+                end
+                invoke core.core_reap_step
             .done:
                 r0 := res
             end

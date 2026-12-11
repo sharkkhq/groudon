@@ -4,6 +4,7 @@ DEV_KIND_NET                 = 2
 DEV_KIND_RNG                 = 3
 DEV_KIND_DISPLAY             = 4
 DEV_KIND_INPUT               = 5
+DEV_KIND_PCI_RAW             = 6
 DEV_OP_MODESET_TEST          = 0x01
 DEV_OP_MODESET_COMMIT        = 0x02
 DEV_OP_PRESENT_IMPORT_BACKING = 0x03
@@ -15,6 +16,13 @@ DEV_OP_INPUT_READ            = 0x07
 DEV_OP_BLK_SCOPE             = 0x14
 DEV_OP_QUERY_RESET_CAPS      = 0x15         // query PCI_RESET_CAP_* bitmask for OBJ_DEVICE
 DEV_OP_QUIESCE_RESET         = 0x16         // PID-1 privileged: bump lease_epoch, run reset ladder & re-init (or quarantine on timeout)
+DEV_OP_PCI_CFG_READ          = 0x20         // arg0 = reg_off (4B-aligned < 256) -> (val32, OK)
+DEV_OP_PCI_CFG_WRITE         = 0x21         // arg0 = (val32 << 32) | reg_off (mediated PCI config write)
+DEV_OP_PCI_BAR_INFO          = 0x22         // arg0 = bar_idx (0..5), arg1 = 0:size / 1:flags -> (val, OK) or ERR_NOT_FOUND
+DEV_OP_PCI_MAP_BAR           = 0x23         // arg0 = bar_idx (0..5), arg1 = flags (bit0=WC_HINT) -> (vmo_handle, OK)
+DEV_OP_PCI_IRQ_ACK           = 0x24         // unmask level-triggered INTx/SPI after userspace clears ISR -> (irq_count, OK)
+DEV_OP_DMABUF_IOVA           = 0x25         // arg0 = dmabuf_h, arg1 = page_index -> (iova_pa, OK)
+DEV_OP_PCI_CLAIM_RAW         = 0x26         // detach kernel driver on BDF, quiesce/reset & claim exclusive raw ownership
 DEV_OP_FI_WEDGE              = 0x80         // arg: 0=off, 1=slow, 2=permanent (B5)
 // 0x81 retired (legacy in-kernel FI_GFS_CUT removed)
 DEV_OP_FI_INPUT_SAT          = 0x82         // arg: saturate input ring (B1)

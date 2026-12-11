@@ -1,14 +1,17 @@
 // src/l5_sys/ktest.asm — L5 SYS: static in-kernel ktest registry & --ktest cmdline runner
 // Spec: docs/spec/09-bringup-milestones-and-verification.md §5.1
 
+import "std/mem.asm" as smem
 import "l0/errors.asm" as err
 import "l0/types.asm" as typ
 import "l0/boot_info.asm" as bi
 import "l0/mm_types.asm" as mm
 import "l0/trap_types.asm" as tt
 import "l0/sys_types.asm" as st
+import "l0/platform_types.asm" as pt
 import "l1/serial.asm" as serial
 import "l1/platform.asm" as plat
+import "l1/smp.asm" as smp_hal
 import "l1/cpu.asm" as cpu_hal
 import "l1/uaccess.asm" as uacc
 import "l1/traps.asm" as traps
@@ -125,6 +128,10 @@ name_update_pci_reset:
     byte "update_pci_reset_caps_and_ladder", 0
 name_update_reset_quar:
     byte "update_reset_timeout_quarantine", 0
+name_update_iommu_mmio:
+    byte "update_iommu_probe_and_mmio_vmo", 0
+name_update_pci_raw:
+    byte "update_pci_raw_bar_iova_and_irq", 0
 str_overseer_gex:
     byte "overseer.exe", 0
 str_m4check_gex:
@@ -1922,14 +1929,200 @@ end
             ret
         end
 
+    // test_update_iommu_and_mmio_vmo(arg0=boot_va, cpu) -> ret0=OK or negative failure code
+    // Validates synthetic ACPI DMAR/IVRS/IORT IOMMU parsers + live PlatformInfo + VMO_KIND_MMIO safety/PMM invariants.
+    align 4
+    contract test_update_iommu_and_mmio_vmo
+        inputs    abi.arg0, cpu
+        outputs   abi.ret0
+        clobbers  abi.volatile_gp, flags
+        stack_max 1280
+        stack_net 0
+    end
+    test_update_iommu_and_mmio_vmo:
+        do
+            let in_boot @ abi.arg0
+            let boot @ abi.s0, tbl @ abi.s1, pinfo @ abi.s2, i @ abi.s3, csum @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(ac_buf: u8[80], pi_buf: u8[pt.PlatformInfo.SIZE]), align 16
+                boot = in_boot
+                addr_stack @tbl, frame.ac_buf
+                addr_stack @pinfo, frame.pi_buf
+
+                // 1. Synthetic ACPI "DMAR" (64B: 48B hdr + 16B Type 0 DRHD @ 0xfed90000)
+                a0 := tbl
+                a1 = 80
+                invoke smem.zero
+                a0 := pinfo
+                a1 = pt.PlatformInfo.SIZE
+                invoke smem.zero
+                movi @t0, 0x52414d44
+                mem32[tbl + 0] = t0:32
+                t0 = 64
+                mem32[tbl + 4] = t0:32
+                t0 = 0
+                mem16[tbl + 48] = t0                    // Type 0 = DRHD
+                t0 = 16
+                mem16[tbl + 50] = t0                    // Length = 16
+                movi @t0, 0xfed90000
+                mem64[tbl + 56] = t0                    // Register Base Address
+                // Compute ACPI checksum at +9
+                csum = 0
+                i = 0
+                while i <u 64 do
+                    t0 = mem8[tbl + i]
+                    csum += t0
+                    i += 1
+                end
+                t0 = 0
+                t0 -= csum
+                t0 &= 0xff
+                mem8[tbl + 9] = t0
+                a0 := tbl
+                a1 = 64
+                a2 := pinfo
+                invoke smp_hal.smp_probe_acpi_table
+                if r0 ~= err.OK then
+                    r0 = -491
+                    goto .done
+                end
+                t0 = mem64[pinfo + pt.PlatformInfo.iommu_base]
+                movi @t1, 0xfed90000
+                if t0 ~= t1 then
+                    r0 = -492
+                    goto .done
+                end
+                t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_flags]
+                movi @t1, pt.PLAT_F_IOMMU_VTD
+                if t0:32 ~= t1:32 then
+                    r0 = -493
+                    goto .done
+                end
+                t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_count]
+                if t0:32 ~= 1 then
+                    r0 = -494
+                    goto .done
+                end
+
+                // 2. Synthetic ACPI "IVRS" (72B: 48B hdr + 24B Type 0x10 IVHD @ 0xfeb80000)
+                a0 := tbl
+                a1 = 80
+                invoke smem.zero
+                a0 := pinfo
+                a1 = pt.PlatformInfo.SIZE
+                invoke smem.zero
+                movi @t0, 0x53525649
+                mem32[tbl + 0] = t0:32
+                t0 = 72
+                mem32[tbl + 4] = t0:32
+                t0 = 0x10
+                mem8[tbl + 48] = t0                     // Type 0x10 = IVHD
+                t0 = 24
+                mem16[tbl + 50] = t0                    // Length = 24
+                movi @t0, 0xfeb80000
+                mem64[tbl + 56] = t0                    // IOMMU Base Address
+                csum = 0
+                i = 0
+                while i <u 72 do
+                    t0 = mem8[tbl + i]
+                    csum += t0
+                    i += 1
+                end
+                t0 = 0
+                t0 -= csum
+                t0 &= 0xff
+                mem8[tbl + 9] = t0
+                a0 := tbl
+                a1 = 72
+                a2 := pinfo
+                invoke smp_hal.smp_probe_acpi_table
+                if r0 ~= err.OK then
+                    r0 = -495
+                    goto .done
+                end
+                t0 = mem64[pinfo + pt.PlatformInfo.iommu_base]
+                movi @t1, 0xfeb80000
+                if t0 ~= t1 then
+                    r0 = -496
+                    goto .done
+                end
+                t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_flags]
+                movi @t1, pt.PLAT_F_IOMMU_AMDVI
+                if t0:32 ~= t1:32 then
+                    r0 = -497
+                    goto .done
+                end
+
+                // 3. Synthetic ACPI "IORT" (72B: 48B hdr + 24B Type 4 SMMUv3 @ 0x09050000)
+                a0 := tbl
+                a1 = 80
+                invoke smem.zero
+                a0 := pinfo
+                a1 = pt.PlatformInfo.SIZE
+                invoke smem.zero
+                movi @t0, 0x54524f49
+                mem32[tbl + 0] = t0:32
+                t0 = 72
+                mem32[tbl + 4] = t0:32
+                t0 = 1
+                mem32[tbl + 36] = t0:32                 // node_count = 1
+                t0 = 48
+                mem32[tbl + 40] = t0:32                 // node_off = 48
+                t0 = 4
+                mem8[tbl + 48] = t0                     // Type 4 = SMMUv3
+                t0 = 24
+                mem16[tbl + 49] = t0                    // Length = 24
+                movi @t0, 0x09050000
+                mem64[tbl + 64] = t0                    // Base Address (+16 inside node)
+                csum = 0
+                i = 0
+                while i <u 72 do
+                    t0 = mem8[tbl + i]
+                    csum += t0
+                    i += 1
+                end
+                t0 = 0
+                t0 -= csum
+                t0 &= 0xff
+                mem8[tbl + 9] = t0
+                a0 := tbl
+                a1 = 72
+                a2 := pinfo
+                invoke smp_hal.smp_probe_acpi_table
+                if r0 ~= err.OK then
+                    r0 = -498
+                    goto .done
+                end
+                t0 = mem64[pinfo + pt.PlatformInfo.iommu_base]
+                movi @t1, 0x09050000
+                if t0 ~= t1 then
+                    r0 = -499
+                    goto .done
+                end
+                t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_flags]
+                movi @t1, pt.PLAT_F_IOMMU_SMMUV3
+                if t0:32 ~= t1:32 then
+                    r0 = -500
+                    goto .done
+                end
+
+                // 4. Live PlatformInfo + VMO_KIND_MMIO security & PMM checks!
+                a0 := boot
+                invoke dev.dev_test_iommu_and_mmio_vmo
+            .done:
+            end
+            ret
+        end
+
     // ktest_main(arg0=boot_va, arg1=boot_flags) -> noreturn
     align 4
 if_arch aarch64
     contract ktest_main
         inputs    abi.arg0, abi.arg1, cpu
         outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, x6, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.s0, abi.s1, abi.s2, abi.s3, abi.lr, cpu, v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, flags
-        stack_max 1792
+        clobbers  abi.volatile_gp, abi.s0, abi.s1, abi.s2, abi.s3, abi.lr, cpu, v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, flags
+        stack_max 1920
         stack_net 0
         noreturn
     end
@@ -1937,8 +2130,8 @@ elseif_arch x86
     contract ktest_main
         inputs    abi.arg0, abi.arg1, cpu
         outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.s0, abi.s1, abi.s2, abi.s3, abi.lr, cpu, flags
-        stack_max 1792
+        clobbers  abi.volatile_gp, abi.s0, abi.s1, abi.s2, abi.s3, abi.lr, cpu, flags
+        stack_max 1920
         stack_net 0
         noreturn
     end
@@ -2251,6 +2444,19 @@ end
                     invoke dev.dev_test_reset_timeout_quarantine
                     a1 := r0
                     addr @a0, name_update_reset_quar
+                    a2 := sum_p
+                    invoke run_one_case
+
+                    a0 := boot
+                    invoke test_update_iommu_and_mmio_vmo
+                    a1 := r0
+                    addr @a0, name_update_iommu_mmio
+                    a2 := sum_p
+                    invoke run_one_case
+
+                    invoke dev.dev_test_pci_raw_bar_iova_and_irq
+                    a1 := r0
+                    addr @a0, name_update_pci_raw
                     a2 := sum_p
                     invoke run_one_case
                 end

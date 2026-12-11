@@ -31,6 +31,7 @@ FDT_NK_PSCI     = 4
 FDT_NK_PL011    = 5
 FDT_NK_NS16550  = 6
 FDT_NK_RTC      = 7
+FDT_NK_SMMU_V3  = 8
 FDT_MAX_DEPTH   = 16
 
 struct FdtNodeState, layout=c
@@ -83,6 +84,7 @@ end
     s_ns16550a:    byte "ns16550a", 0
     s_ns16550:     byte "ns16550", 0
     s_pl031:       byte "arm,pl031", 0
+    s_smmu_v3:     byte "arm,smmu-v3", 0
 end
 
 region text
@@ -437,7 +439,7 @@ region text
         do
             let in_va @ abi.arg0, in_mlen @ abi.arg1, in_plat @ abi.arg2
             let tbl @ abi.s0, tlen @ abi.s1, pinfo @ abi.s2
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
@@ -633,6 +635,168 @@ region text
                                 t0 = mem64[pinfo + pt.PlatformInfo.flags]
                                 t0 |= pt.PLAT_F_SPCR_UART
                                 mem64[pinfo + pt.PlatformInfo.flags] = t0
+                            end
+                        end
+                    end
+                    r0 = err.OK
+                    goto .done
+                end
+
+                // 6. "DMAR" (Intel VT-d: 48B header + remapping structures; Type 0 DRHD reg base at +8)
+                movi @t0, 0x52414d44
+                if a0:32 == t0:32 then
+                    if tlen >=u 48 then
+                        a1 = 48
+                        while a1 <u tlen do
+                            t0 = tlen
+                            t0 -= a1
+                            if t0 <u 4 then
+                                break
+                            end
+                            a2 = tbl
+                            a2 += a1
+                            a3 = mem16[a2 + 0]          // entry type
+                            a4 = mem16[a2 + 2]          // entry length
+                            if a4 <u 4 then
+                                break
+                            end
+                            if a4 >u t0 then
+                                break
+                            end
+                            if a3 == 0 then
+                                if a4 >=u 16 then
+                                    a5 = mem64[a2 + 8]  // DRHD Register Base Address
+                                    if a5 ~= 0 then
+                                        t0 = mem64[pinfo + pt.PlatformInfo.iommu_base]
+                                        if t0 == 0 then
+                                            mem64[pinfo + pt.PlatformInfo.iommu_base] = a5
+                                        end
+                                        t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_count]
+                                        t0:32 += 1
+                                        mem32[pinfo + pt.PlatformInfo.iommu_count] = t0:32
+                                        t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_flags]
+                                        t0 |= pt.PLAT_F_IOMMU_VTD
+                                        mem32[pinfo + pt.PlatformInfo.iommu_flags] = t0:32
+                                        t0 = mem64[pinfo + pt.PlatformInfo.flags]
+                                        t0 |= pt.PLAT_F_IOMMU_VTD
+                                        mem64[pinfo + pt.PlatformInfo.flags] = t0
+                                    end
+                                end
+                            end
+                            a1 += a4
+                        end
+                    end
+                    r0 = err.OK
+                    goto .done
+                end
+
+                // 7. "IVRS" (AMD-Vi: 48B header + IVDB blocks; IVHD types 0x10/0x11/0x40 base at +8)
+                movi @t0, 0x53525649
+                if a0:32 == t0:32 then
+                    if tlen >=u 48 then
+                        a1 = 48
+                        while a1 <u tlen do
+                            t0 = tlen
+                            t0 -= a1
+                            if t0 <u 4 then
+                                break
+                            end
+                            a2 = tbl
+                            a2 += a1
+                            a3 = mem8[a2 + 0]           // IVDB type
+                            a4 = mem16[a2 + 2]          // IVDB length
+                            if a4 <u 4 then
+                                break
+                            end
+                            if a4 >u t0 then
+                                break
+                            end
+                            if a4 >=u 24 then
+                                t1 = 0
+                                if a3 == 0x10 then
+                                    t1 = 1
+                                elseif a3 == 0x11 then
+                                    t1 = 1
+                                elseif a3 == 0x40 then
+                                    t1 = 1
+                                end
+                                if t1 ~= 0 then
+                                    a5 = mem64[a2 + 8]  // IVHD IOMMU Base Address
+                                    if a5 ~= 0 then
+                                        t0 = mem64[pinfo + pt.PlatformInfo.iommu_base]
+                                        if t0 == 0 then
+                                            mem64[pinfo + pt.PlatformInfo.iommu_base] = a5
+                                        end
+                                        t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_count]
+                                        t0:32 += 1
+                                        mem32[pinfo + pt.PlatformInfo.iommu_count] = t0:32
+                                        t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_flags]
+                                        t0 |= pt.PLAT_F_IOMMU_AMDVI
+                                        mem32[pinfo + pt.PlatformInfo.iommu_flags] = t0:32
+                                        t0 = mem64[pinfo + pt.PlatformInfo.flags]
+                                        t0 |= pt.PLAT_F_IOMMU_AMDVI
+                                        mem64[pinfo + pt.PlatformInfo.flags] = t0
+                                    end
+                                end
+                            end
+                            a1 += a4
+                        end
+                    end
+                    r0 = err.OK
+                    goto .done
+                end
+
+                // 8. "IORT" (ARM64 SMMUv3: +36 node_count u32, +40 node_off u32; Type 4 SMMUv3 base at +16)
+                movi @t0, 0x54524f49
+                if a0:32 == t0:32 then
+                    if tlen >=u 48 then
+                        a5:32 = mem32[tbl + 36]
+                        if a5 >u 256 then
+                            a5 = 256
+                        end
+                        a1:32 = mem32[tbl + 40]
+                        if a1 >=u 48 then
+                            while a5 ~= 0 do
+                                if a1 >=u tlen then
+                                    break
+                                end
+                                t0 = tlen
+                                t0 -= a1
+                                if t0 <u 16 then
+                                    break
+                                end
+                                a2 = tbl
+                                a2 += a1
+                                a3 = mem8[a2 + 0]       // IORT node type
+                                a4 = mem16[a2 + 1]      // IORT node length
+                                if a4 <u 16 then
+                                    break
+                                end
+                                if a4 >u t0 then
+                                    break
+                                end
+                                if a3 == 4 then
+                                    if a4 >=u 24 then
+                                        t1 = mem64[a2 + 16] // SMMUv3 Base Address
+                                        if t1 ~= 0 then
+                                            t0 = mem64[pinfo + pt.PlatformInfo.iommu_base]
+                                            if t0 == 0 then
+                                                mem64[pinfo + pt.PlatformInfo.iommu_base] = t1
+                                            end
+                                            t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_count]
+                                            t0:32 += 1
+                                            mem32[pinfo + pt.PlatformInfo.iommu_count] = t0:32
+                                            t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_flags]
+                                            t0 |= pt.PLAT_F_IOMMU_SMMUV3
+                                            mem32[pinfo + pt.PlatformInfo.iommu_flags] = t0:32
+                                            t0 = mem64[pinfo + pt.PlatformInfo.flags]
+                                            t0 |= pt.PLAT_F_IOMMU_SMMUV3
+                                            mem64[pinfo + pt.PlatformInfo.flags] = t0
+                                        end
+                                    end
+                                end
+                                a1 += a4
+                                a5 -= 1
                             end
                         end
                     end
@@ -1598,6 +1762,30 @@ region text
                             end
                         end
                     end
+                elseif nkind == FDT_NK_SMMU_V3 then
+                    a0 = mem64[nst + FdtNodeState.regp]
+                    a1 = a0
+                    t0 = mem64[nst + FdtNodeState.regl]
+                    a1 += t0
+                    a2 = mem64[nst + FdtNodeState.pac]
+                    invoke fdt_read_cells
+                    if r1 ~= 0 then
+                        if r0 ~= 0 then
+                            t0 = mem64[pinfo + pt.PlatformInfo.iommu_base]
+                            if t0 == 0 then
+                                mem64[pinfo + pt.PlatformInfo.iommu_base] = r0
+                            end
+                            t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_count]
+                            t0:32 += 1
+                            mem32[pinfo + pt.PlatformInfo.iommu_count] = t0:32
+                            t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_flags]
+                            t0 |= pt.PLAT_F_IOMMU_SMMUV3
+                            mem32[pinfo + pt.PlatformInfo.iommu_flags] = t0:32
+                            t0 = mem64[pinfo + pt.PlatformInfo.flags]
+                            t0 |= pt.PLAT_F_IOMMU_SMMUV3
+                            mem64[pinfo + pt.PlatformInfo.flags] = t0
+                        end
+                    end
                 end
             end
             ret
@@ -1946,6 +2134,14 @@ region text
                             invoke fdt_compat_has
                             if r0 ~= 0 then
                                 nkind = FDT_NK_RTC
+                                continue
+                            end
+                            a0 = mem64[stack + frame.pval]
+                            a1 = mem64[stack + frame.plen]
+                            addr @a2, s_smmu_v3
+                            invoke fdt_compat_has
+                            if r0 ~= 0 then
+                                nkind = FDT_NK_SMMU_V3
                             end
                             continue
                         end

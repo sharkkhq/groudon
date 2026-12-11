@@ -15,12 +15,15 @@ PLAT_F_FADT_RESET = 1 << 9
 PLAT_F_FADT_S5    = 1 << 10
 PLAT_F_SPCR_UART  = 1 << 11
 PLAT_F_RTC_PL031  = 1 << 12
+PLAT_F_IOMMU_VTD    = 1 << 13
+PLAT_F_IOMMU_AMDVI  = 1 << 14
+PLAT_F_IOMMU_SMMUV3 = 1 << 15
 
 // ---- ACPI Generic Address Structure (GAS) Address Space IDs ----
 ACPI_GAS_MMIO     = 0
 ACPI_GAS_PIO      = 1
 
-// ---- Firmware-Probed Hardware Platform Descriptor (144 bytes, natural alignment) ----
+// ---- Firmware-Probed Hardware Platform Descriptor (168 bytes, natural alignment) ----
 struct PlatformInfo, layout=c
     flags:            u64       // +0x00 PLAT_F_* bitmask
     lapic_pa:         u64       // +0x08 x86_64 Local APIC MMIO PA (MADT +36 / Type 5 override)
@@ -49,9 +52,12 @@ struct PlatformInfo, layout=c
     fadt_slp_typb:    u8        // +0x8b ACPI S5 SLP_TYPb value
     pad0:             u32       // +0x8c Reserved alignment padding
     rtc_pa:           u64       // +0x90 Probed PL031 RTC MMIO PA (aarch64 FDT arm,pl031)
+    iommu_base:       u64       // +0x98 Primary IOMMU register physical base (DMAR DRHD / IVRS IVHD / SMMUv3)
+    iommu_flags:      u32       // +0xa0 PLAT_F_IOMMU_* bitmask
+    iommu_count:      u32       // +0xa4 Number of discovered IOMMU units
 end
 
-assert PlatformInfo.SIZE             == 152
+assert PlatformInfo.SIZE             == 168
 assert PlatformInfo.flags            == 0x00
 assert PlatformInfo.lapic_pa         == 0x08
 assert PlatformInfo.ioapic_pa        == 0x10
@@ -79,3 +85,6 @@ assert PlatformInfo.fadt_slp_typa    == 0x8a
 assert PlatformInfo.fadt_slp_typb    == 0x8b
 assert PlatformInfo.pad0             == 0x8c
 assert PlatformInfo.rtc_pa           == 0x90
+assert PlatformInfo.iommu_base       == 0x98
+assert PlatformInfo.iommu_flags      == 0xa0
+assert PlatformInfo.iommu_count      == 0xa4
