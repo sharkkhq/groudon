@@ -57,7 +57,7 @@ All assembly MUST use Kyogre's structured ergonomics (`do … end`, `frame save 
 
 ## 4. Visual Identity (1:1 elementary/Pantheon) & Aqua-Named Accents
 
-- **Chrome & Spacing:** CSD `HeaderBar` (close `×` on left, maximize/unmaximize on right, split `Paned` headers, `BackButton`), 6pt/12pt HIG rhythm, crisp **1px translucent outer dark border + 1px subtle top inner highlight**, AA rounded corners, multi-layer elevation shadows, `:backdrop` unfocused dimming.
+- **Chrome & Spacing:** CSD `HeaderBar` (close `×` on left, maximize/unmaximize on right, split `Paned` headers, `BackButton`), 6pt/12pt HIG rhythm, **end-to-end 12-bit linear-light true-color compositing** across `surface.asm`, `blur_shadow.asm`, `font.asm`, VEX v1, and Porygon (including `blur_backdrop_linear` frosted glass and linear-light RGB shadows), `padding-box` translucent 1px outer borders + 4-sided inner specular bevels / recessed inset rims, outer bottom catch-lights, AA rounded corners, multi-layer elevation shadows, `:backdrop` unfocused dimming.
 - **Wingull (28pt Top Panel):** Transparent over wallpaper with drop-shadowed white labels/icons; transitions smoothly to solid `#000000` when any window is maximized on the active workspace.
 - **Pelipper (Floating Dock):** Translucent frosted glass pill above the bottom edge, 1px highlight rim, full-color VEX icons, running indicator dots, tooltips, vertical divider + Multitasking View button, intellihide on overlap.
 - **Typography:** **Inter** (Regular, Medium, SemiBold, Bold — SIL OFL 1.1) + **Roboto Mono**, compiled into `fonts.glyf`, rendered by Kyogre `FontService` with grayscale AA default on translucent chrome (optional 3× RGB LCD on opaque text surfaces) across live **Q16.16 Retina scaling** (`100% / 125% / 150% / 200% / 300%`).

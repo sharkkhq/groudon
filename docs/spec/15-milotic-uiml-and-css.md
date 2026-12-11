@@ -29,7 +29,7 @@ ident      = lower, { lower | digit | "-" } ;
 
 ### Strict UIML Invariants
 1. **No tag-soup recovery:** Unclosed tags, mismatched end tags, unquoted attributes, duplicate attributes, BOMs, or bare CR are immediate parse errors with line/column diagnostics.
-2. **No mixed inline/block content:** Text content is permitted **only** inside designated text-bearing leaf tags (`<label>`, `<title>`, `<button>`, `<back-button>`, `<check-box>`, `<radio-button>`). Container elements accept child elements only.
+2. **No mixed inline/block content:** Text content is permitted **only** inside designated text-bearing leaf tags (`<label>`, `<button>`, `<back-button>`, `<check-box>`, `<radio-button>`). Container elements accept child elements only.
 3. **Entities limited to 5:** `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`. No DTDs, CDATA, processing instructions, or arbitrary HTML named entities.
 4. **Comments:** `<!-- … -->` (non-nested), stripped during tokenization.
 5. **Event bindings:** Declarative plain-English event attributes (`on-click`, `on-change`, `on-toggle`, `on-input`, `on-submit`, `on-drop`, `on-close`) name a function registered by the app's Kahlua (`main.lua`) or Hydro controller. **No inline executable code in `.uiml` attributes.**
@@ -88,13 +88,13 @@ Every tag has a single, unambiguous role. Unknown tags are parse errors.
 
 Milotic loads `system.css` (1:1 elementary OS 8 Light/Dark + 8 Aqua-named 5-shade accent ramps) once at startup, optionally layered with an `.app`'s local `style.css`. Rules compile into a **flat, integer-indexed style table** at load time — zero runtime string matching per frame.
 
-### 4.1 Semantic Tokens
+### 4.1 Semantic Tokens & 12-Bit Linear-Light True Color
 ```css
 @color accent        #3689E6;
 @color window-bg     #FAFAFA;
-@color border-subtle rgba(0, 0, 0, 0.15);
+@color border-subtle rgba(0, 0, 0, 0.39); /* physical linear transmittance -> #C8C8C8 over #FAFAFA */
 ```
-Tokens resolve dynamically against active Light/Dark mode and active Aqua accent (`Blue`, `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite`).
+All Milotic fills, `padding-box` borders, 4-sided bevels, gradients, shadows, icons, and text composite in **12-bit linear light** (`IEC 61966-2-1`, `user/lib/gfx/color.asm`). Alpha values represent physical linear transmittance ($\alpha_{\text{lin}} = 1 - (1 - \alpha_{\text{sRGB}})^{2.2}$ for dark occluders) rather than gamma-warped sRGB opacity. Apps should always prefer built-in semantic tokens (`@window-bg`, `@view-bg`, `@sidebar-bg`, `@header-bg`, `@tab-well-bg`, `@tab-hover-bg`, `@border-subtle`, `@border-strong`, `@inner-highlight`, `@entry-inset-shadow`, `@catch-light`, `@hover-tint`, `@active-tint`, `@shadow-subtle`, `@shadow-elevated`, `@accent-*`, `@destructive-*`, `@warning-*`), which resolve dynamically against active Light/Dark mode and active Aqua accent (`Blue`, `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite`).
 
 ### 4.2 Finite Selector Grammar
 Only **single-compound** and **direct-child (`>`)** selectors are permitted:
@@ -138,8 +138,8 @@ Every element uses **`box-sizing: border-box`** unconditionally. Coordinates and
 | `color` | `<color>` \| `@token` |
 | `border` | `none` \| `<pt> <color>` (optional per-side `border-top/bottom/left/right`) |
 | `border-radius` | `1`..`4` `<pt>` values |
-| `inner-highlight` | `none` \| `<pt> <color>` (elementary signature 1px top/inner crisp edge) |
-| `shadow` | `none` \| `<dx> <dy> <blur> <color>` (up to 2 stacked layers) |
+| `inner-highlight` | `none` \| `<pt> <color>` (Pantheon 4-sided specular bevel for bright colors or recessed inset rim for dark colors) |
+| `shadow` | `none` \| `<dx> <dy> <blur> <color>` (up to 2 stacked linear-light layers; `blur=0pt` renders crisp offset catch-lights/bevels in full RGB) |
 | `backdrop-blur` | `none` \| `<pt>` (layer/popover surfaces only) |
 | `opacity` | `0.0`..`1.0` |
 | `font-family` | `sans` (Inter) \| `mono` (Roboto Mono) |
