@@ -7698,7 +7698,7 @@ _hstr_3971:
 _hstr_3978:
     byte "aapcs64 ", 0
 _hstr_4001:
-    byte "../kyogre/sapphire", 0
+    byte "../sapphire/sapphire", 0
 _hstr_4005:
     byte "src/spine.asm", 0
 _hstr_4022:
@@ -7861,10 +7861,11 @@ _hstr_6109:
     byte 10, 0
 end
 // @hydro-provenance v1
-// @hydro-tool ver=0.1.0 commit=dev blake3=c97f9c720504d7c6581ead65c4ddb8bc336112354b922c5eb7b0d8c4760a961d target=portable
-// @hydro-input kind=hydro path=cli_core.hydro ver=0.0.0 blake3=53e65901da129f102c77e8fb0af6092e69eae9c7e9ae5c975e4908a7dd4583c5
+// @hydro-tool ver=0.1.0 commit=dev blake3=0000000000000000000000000000000000000000000000000000000000000000 target=portable
+// @hydro-input kind=hydro path=cli_core.hydro ver=0.0.0 blake3=75655fbe016873a19d541b70822036281b228ac9a89267f5752740b382ec7f0c
 // @hydro-input kind=asm path=exe/abi/exe.asm ver=1.0.0 blake3=759d3f1af429c6b435c66d38c5c1611ecb67a7094b28982e1479dbef4aab54c2
-// @hydro-input kind=asm path=host_io.asm ver=0.0.0 blake3=bfdf5e20fab515282aeabe224de87cc384b20a9598f0928b7b3db9e8d62cf897
+// @hydro-input kind=asm path=host_io.asm ver=0.0.0 blake3=ac891c9517d2bffd06570ff2437ac18f7821be93ae15e43573aa506f7cf86c62
+// @hydro-input kind=asm path=std/abi/darwin.asm ver=1.0.0 blake3=84ae25f6d2e24e5af2d059ae499d87ede6e4f8d566e32a16ac8c38b9a549ce0c
 // @hydro-input kind=asm path=std/abi/linux.asm ver=1.0.0 blake3=5eb1359f6282540833b14300655d5fd335c8f5942cb6d9476b5e6257b0993c30
 // @hydro-input kind=asm path=std/hash/crc32c.asm ver=1.0.0 blake3=8730223c4a1f9972d5d9bc300ef8a3a4d15f17d902c58921819d2c5f8c38a6db
 // @hydro-input kind=hydro path=user/tools/gcheck/core/check_bins.hydro ver=0.0.0 blake3=386e8ffe14367b9234245301109d66ac275d57dafcf15013d1aecff852c2307c

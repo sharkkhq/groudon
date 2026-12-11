@@ -925,7 +925,7 @@ region text
     end
 
     function cmd_g1(argc: u64, argv: *const *const u8, bufs: *CliBuffers): i64
-        local kyogre_path: *const u8 = "../kyogre/sapphire"
+        local kyogre_path: *const u8 = "../sapphire/sapphire"
         local spine_path: *const u8  = "src/spine.asm"
 
         local i: u64 = 2
