@@ -10,6 +10,7 @@
 
 import "src/l0_abi/types.asm" as typ
 import "src/l0_abi/sys_types.asm" as st
+import "src/l0_abi/dev_types.asm" as devt
 import "src/l0_abi/syspage.asm" as spage
 import "std/toml.asm" as toml
 import "std/gfx/png.asm" as png
@@ -34,6 +35,7 @@ import "user/kahlua/kahlua/kahlua_core.asm" as kcore
 
 export const HANDLE_EXTRA: u64         = (1 << 16) | 7   // Optional Slot 7 capability (system_settings ChannelEnd)
 export const HANDLE_STORAGE: u64       = (1 << 16) | 8   // Optional Slot 8 capability (Storage Protocol v1 ChannelEnd)
+export const HANDLE_TELEMETRY: u64     = (1 << 16) | 9   // Optional Slot 9 capability (read-only DEV_KIND_TELEMETRY OBJ_DEVICE)
 export const EXTRA_NONE: u32           = 0
 export const EXTRA_SETTINGS: u32       = 1               // ChannelEnd (system_settings)
 export const EXTRA_STORAGE: u32        = 2               // ChannelEnd (storage.exe Storage Protocol v1)
@@ -97,6 +99,10 @@ export const NAT_UI_SET_WINDOW_SIZE: u32   = 135
 export const NAT_UI_SET_WALLPAPER: u32     = 136
 export const NAT_UI_SET_FONT: u32          = 137
 export const NAT_UI_FONT_INFO: u32         = 138
+export const NAT_UI_SET_GRAPH: u32         = 139
+export const NAT_UI_SET_INTERVAL: u32      = 140
+export const NAT_UI_SYS_TELEMETRY: u32     = 141
+export const NAT_UI_PROC_LIST: u32         = 142
 
 // Kahlua value layout mirrors (verified against user/kahlua/kahlua/kahlua_core.hydro)
 const KVAL_NIL: u32   = 0
@@ -269,6 +275,11 @@ export struct RunnerState
     disp_has_edid:        u32
     disp_model_len:       u32
     disp_model:           [32]u8
+    interval_ms:          u32
+    interval_dirty:       u32
+    interval_cb_len:      u32
+    _pad1:                u32
+    interval_cb:          [64]u8
 end
 
 export struct StorageVolumeSummary
@@ -557,6 +568,11 @@ region text
         runner.disp_has_edid = 0
         runner.disp_model_len = 0
         runner.disp_model[0] = 0
+        runner.interval_ms = 0
+        runner.interval_dirty = 0
+        runner.interval_cb_len = 0
+        runner._pad1 = 0
+        runner.interval_cb[0] = 0
 
         // Partition the 2.5 MiB caller-provided RW arena into 16B-aligned pools
         local cur: u64 = align16(arena_base)
@@ -575,6 +591,9 @@ region text
         local tracks_ptr: *mtypes.GridTrack = cur as *mtypes.GridTrack
         cur = align16(cur + ((TRACK_CAP as u64) * (sizeof(mtypes.GridTrack) as u64)))
 
+        local graphs_ptr: *mtypes.GraphData = cur as *mtypes.GraphData
+        cur = align16(cur + ((mtypes.MAX_GRAPHS as u64) * (sizeof(mtypes.GraphData) as u64)))
+
         runner.font_cache_ptr = cur
         cur = align16(cur + FONT_CACHE_CAP)
 
@@ -587,6 +606,7 @@ region text
         end
 
         milotic.init_tree(&runner.tree, nodes_ptr, NODE_CAP, strings_ptr, STR_CAP)
+        milotic.set_tree_graphs(&runner.tree, graphs_ptr, mtypes.MAX_GRAPHS)
         milotic.init_stylesheet(&runner.sheet, rules_ptr, RULE_CAP, decls_ptr, DECL_CAP)
         milotic.set_stylesheet_tracks(&runner.sheet, tracks_ptr, TRACK_CAP)
         return mtypes.OK
@@ -896,6 +916,62 @@ region text
         runner.toast_visible = 0
         if runner.toast_box_id >= 0 then
             milotic.add_class(&runner.tree, runner.toast_box_id, "hidden", 6)
+            runner.need_resolve = 1
+            runner.need_layout = 1
+        end
+        runner.tree.dirty_full = 1
+        runner.need_paint = 1
+    end
+
+    export function show_eval_error(runner: *RunnerState, err_ptr: *const u8, err_len: u64, err_code: i32)
+        local pos: u64 = buf_append(&runner.toast_buf[0], 0, 127, "Script error: ", 14)
+
+        if (err_ptr as u64) ~= 0 and err_len > 0 then
+            // Trim trailing whitespace/newlines and surface the final error line cleanly
+            local end_i: u64 = err_len
+            while end_i > 0 and (err_ptr[end_i - 1] == 10 or err_ptr[end_i - 1] == 13 or err_ptr[end_i - 1] == 32) do
+                end_i -= 1
+            end
+            local start_i: u64 = end_i
+            while start_i > 0 and err_ptr[start_i - 1] ~= 10 and err_ptr[start_i - 1] ~= 13 do
+                start_i -= 1
+            end
+            for i in start_i ..< end_i do
+                if pos >= 127 then
+                    break
+                end
+                local ch: u8 = err_ptr[i]
+                if ch == 9 then
+                    ch = 32
+                end
+                if ch >= 32 and ch < 127 then
+                    runner.toast_buf[pos] = ch
+                    pos += 1
+                end
+            end
+        end
+
+        if pos == 14 then
+            if err_code == 1 then
+                pos = buf_append(&runner.toast_buf[0], pos, 127, "compile failure", 15)
+            elseif err_code == 2 then
+                pos = buf_append(&runner.toast_buf[0], pos, 127, "runtime failure", 15)
+            elseif err_code == 3 then
+                pos = buf_append(&runner.toast_buf[0], pos, 127, "fuel exhausted", 14)
+            elseif err_code == 4 then
+                pos = buf_append(&runner.toast_buf[0], pos, 127, "out of memory", 13)
+            else
+                pos = buf_append(&runner.toast_buf[0], pos, 127, "unknown error", 13)
+            end
+        end
+
+        runner.toast_buf[pos] = 0
+        runner.toast_len = pos as u32
+        runner.toast_visible = 1
+        runner.toast_arm_timer = 0
+        if runner.toast_box_id >= 0 and runner.toast_label_id >= 0 then
+            milotic.set_text(&runner.tree, runner.toast_label_id, &runner.toast_buf[0], pos)
+            milotic.remove_class(&runner.tree, runner.toast_box_id, "hidden", 6)
             runner.need_resolve = 1
             runner.need_layout = 1
         end
@@ -1247,6 +1323,19 @@ region text
     export function format_font_changed_callback(out_buf: *u8, out_cap: u64): u64
         local p: u64 = 0
         p = buf_append(out_buf, p, out_cap, "if type(on_font_changed) == \"function\" then on_font_changed() end", 65)
+        return p
+    end
+
+    export function format_interval_callback(runner: *const RunnerState, out_buf: *u8, out_cap: u64): u64
+        if runner.interval_cb_len == 0 or not is_valid_lua_ident(&runner.interval_cb[0], runner.interval_cb_len as u64) then
+            return 0
+        end
+        local p: u64 = 0
+        p = buf_append(out_buf, p, out_cap, "if type(", 8)
+        p = buf_append(out_buf, p, out_cap, &runner.interval_cb[0], runner.interval_cb_len as u64)
+        p = buf_append(out_buf, p, out_cap, ") == \"function\" then ", 21)
+        p = buf_append(out_buf, p, out_cap, &runner.interval_cb[0], runner.interval_cb_len as u64)
+        p = buf_append(out_buf, p, out_cap, "() end", 6)
         return p
     end
 
@@ -1646,6 +1735,77 @@ region text
         kcore.kval_set_bool((&kv) as *u8, val)
         kcore.ktable_set_str(vm_ptr, tbl, ks, (&kv) as *u8)
         kcore.gc_pop_roots(vm_ptr, 1)
+    end
+
+    function parse_hex_nibble(c: u8): i32
+        if c >= '0' and c <= '9' then return (c - '0') as i32 end
+        if c >= 'a' and c <= 'f' then return ((c - 'a') as i32) + 10 end
+        if c >= 'A' and c <= 'F' then return ((c - 'A') as i32) + 10 end
+        return -1
+    end
+
+    function parse_graph_color(v: *const KValView, default_argb: u32): u32
+        if v.tag == KVAL_INT or v.tag == KVAL_FLOAT then
+            local iv, ok = extract_int(v)
+            if not ok then return default_argb end
+            local col: u32 = iv as u32
+            if col ~= 0 and (col & 0xFF000000) == 0 then
+                col |= 0xFF000000
+            end
+            return col
+        elseif v.tag == KVAL_STR then
+            local sp, sl = extract_str(v)
+            if (sp as u64) == 0 or sl == 0 then return default_argb end
+            if mtypes.bytes_equal(sp, sl, "blue", 4) then return 0xFF117DBB end
+            if mtypes.bytes_equal(sp, sl, "purple", 6) then return 0xFF8B12AE end
+            if mtypes.bytes_equal(sp, sl, "green", 5) then return 0xFF2B8A3E end
+            if mtypes.bytes_equal(sp, sl, "orange", 6) then return 0xFFD96B27 end
+            if mtypes.bytes_equal(sp, sl, "teal", 4) then return 0xFF0E8A8A end
+            if mtypes.bytes_equal(sp, sl, "red", 3) then return 0xFFC6262E end
+            if mtypes.bytes_equal(sp, sl, "yellow", 6) then return 0xFFD48E15 end
+            if mtypes.bytes_equal(sp, sl, "pink", 4) then return 0xFFDE3E80 end
+            if mtypes.bytes_equal(sp, sl, "graphite", 8) then return 0xFF667885 end
+            if mtypes.bytes_equal(sp, sl, "accent", 6) then return 0 end
+            if sp[0] == '#' and (sl == 7 or sl == 9) then
+                local acc: u32 = 0
+                local ok_hex: bool = true
+                for i in 1 ..< sl do
+                    local nib: i32 = parse_hex_nibble(sp[i])
+                    if nib < 0 then
+                        ok_hex = false
+                        break
+                    end
+                    acc = (acc << 4) | (nib as u32)
+                end
+                if ok_hex then
+                    if sl == 7 then acc |= 0xFF000000 end
+                    return acc
+                end
+            end
+        end
+        return default_argb
+    end
+
+    function extract_graph_series(arr: *u8, dst: *u16): u32
+        local len: i64 = kcore.ktable_len(arr)
+        if len <= 0 then
+            return 0
+        end
+        local start_i: i64 = 1
+        local cnt: u32 = len as u32
+        if len > (mtypes.GRAPH_MAX_PTS as i64) then
+            start_i = len - (mtypes.GRAPH_MAX_PTS as i64) + 1
+            cnt = mtypes.GRAPH_MAX_PTS
+        end
+        for i in 0 ..< cnt do
+            local ev: KValView
+            kcore.ktable_get_int(arr, start_i + (i as i64), (&ev) as *u8)
+            local iv, ok = extract_int(&ev)
+            if not ok or iv < 0 then iv = 0 end
+            if iv > 1000 then iv = 1000 end
+            dst[i as u64] = iv as u16
+        end
+        return cnt
     end
 
     // Handle all non-GFS Kahlua host bindings (`NAT_UI_*`)
@@ -2430,6 +2590,149 @@ region text
                 runner.win_resize_pending = 1
             end
             return 0
+
+        when NAT_UI_SET_GRAPH then
+            if nargs < 2 then return 0 end
+            local nid: i32 = resolve_node_arg(&runner.tree, arg_slot(vm, nargs, 0))
+            if nid < 0 then return 0 end
+            local a1: *const KValView = arg_slot(vm, nargs, 1)
+            if a1.tag ~= KVAL_TABLE or a1.data == 0 then return 0 end
+
+            local g: *mtypes.GraphData = milotic.graph_acquire(&runner.tree, nid)
+            if (g as u64) == 0 then return 0 end
+            local tbl: *u8 = a1.data as *u8
+            local fv: KValView
+
+            table_get_field(vm_ptr, tbl, "values", 6, &fv)
+            if fv.tag == KVAL_TABLE and fv.data ~= 0 then
+                g.count = extract_graph_series(fv.data as *u8, &g.vals1[0])
+            elseif fv.tag ~= KVAL_NIL then
+                g.count = 0
+            end
+
+            table_get_field(vm_ptr, tbl, "values2", 7, &fv)
+            if fv.tag == KVAL_TABLE and fv.data ~= 0 then
+                g.count2 = extract_graph_series(fv.data as *u8, &g.vals2[0])
+                g.flags |= mtypes.GRAPH_FLAG_HAS_S2
+            else
+                g.count2 = 0
+                g.flags &= (~mtypes.GRAPH_FLAG_HAS_S2)
+            end
+
+            table_get_field(vm_ptr, tbl, "color", 5, &fv)
+            if fv.tag ~= KVAL_NIL then
+                g.color1 = parse_graph_color(&fv, g.color1)
+            end
+
+            table_get_field(vm_ptr, tbl, "color2", 6, &fv)
+            if fv.tag ~= KVAL_NIL then
+                g.color2 = parse_graph_color(&fv, g.color2)
+            end
+
+            table_get_field(vm_ptr, tbl, "compact", 7, &fv)
+            if fv.tag ~= KVAL_NIL then
+                if extract_bool(&fv) ~= 0 then
+                    g.flags |= mtypes.GRAPH_FLAG_COMPACT
+                    g.grid_cols = 4
+                    g.grid_rows = 2
+                else
+                    g.flags &= (~mtypes.GRAPH_FLAG_COMPACT)
+                    g.grid_cols = 10
+                    g.grid_rows = 4
+                end
+            end
+
+            table_get_field(vm_ptr, tbl, "grid_cols", 9, &fv)
+            local gc_v, ok_gc = extract_int(&fv)
+            if ok_gc and gc_v >= 1 and gc_v <= 20 then
+                g.grid_cols = gc_v as u32
+            end
+
+            table_get_field(vm_ptr, tbl, "grid_rows", 9, &fv)
+            local gr_v, ok_gr = extract_int(&fv)
+            if ok_gr and gr_v >= 1 and gr_v <= 10 then
+                g.grid_rows = gr_v as u32
+            end
+
+            table_get_field(vm_ptr, tbl, "dashed2", 7, &fv)
+            if fv.tag ~= KVAL_NIL then
+                if extract_bool(&fv) ~= 0 then
+                    g.flags |= mtypes.GRAPH_FLAG_DASHED_S2
+                else
+                    g.flags &= (~mtypes.GRAPH_FLAG_DASHED_S2)
+                end
+            end
+
+            table_get_field(vm_ptr, tbl, "grid_phase", 10, &fv)
+            local gp_v, ok_gp = extract_int(&fv)
+            if ok_gp then
+                local gp_mod: i64 = gp_v - (math.divide_signed_64(gp_v, 10) * 10)
+                if gp_mod < 0 then gp_mod += 10 end
+                g.grid_phase = gp_mod as u32
+            end
+
+            table_get_field(vm_ptr, tbl, "top_left", 8, &fv)
+            if fv.tag == KVAL_STR then
+                local p, l = extract_str(&fv)
+                milotic.graph_set_label(g, 0, p, l)
+            end
+            table_get_field(vm_ptr, tbl, "top_right", 9, &fv)
+            if fv.tag == KVAL_STR then
+                local p, l = extract_str(&fv)
+                milotic.graph_set_label(g, 1, p, l)
+            end
+            table_get_field(vm_ptr, tbl, "bottom_left", 11, &fv)
+            if fv.tag == KVAL_STR then
+                local p, l = extract_str(&fv)
+                milotic.graph_set_label(g, 2, p, l)
+            end
+            table_get_field(vm_ptr, tbl, "bottom_right", 12, &fv)
+            if fv.tag == KVAL_STR then
+                local p, l = extract_str(&fv)
+                milotic.graph_set_label(g, 3, p, l)
+            end
+
+            mtypes.mark_dirty(&runner.tree, nid)
+            runner.need_paint = 1
+            return 0
+
+        when NAT_UI_SET_INTERVAL then
+            local ms: i64 = 0
+            if nargs >= 1 then
+                local mv, ok_m = extract_int(arg_slot(vm, nargs, 0))
+                if ok_m then ms = mv end
+            end
+            if ms <= 0 then
+                runner.interval_ms = 0
+                runner.interval_cb_len = 0
+                runner.interval_cb[0] = 0
+                runner.interval_dirty = 1
+                return 0
+            end
+            if ms < 100 then ms = 100 end
+            if ms > 60000 then ms = 60000 end
+            local cb_p: *const u8 = 0 as *const u8
+            local cb_l: u64 = 0
+            if nargs >= 2 then
+                local p, l = extract_str(arg_slot(vm, nargs, 1))
+                cb_p = p
+                cb_l = l
+            end
+            if not is_valid_lua_ident(cb_p, cb_l) then
+                runner.interval_ms = 0
+                runner.interval_cb_len = 0
+                runner.interval_cb[0] = 0
+                runner.interval_dirty = 1
+                return 0
+            end
+            local c: u64 = cb_l
+            if c > 63 then c = 63 end
+            copy_bytes(&runner.interval_cb[0], cb_p, c)
+            runner.interval_cb[c] = 0
+            runner.interval_cb_len = c as u32
+            runner.interval_ms = ms as u32
+            runner.interval_dirty = 1
+            return 0
         end
 
         return 0
@@ -2961,6 +3264,162 @@ region text
             set_table_bool_field(vm_ptr, tbl, "ok", 2, 0)
         end
         kcore.kval_set_table(arg_slot(vm, nargs, 0) as *u8, tbl)
+        kcore.gc_pop_roots(vm_ptr, 1)
+        return 1
+    end
+
+    // ========================================================================
+    // Read-Only Kernel Telemetry Kahlua Marshalling (`ui_sys_telemetry`, `ui_proc_list`)
+    // ========================================================================
+
+    export function push_sys_telemetry_result(vm_ptr: *u8, nargs: u32, sys_p: *const devt.SysTelemetry, cpus_p: *const devt.CpuTelemetry, cpu_n: u64): i64
+        local vm: *VmView = vm_ptr as *VmView
+        if (sys_p as u64) == 0 then
+            kcore.kval_set_nil(arg_slot(vm, nargs, 0) as *u8)
+            return 1
+        end
+        local tbl: *u8 = kcore.ktable_new(vm_ptr, 0, 32)
+        if (tbl as u64) == 0 then
+            kcore.kval_set_nil(arg_slot(vm, nargs, 0) as *u8)
+            return 1
+        end
+        kcore.gc_push_root(vm_ptr, tbl)
+
+        local mem_tot_b: u64 = sys_p.mem_total_pages << 12
+        local mem_free_b: u64 = sys_p.mem_free_pages << 12
+        local mem_used_p: u64 = 0
+        if sys_p.mem_total_pages >= sys_p.mem_free_pages then
+            mem_used_p = sys_p.mem_total_pages - sys_p.mem_free_pages
+        end
+        local mem_used_b: u64 = mem_used_p << 12
+        local mem_admiss_b: u64 = sys_p.mem_admiss_pages << 12
+
+        set_table_bool_field(vm_ptr, tbl, "ok", 2, 1)
+        set_table_int_field(vm_ptr, tbl, "uptime_ns", 9, sys_p.uptime_ns as i64)
+        set_table_int_field(vm_ptr, tbl, "cpu_count", 9, sys_p.cpu_count as i64)
+        set_table_int_field(vm_ptr, tbl, "arch_id", 7, sys_p.arch_id as i64)
+        set_table_int_field(vm_ptr, tbl, "mem_total_bytes", 15, mem_tot_b as i64)
+        set_table_int_field(vm_ptr, tbl, "mem_free_bytes", 14, mem_free_b as i64)
+        set_table_int_field(vm_ptr, tbl, "mem_used_bytes", 14, mem_used_b as i64)
+        set_table_int_field(vm_ptr, tbl, "mem_admissible_bytes", 20, mem_admiss_b as i64)
+        set_table_int_field(vm_ptr, tbl, "mem_user_bytes", 14, sys_p.mem_user_bytes as i64)
+        set_table_int_field(vm_ptr, tbl, "mem_vmo_bytes", 13, sys_p.mem_vmo_bytes as i64)
+        set_table_int_field(vm_ptr, tbl, "proc_count", 10, sys_p.proc_count as i64)
+        set_table_int_field(vm_ptr, tbl, "thread_count", 12, sys_p.thread_count as i64)
+        set_table_int_field(vm_ptr, tbl, "runnable_threads", 16, sys_p.runnable_threads as i64)
+        set_table_int_field(vm_ptr, tbl, "blocked_threads", 15, sys_p.blocked_threads as i64)
+        set_table_int_field(vm_ptr, tbl, "job_count", 9, sys_p.job_count as i64)
+        set_table_int_field(vm_ptr, tbl, "vmo_count", 9, sys_p.vmo_count as i64)
+        set_table_int_field(vm_ptr, tbl, "handle_count", 12, sys_p.handle_count as i64)
+        set_table_int_field(vm_ptr, tbl, "iommu_flags", 11, sys_p.iommu_flags as i64)
+        set_table_int_field(vm_ptr, tbl, "ctx_switches", 12, sys_p.ctx_switches as i64)
+        set_table_int_field(vm_ptr, tbl, "syscalls_total", 14, sys_p.syscalls_total as i64)
+        set_table_int_field(vm_ptr, tbl, "irqs_total", 10, sys_p.irqs_total as i64)
+        set_table_int_field(vm_ptr, tbl, "blk_read_bytes", 14, sys_p.blk_read_bytes as i64)
+        set_table_int_field(vm_ptr, tbl, "blk_write_bytes", 15, sys_p.blk_write_bytes as i64)
+        set_table_int_field(vm_ptr, tbl, "blk_ops", 7, sys_p.blk_ops as i64)
+        set_table_int_field(vm_ptr, tbl, "net_rx_bytes", 12, sys_p.net_rx_bytes as i64)
+        set_table_int_field(vm_ptr, tbl, "net_tx_bytes", 12, sys_p.net_tx_bytes as i64)
+        set_table_int_field(vm_ptr, tbl, "net_rx_pkts", 11, sys_p.net_rx_pkts as i64)
+        set_table_int_field(vm_ptr, tbl, "net_tx_pkts", 11, sys_p.net_tx_pkts as i64)
+
+        local ncpus: u64 = 0
+        if (cpus_p as u64) ~= 0 then
+            ncpus = cpu_n
+            if ncpus > 128 then
+                ncpus = 128
+            end
+        end
+        local arr_cap: u32 = ncpus as u32
+        if arr_cap < 4 then arr_cap = 4 end
+        local cpus_arr: *u8 = kcore.ktable_new(vm_ptr, arr_cap, 0)
+        if (cpus_arr as u64) ~= 0 then
+            kcore.gc_push_root(vm_ptr, cpus_arr)
+            for i in 0 ..< ncpus do
+                local c: *const devt.CpuTelemetry = &cpus_p[i]
+                local ctbl: *u8 = kcore.ktable_new(vm_ptr, 0, 4)
+                if (ctbl as u64) ~= 0 then
+                    kcore.gc_push_root(vm_ptr, ctbl)
+                    set_table_int_field(vm_ptr, ctbl, "busy_ns", 7, c.busy_ns as i64)
+                    set_table_int_field(vm_ptr, ctbl, "switches", 8, c.switches as i64)
+                    set_table_int_field(vm_ptr, ctbl, "syscalls", 8, c.syscalls as i64)
+                    set_table_int_field(vm_ptr, ctbl, "irqs", 4, c.irqs as i64)
+                    local cv: KValView
+                    kcore.kval_set_table((&cv) as *u8, ctbl)
+                    kcore.ktable_set_int(vm_ptr, cpus_arr, (i + 1) as i64, (&cv) as *u8)
+                    kcore.gc_pop_roots(vm_ptr, 1)
+                end
+            end
+            local ks: *u8 = kcore.kstr_new(vm_ptr, "cpus", 4)
+            if (ks as u64) ~= 0 then
+                kcore.gc_push_root(vm_ptr, ks)
+                local av: KValView
+                kcore.kval_set_table((&av) as *u8, cpus_arr)
+                kcore.ktable_set_str(vm_ptr, tbl, ks, (&av) as *u8)
+                kcore.gc_pop_roots(vm_ptr, 1)
+            end
+            kcore.gc_pop_roots(vm_ptr, 1)
+        end
+
+        kcore.kval_set_table(arg_slot(vm, nargs, 0) as *u8, tbl)
+        kcore.gc_pop_roots(vm_ptr, 1)
+        return 1
+    end
+
+    export function push_proc_list_result(vm_ptr: *u8, nargs: u32, procs_p: *const devt.ProcTelemetry, count: u64): i64
+        local vm: *VmView = vm_ptr as *VmView
+        if (procs_p as u64) == 0 then
+            kcore.kval_set_nil(arg_slot(vm, nargs, 0) as *u8)
+            return 1
+        end
+        local cnt: u64 = count
+        if cnt > (devt.TELEM_MAX_PROCS as u64) then
+            cnt = devt.TELEM_MAX_PROCS as u64
+        end
+        local arr_cap: u32 = cnt as u32
+        if arr_cap < 4 then arr_cap = 4 end
+        local arr: *u8 = kcore.ktable_new(vm_ptr, arr_cap, 0)
+        if (arr as u64) == 0 then
+            kcore.kval_set_nil(arg_slot(vm, nargs, 0) as *u8)
+            return 1
+        end
+        kcore.gc_push_root(vm_ptr, arr)
+
+        for i in 0 ..< cnt do
+            local p: *const devt.ProcTelemetry = &procs_p[i]
+            local nlen: u64 = 0
+            while nlen < 32 and p.name[nlen] ~= 0 do
+                nlen += 1
+            end
+            local running: u32 = 0
+            if (p.state_flags & (devt.PROC_STAT_F_RUNNING as u32)) ~= 0 then
+                running = 1
+            end
+            local st_val: i64 = ((p.state_flags >> 8) & 0xFF) as i64
+
+            local row: *u8 = kcore.ktable_new(vm_ptr, 0, 12)
+            if (row as u64) ~= 0 then
+                kcore.gc_push_root(vm_ptr, row)
+                set_table_int_field(vm_ptr, row, "pid", 3, p.pid as i64)
+                set_table_int_field(vm_ptr, row, "job_id", 6, p.job_id as i64)
+                set_table_int_field(vm_ptr, row, "cpu_ns", 6, p.cpu_ns as i64)
+                set_table_int_field(vm_ptr, row, "mem_bytes", 9, p.mem_bytes as i64)
+                set_table_int_field(vm_ptr, row, "job_mem_limit", 13, p.job_mem_limit as i64)
+                set_table_int_field(vm_ptr, row, "vma_count", 9, p.vma_count as i64)
+                set_table_int_field(vm_ptr, row, "threads", 7, p.threads as i64)
+                set_table_int_field(vm_ptr, row, "handles", 7, p.handles as i64)
+                set_table_bool_field(vm_ptr, row, "running", 7, running)
+                set_table_int_field(vm_ptr, row, "state", 5, st_val)
+                set_table_str_field(vm_ptr, row, "name", 4, &p.name[0], nlen)
+
+                local rv: KValView
+                kcore.kval_set_table((&rv) as *u8, row)
+                kcore.ktable_set_int(vm_ptr, arr, (i + 1) as i64, (&rv) as *u8)
+                kcore.gc_pop_roots(vm_ptr, 1)
+            end
+        end
+
+        kcore.kval_set_table(arg_slot(vm, nargs, 0) as *u8, arr)
         kcore.gc_pop_roots(vm_ptr, 1)
         return 1
     end

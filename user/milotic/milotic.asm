@@ -11,8 +11,9 @@
 //   Slot 4: HANDLE_FONTS  (RO VmObj: fonts.glyf — raw "GLYF" at +0 or u64-len prefixed at +8)
 //   Slot 5: HANDLE_ICONS  (RO VmObj: icons.vpk / core_icons.vpk — raw "VPK2" at +0 or u64-len prefixed at +8)
 //   Slot 6: HANDLE_BUNDLE  (Storage Protocol v1 ChannelEnd for `.app/` dir bundle OR RO VmObj for flat GRD1 fallback)
-//   Slot 7: HANDLE_EXTRA   (optional: ChannelEnd for system_settings)
-//   Slot 8: HANDLE_STORAGE (optional: ChannelEnd for Storage Protocol v1 via storage.exe)
+//   Slot 7: HANDLE_EXTRA     (optional: ChannelEnd for system_settings)
+//   Slot 8: HANDLE_STORAGE   (optional: ChannelEnd for Storage Protocol v1 via storage.exe)
+//   Slot 9: HANDLE_TELEMETRY (optional: read-only DEV_KIND_TELEMETRY OBJ_DEVICE)
 
 import "l0/types.asm" as typ
 import "l0/mm_types.asm" as mm
@@ -59,10 +60,12 @@ export _start
 KEY_WINDOW       = 1
 KEY_TOAST_TIMER  = 2
 KEY_SETTINGS     = 3
+KEY_APP_TIMER    = 4
 
 KAHLUA_OUT_CAP   = 2048
 CALLBACK_BUF_CAP = 512
 TOAST_TIMEOUT_NS = 3000000000
+TELEM_CPUS_CAP   = 128
 
 // ============================================================================
 // OS Runtime State (small BSS; large arenas live in private RW VmObjs)
@@ -94,8 +97,11 @@ struct RuntimeState, layout=c
     custom_font_vmo: u64                // +0xF0  active hot-swapped GLYF RO VmObj handle
     custom_font_va:  u64                // +0xF8  mapped RO VA of custom_font_vmo
     custom_font_mlen: u64               // +0x100 mapped byte length of custom_font_vmo
+    app_timer_id:    u64                // +0x108 active periodic app timer id (0 = unarmed)
+    has_telemetry:   u32                // +0x110 1 if Slot 9 read-only OBJ_DEVICE telemetry handle is present
+    _pad1:           u32                // +0x114
 end
-assert RuntimeState.SIZE == 0x108
+assert RuntimeState.SIZE == 0x118
 
 // ============================================================================
 // Machine-Checked Dual-Arch Contracts (100% Local Routine Coverage)
@@ -229,6 +235,14 @@ contract register_kahlua_bindings
     stack_net 0
 end
 
+contract eval_kahlua_checked
+    inputs    abi.arg0, abi.arg1, abi.arg2
+    outputs   none
+    clobbers  abi.volatile_gp, abi.syscall_clobbers, flags
+    stack_max 256
+    stack_net 0
+end
+
 contract dispatch_kahlua_callback
     inputs    none
     outputs   none
@@ -238,6 +252,14 @@ contract dispatch_kahlua_callback
 end
 
 contract arm_toast_timer_if_needed
+    inputs    none
+    outputs   none
+    clobbers  abi.volatile_gp, abi.syscall_clobbers, flags
+    stack_max 128
+    stack_net 0
+end
+
+contract arm_app_timer_if_needed
     inputs    none
     outputs   none
     clobbers  abi.volatile_gp, abi.syscall_clobbers, flags
@@ -318,6 +340,10 @@ region rodata, alloc, align=16
     str_ui_set_wallpaper:     byte "ui_set_wallpaper"
     str_ui_set_font:          byte "ui_set_font"
     str_ui_font_info:         byte "ui_font_info"
+    str_ui_set_graph:         byte "ui_set_graph"
+    str_ui_set_interval:      byte "ui_set_interval"
+    str_ui_sys_telemetry:     byte "ui_sys_telemetry"
+    str_ui_proc_list:         byte "ui_proc_list"
     str_wp_day:               byte "default:day"
     str_wp_night:             byte "default:night"
     str_wp_solid:             byte "default:solid"
@@ -360,6 +386,9 @@ region bss, write, nobits, align=16
     dir_path_buf:  reserve u8[1024]
     dir_path_buf2: reserve u8[1024]
     dir_list_buf:  reserve u8[3840]
+    telem_sys_buf:  reserve u8[devt.SysTelemetry.SIZE]
+    telem_cpu_buf:  reserve u8[TELEM_CPUS_CAP * devt.CpuTelemetry.SIZE]
+    telem_proc_buf: reserve u8[devt.TELEM_MAX_PROCS * devt.ProcTelemetry.SIZE]
 end
 
 // ============================================================================
@@ -2032,6 +2061,74 @@ region text, exec, align=16
                     invoke rcore.push_font_info_result
                     nret := r0
 
+                elseif nid:32 == rcore.NAT_UI_SYS_TELEMETRY then
+                    p1_l = 0
+                    p2_l = 0
+                    addr @t0, rstate
+                    t1:32 = mem32[t0 + RuntimeState.has_telemetry]
+                    if t1:32 ~= 0 then
+                        a0 = sc.SYS_DEV_CONTROL
+                        movi @a1, rcore.HANDLE_TELEMETRY
+                        a2 = devt.DEV_OP_TELEM_SYSTEM
+                        addr @a3, telem_sys_buf
+                        movi @a4, devt.SysTelemetry.SIZE
+                        a5 = 0
+                        invoke usys.u_syscall5
+                        if r1 == err.OK then
+                            movi @t0, devt.SysTelemetry.SIZE
+                            if r0 >=u t0 then
+                                addr @p1_l, telem_sys_buf
+                                a0 = sc.SYS_DEV_CONTROL
+                                movi @a1, rcore.HANDLE_TELEMETRY
+                                a2 = devt.DEV_OP_TELEM_CPUS
+                                addr @a3, telem_cpu_buf
+                                movi @a4, TELEM_CPUS_CAP
+                                a5 = 0
+                                invoke usys.u_syscall5
+                                if r1 == err.OK then
+                                    p2_l := r0
+                                end
+                            end
+                        end
+                    end
+                    a0 := vmp
+                    a1 := nargs
+                    a2 := p1_l
+                    if p2_l ~= 0 then
+                        addr @a3, telem_cpu_buf
+                    else
+                        a3 = 0
+                    end
+                    a4 := p2_l
+                    invoke rcore.push_sys_telemetry_result
+                    nret := r0
+
+                elseif nid:32 == rcore.NAT_UI_PROC_LIST then
+                    a2 = 0
+                    a3 = 0
+                    addr @t0, rstate
+                    t1:32 = mem32[t0 + RuntimeState.has_telemetry]
+                    if t1:32 ~= 0 then
+                        a0 = sc.SYS_DEV_CONTROL
+                        movi @a1, rcore.HANDLE_TELEMETRY
+                        a2 = devt.DEV_OP_TELEM_PROCS
+                        addr @a3, telem_proc_buf
+                        movi @a4, devt.TELEM_MAX_PROCS
+                        a5 = 0
+                        invoke usys.u_syscall5
+                        if r1 == err.OK then
+                            a3 := r0
+                            addr @a2, telem_proc_buf
+                        else
+                            a2 = 0
+                            a3 = 0
+                        end
+                    end
+                    a0 := vmp
+                    a1 := nargs
+                    invoke rcore.push_proc_list_result
+                    nret := r0
+
                 else
                     addr @a0, runner
                     a1 := vmp
@@ -2290,6 +2387,68 @@ region text, exec, align=16
                 a2 = 12
                 a3 = rcore.NAT_UI_FONT_INFO
                 invoke kvm.kahlua_vm_register_native
+
+                addr @a0, kahlua_vm
+                addr @a1, str_ui_set_graph
+                a2 = 12
+                a3 = rcore.NAT_UI_SET_GRAPH
+                invoke kvm.kahlua_vm_register_native
+
+                addr @a0, kahlua_vm
+                addr @a1, str_ui_set_interval
+                a2 = 15
+                a3 = rcore.NAT_UI_SET_INTERVAL
+                invoke kvm.kahlua_vm_register_native
+
+                addr @a0, kahlua_vm
+                addr @a1, str_ui_sys_telemetry
+                a2 = 16
+                a3 = rcore.NAT_UI_SYS_TELEMETRY
+                invoke kvm.kahlua_vm_register_native
+
+                addr @a0, kahlua_vm
+                addr @a1, str_ui_proc_list
+                a2 = 12
+                a3 = rcore.NAT_UI_PROC_LIST
+                invoke kvm.kahlua_vm_register_native
+            end
+            ret
+        end
+
+    // eval_kahlua_checked(src_ptr=arg0, src_len=arg1, fuel=arg2)
+    // Evaluates Kahlua source in kahlua_vm and surfaces any compile/runtime/fuel/OOM error loudly via toast!
+    align 4
+    eval_kahlua_checked:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, align 16
+                a3 := a2
+                a2 := a1
+                a1 := a0
+                addr @a0, kahlua_vm
+                addr @a4, kahlua_out
+                movi @a5, KAHLUA_OUT_CAP
+                invoke kvm.kahlua_vm_eval
+                if r1:32 ~= 0 then
+                    a3:32 := r1:32
+                    a2 := r0
+                    addr @a0, runner
+                    addr @a1, kahlua_out
+                    invoke rcore.show_eval_error
+                    addr @t0, rstate
+                    a2 = mem64[t0 + RuntimeState.toast_timer_id]
+                    if a2 ~= 0 then
+                        t1 = 0
+                        mem64[t0 + RuntimeState.toast_timer_id] = t1
+                        a0 = sc.SYS_PORT_CANCEL
+                        a1 = mem64[t0 + RuntimeState.port_h]
+                        a3 = 0
+                        a4 = 0
+                        a5 = 0
+                        invoke usys.u_syscall5
+                    end
+                end
             end
             ret
         end
@@ -2298,7 +2457,7 @@ region text, exec, align=16
     align 4
     dispatch_kahlua_callback:
         do
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
             let r0 @ abi.ret0
             frame save abi.lr, align 16
                 addr @a0, runner
@@ -2306,13 +2465,10 @@ region text, exec, align=16
                 movi @a2, CALLBACK_BUF_CAP
                 invoke rcore.format_event_callback
                 if r0 ~= 0 then
-                    a2 := r0
-                    addr @a0, kahlua_vm
-                    addr @a1, cb_buf
-                    movi @a3, rcore.KAHLUA_CALLBACK_FUEL
-                    addr @a4, kahlua_out
-                    movi @a5, KAHLUA_OUT_CAP
-                    invoke kvm.kahlua_vm_eval
+                    a1 := r0
+                    addr @a0, cb_buf
+                    movi @a2, rcore.KAHLUA_CALLBACK_FUEL
+                    invoke eval_kahlua_checked
                 end
             end
             ret
@@ -2369,6 +2525,68 @@ region text, exec, align=16
             ret
         end
 
+    // arm_app_timer_if_needed() — cancels prior app interval timer and arms next one-shot Port timer if interval_ms > 0 (0% idle CPU when unarmed)
+    align 4
+    arm_app_timer_if_needed:
+        do
+            let deadline @ abi.s0, ms_val @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            addr @t0, runner
+            t1:32 = mem32[t0 + rcore.RunnerState.interval_dirty]
+            if t1:32 == 0 then
+                ret
+            end
+            addr @t0, rstate
+            t1 = mem64[t0 + RuntimeState.port_h]
+            if t1 == 0 then
+                ret
+            end
+            addr @t0, runner
+            t1 = 0
+            mem32[t0 + rcore.RunnerState.interval_dirty] = t1:32
+
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                addr @t0, rstate
+                a2 = mem64[t0 + RuntimeState.app_timer_id]
+                if a2 ~= 0 then
+                    t1 = 0
+                    mem64[t0 + RuntimeState.app_timer_id] = t1
+                    a0 = sc.SYS_PORT_CANCEL
+                    a1 = mem64[t0 + RuntimeState.port_h]
+                    a3 = 0
+                    a4 = 0
+                    a5 = 0
+                    invoke usys.u_syscall5
+                end
+
+                addr @t0, runner
+                ms_val:32 = mem32[t0 + rcore.RunnerState.interval_ms]
+                if ms_val:32 ~= 0 then
+                    invoke usys.u_clock_monotonic
+                    deadline := r0
+                    movi @t0, 1000000
+                    ms_val *= t0
+                    deadline += ms_val
+
+                    a0 = sc.SYS_PORT_TIMER
+                    addr @t0, rstate
+                    a1 = mem64[t0 + RuntimeState.port_h]
+                    a2 := deadline
+                    a3 = KEY_APP_TIMER
+                    a4 = 0
+                    a5 = 0
+                    invoke usys.u_syscall5
+                    if r1 == err.OK then
+                        addr @t0, rstate
+                        mem64[t0 + RuntimeState.app_timer_id] = r0
+                    end
+                end
+            end
+            ret
+        end
+
     // flush_ui_updates() — updates window title, arms toast timer, repaints full OR dirty rects only!
     align 4
     flush_ui_updates:
@@ -2394,8 +2612,9 @@ region text, exec, align=16
                     end
                 end
 
-                // 2. Arm toast auto-dismiss timer if requested
+                // 2. Arm toast auto-dismiss timer and optional app interval timer if requested
                 invoke arm_toast_timer_if_needed
+                invoke arm_app_timer_if_needed
 
                 // 3. Check if backing VMO is ready and anything is dirty
                 addr @t0, rstate
@@ -2708,13 +2927,10 @@ region text, exec, align=16
                                     movi @a2, CALLBACK_BUF_CAP
                                     invoke rcore.format_appearance_callback
                                     if r0 ~= 0 then
-                                        a2 := r0
-                                        addr @a0, kahlua_vm
-                                        addr @a1, cb_buf
-                                        movi @a3, rcore.KAHLUA_CALLBACK_FUEL
-                                        addr @a4, kahlua_out
-                                        movi @a5, KAHLUA_OUT_CAP
-                                        invoke kvm.kahlua_vm_eval
+                                        a1 := r0
+                                        addr @a0, cb_buf
+                                        movi @a2, rcore.KAHLUA_CALLBACK_FUEL
+                                        invoke eval_kahlua_checked
                                     end
                                 end
                                 t0 := blen
@@ -2725,13 +2941,10 @@ region text, exec, align=16
                                     movi @a2, CALLBACK_BUF_CAP
                                     invoke rcore.format_resize_callback
                                     if r0 ~= 0 then
-                                        a2 := r0
-                                        addr @a0, kahlua_vm
-                                        addr @a1, cb_buf
-                                        movi @a3, rcore.KAHLUA_CALLBACK_FUEL
-                                        addr @a4, kahlua_out
-                                        movi @a5, KAHLUA_OUT_CAP
-                                        invoke kvm.kahlua_vm_eval
+                                        a1 := r0
+                                        addr @a0, cb_buf
+                                        movi @a2, rcore.KAHLUA_CALLBACK_FUEL
+                                        invoke eval_kahlua_checked
                                     end
                                 end
                             end
@@ -2942,13 +3155,10 @@ region text, exec, align=16
                     movi @a2, CALLBACK_BUF_CAP
                     invoke rcore.format_clipboard_callback
                     if r0 ~= 0 then
-                        a2 := r0
-                        addr @a0, kahlua_vm
-                        addr @a1, cb_buf
-                        movi @a3, rcore.KAHLUA_CALLBACK_FUEL
-                        addr @a4, kahlua_out
-                        movi @a5, KAHLUA_OUT_CAP
-                        invoke kvm.kahlua_vm_eval
+                        a1 := r0
+                        addr @a0, cb_buf
+                        movi @a2, rcore.KAHLUA_CALLBACK_FUEL
+                        invoke eval_kahlua_checked
                     end
                     invoke flush_ui_updates
 
@@ -3010,13 +3220,10 @@ region text, exec, align=16
                                     movi @a1, CALLBACK_BUF_CAP
                                     invoke rcore.format_font_changed_callback
                                     if r0 ~= 0 then
-                                        a2 := r0
-                                        addr @a0, kahlua_vm
-                                        addr @a1, cb_buf
-                                        movi @a3, rcore.KAHLUA_CALLBACK_FUEL
-                                        addr @a4, kahlua_out
-                                        movi @a5, KAHLUA_OUT_CAP
-                                        invoke kvm.kahlua_vm_eval
+                                        a1 := r0
+                                        addr @a0, cb_buf
+                                        movi @a2, rcore.KAHLUA_CALLBACK_FUEL
+                                        invoke eval_kahlua_checked
                                     end
                                 end
 
@@ -3122,13 +3329,10 @@ region text, exec, align=16
                         movi @a2, CALLBACK_BUF_CAP
                         invoke rcore.format_prefs_callback
                         if r0 ~= 0 then
-                            a2 := r0
-                            addr @a0, kahlua_vm
-                            addr @a1, cb_buf
-                            movi @a3, rcore.KAHLUA_CALLBACK_FUEL
-                            addr @a4, kahlua_out
-                            movi @a5, KAHLUA_OUT_CAP
-                            invoke kvm.kahlua_vm_eval
+                            a1 := r0
+                            addr @a0, cb_buf
+                            movi @a2, rcore.KAHLUA_CALLBACK_FUEL
+                            invoke eval_kahlua_checked
                         end
                         invoke flush_ui_updates
                     end
@@ -3148,13 +3352,16 @@ region text, exec, align=16
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            // 1. Inspect canonical Slot 7 (HANDLE_EXTRA: system_settings ChannelEnd)
-            //    and Slot 8 (HANDLE_STORAGE: Storage Protocol v1 ChannelEnd)
+            // 1. Inspect canonical Slot 7 (HANDLE_EXTRA: system_settings ChannelEnd),
+            //    Slot 8 (HANDLE_STORAGE: Storage Protocol v1 ChannelEnd), and
+            //    Slot 9 (HANDLE_TELEMETRY: read-only DEV_KIND_TELEMETRY OBJ_DEVICE)
             addr @t0, rstate
             t1 = 0
             mem32[t0 + RuntimeState.extra_kind] = t1:32
             mem64[t0 + RuntimeState.settings_h] = t1
             mem64[t0 + RuntimeState.storage_h] = t1
+            mem64[t0 + RuntimeState.app_timer_id] = t1
+            mem32[t0 + RuntimeState.has_telemetry] = t1:32
 
             a0 = sc.SYS_HANDLE_INSPECT
             movi @a1, rcore.HANDLE_EXTRA
@@ -3191,6 +3398,22 @@ region text, exec, align=16
                     t1:32 = mem32[t0 + RuntimeState.extra_kind]
                     t1 |= rcore.EXTRA_STORAGE
                     mem32[t0 + RuntimeState.extra_kind] = t1:32
+                end
+            end
+
+            a0 = sc.SYS_HANDLE_INSPECT
+            movi @a1, rcore.HANDLE_TELEMETRY
+            a2 = 0
+            a3 = 0
+            a4 = 0
+            a5 = 0
+            invoke usys.u_syscall5
+            if r1 == err.OK then
+                r0 &= 0xFFFF
+                if r0 == typ.OBJ_DEVICE then
+                    addr @t0, rstate
+                    t1 = 1
+                    mem32[t0 + RuntimeState.has_telemetry] = t1:32
                 end
             end
 
@@ -3324,15 +3547,12 @@ region text, exec, align=16
 
             // 9. Evaluate bundle's main.lua (initializes handlers & live initial state)
             addr @t0, bfiles
-            a1 = mem64[t0 + rcore.BundleFiles.script_ptr]
-            a2 = mem64[t0 + rcore.BundleFiles.script_len]
-            if a1 ~= 0 then
-                if a2 ~= 0 then
-                    addr @a0, kahlua_vm
-                    movi @a3, rcore.KAHLUA_INIT_FUEL
-                    addr @a4, kahlua_out
-                    movi @a5, KAHLUA_OUT_CAP
-                    invoke kvm.kahlua_vm_eval
+            a0 = mem64[t0 + rcore.BundleFiles.script_ptr]
+            a1 = mem64[t0 + rcore.BundleFiles.script_len]
+            if a0 ~= 0 then
+                if a1 ~= 0 then
+                    movi @a2, rcore.KAHLUA_INIT_FUEL
+                    invoke eval_kahlua_checked
                 end
             end
 
@@ -3381,6 +3601,9 @@ region text, exec, align=16
             addr @a1, open_req
             invoke window.open
 
+            // Arm optional app interval timer if main.lua requested ui_set_interval during init
+            invoke arm_app_timer_if_needed
+
             // 12. Single-Port Event Loop (0% Idle CPU)
         .wait_loop:
             addr @t0, runner
@@ -3388,6 +3611,7 @@ region text, exec, align=16
             if t1:32 ~= 0 then
                 goto .exit_ok
             end
+            invoke arm_app_timer_if_needed
 
             a0 = sc.SYS_PORT_WAIT
             addr @t0, rstate
@@ -3457,6 +3681,35 @@ region text, exec, align=16
                     mem64[t0 + RuntimeState.toast_timer_id] = t1
                     addr @a0, runner
                     invoke rcore.dismiss_toast
+                    invoke flush_ui_updates
+                elseif key == KEY_APP_TIMER then
+                    addr @t0, rstate
+                    t1 = 0
+                    mem64[t0 + RuntimeState.app_timer_id] = t1
+                    addr @t0, rstate
+                    t1 = mem64[t0 + RuntimeState.kheap_va]
+                    if t1 ~= 0 then
+                        addr @a0, runner
+                        addr @a1, cb_buf
+                        movi @a2, CALLBACK_BUF_CAP
+                        invoke rcore.format_interval_callback
+                        if r0 ~= 0 then
+                            a1 := r0
+                            addr @a0, cb_buf
+                            movi @a2, rcore.KAHLUA_CALLBACK_FUEL
+                            invoke eval_kahlua_checked
+                        end
+                    end
+                    addr @t0, runner
+                    t1:32 = mem32[t0 + rcore.RunnerState.interval_ms]
+                    if t1:32 ~= 0 then
+                        t1:32 = mem32[t0 + rcore.RunnerState.interval_dirty]
+                        if t1:32 == 0 then
+                            t1 = 1
+                            mem32[t0 + rcore.RunnerState.interval_dirty] = t1:32
+                        end
+                    end
+                    invoke arm_app_timer_if_needed
                     invoke flush_ui_updates
                 elseif key == KEY_SETTINGS then
                     invoke drain_settings_channel
