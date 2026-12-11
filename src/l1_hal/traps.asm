@@ -71,12 +71,14 @@ if_arch x86
         dword tt.VEC_SPURIOUS_X64, 0
     x64_idt_gates_end:
 elseif_arch aarch64
-    kpanic_a64_hdr: byte "\n[KPANIC] a64 ec=", 0
-    kpanic_a64_esr: byte " esr=", 0
-    kpanic_a64_far: byte " far=", 0
-    kpanic_a64_elr: byte " elr=", 0
-    kpanic_a64_cpu: byte " cpu=", 0
-    kpanic_a64_nl:  byte "\n", 0
+    kpanic_a64_hdr:   byte "\n[KPANIC] a64 ec=", 0
+    kpanic_a64_fatal: byte "\n[RUBY-A64-FATAL]", 0
+    kpanic_a64_esr:   byte " esr=", 0
+    kpanic_a64_far:   byte " far=", 0
+    kpanic_a64_elr:   byte " elr=", 0
+    kpanic_a64_spsr:  byte " spsr=", 0
+    kpanic_a64_cpu:   byte " cpu=", 0
+    kpanic_a64_nl:    byte "\n", 0
 end
 end
 
@@ -388,8 +390,8 @@ end
                     ldr @t1:32, [@cpu, tt.CpuLocal.need_resched]
                     add @t1:32, @t1:32, 1
                     str @t1:32, [@cpu, tt.CpuLocal.need_resched]
-                    // Mask virtual timer PPI before EOI to prevent IRQ storm
-                    mov @t1, 3
+                    // Disarm & mask virtual timer PPI before EOI to prevent IRQ storm (ENABLE=0, IMASK=1)
+                    mov @t1, 2
                     msr cntv_ctl_el0, @t1
                     isb
                     b .a64_irq_eoi
@@ -1934,8 +1936,60 @@ elseif_arch aarch64
         eret
 
     align 4
+    contract a64_vec_fatal
+        inputs    none
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.t0, abi.t1, abi.lr, flags
+        stack_max 32
+        stack_net 0
+        noreturn
+        naked
+    end
     a64_vec_fatal:
         msr daifset, 0xf
+        // Probe early UART fixmap via AT S1E1W before emitting diagnostic line (never fault recursively!)
+        movz x10, 0x0000
+        movk x10, 0xc800, lsl 32
+        movk x10, 0xffff, lsl 48
+        at s1e1w, x10
+        isb
+        mrs x10, s3_0_c7_c4_0                           // PAR_EL1
+        tst x10, 1
+        b.ne .f_loop
+        // Always emit header (a64_panic_cstr uses 0 bytes of stack)
+        adrp x0, kpanic_a64_fatal
+        add x0, x0, (kpanic_a64_fatal & 0xfff)
+        bl a64_panic_cstr
+        // Verify SP_EL1 is 16-byte aligned and writable before calling a64_panic_kv (16 B stack)
+        mov x10, sp
+        tst x10, 15
+        b.ne .f_nl
+        sub x10, x10, 16
+        at s1e1w, x10
+        isb
+        mrs x10, s3_0_c7_c4_0                           // PAR_EL1
+        tst x10, 1
+        b.ne .f_nl
+        adrp x0, kpanic_a64_esr
+        add x0, x0, (kpanic_a64_esr & 0xfff)
+        mrs x1, esr_el1
+        bl a64_panic_kv
+        adrp x0, kpanic_a64_far
+        add x0, x0, (kpanic_a64_far & 0xfff)
+        mrs x1, far_el1
+        bl a64_panic_kv
+        adrp x0, kpanic_a64_elr
+        add x0, x0, (kpanic_a64_elr & 0xfff)
+        mrs x1, elr_el1
+        bl a64_panic_kv
+        adrp x0, kpanic_a64_spsr
+        add x0, x0, (kpanic_a64_spsr & 0xfff)
+        mrs x1, spsr_el1
+        bl a64_panic_kv
+    .f_nl:
+        adrp x0, kpanic_a64_nl
+        add x0, x0, (kpanic_a64_nl & 0xfff)
+        bl a64_panic_cstr
     .f_loop:
         wfi
         b .f_loop

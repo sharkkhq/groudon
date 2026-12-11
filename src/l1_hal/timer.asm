@@ -1191,9 +1191,11 @@ if_arch aarch64
         str w9, [x10, 0x400]                            // GICR_IPRIORITYR0 (SGIs 0..3)
         str w9, [x10, 0x418]                            // GICR_IPRIORITYR6 (PPIs 24..27 -> PPI 27 = 0x80!)
         dmb oshst
-        // Guard ICC system register access via ID_AA64PFR0_EL1.GIC [27:24]
-        mrs x9, id_aa64pfr0_el1
-        ubfx x9, x9, 24, 4
+        // Program GICv3 ICC_*_EL1 whenever GICv3 is active (GICD + GICR mapped).
+        // Do NOT gate on ID_AA64PFR0_EL1.GIC: Apple M1-M4 HVF reports GIC == 0 even with GICv3.
+        adrp x9, timer_ctrl_va
+        add x9, x9, (timer_ctrl_va & 0xfff)
+        ldr x9, [x9]
         cbz x9, .a64_mask_cntv
         mov x9, 1
         msr icc_sre_el1, x9
@@ -1205,7 +1207,7 @@ if_arch aarch64
         msr icc_igrpen1_el1, x9
         isb
     .a64_mask_cntv:
-        mov x9, 3
+        mov x9, 2                                       // ENABLE=0, IMASK=1 (matches timer_disarm)
         msr cntv_ctl_el0, x9
         isb
     .a64_gicr_done:

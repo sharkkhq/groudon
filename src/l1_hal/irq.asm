@@ -10,6 +10,7 @@ IOAPIC_MASK_BIT   = 0x00010000
 IOAPIC_POL_LOW    = 0x00002000
 IOAPIC_TRIG_LEVEL = 0x00008000
 MSI_ADDR_BASE_X64 = 0xfee00000
+GICD_RWP_TIMEOUT  = 1000000
 
 region bss, nobits, align=16
     ioapic_va:        reserve u64
@@ -297,10 +298,25 @@ region text
                 mov w4, 1
                 lsl w4, w4, w9
 
-                // 1. Disable SPI while reconfiguring (GICD_ICENABLER +0x180)
+                // 1. Disable SPI while reconfiguring (GICD_ICENABLER +0x180) and wait for GICD_CTLR.RWP (GICv3)
                 add x9, x2, 0x180
                 str w4, [x9, x3]
                 dmb oshst
+
+                adrp x9, gic_is_v2
+                add x9, x9, (gic_is_v2 & 0xfff)
+                ldr w5, [x9]                            // w5 = is_gicv2
+                cbnz w5, .spi_rwp_done
+                movz w10, (GICD_RWP_TIMEOUT & 0xffff)
+                movk w10, (GICD_RWP_TIMEOUT >> 16), lsl 16
+            .spi_wait_rwp:
+                ldr w9, [x2, 0]                         // GICD_CTLR
+                dmb oshld
+                tst w9, (1 << 31)                       // RWP (bit 31)
+                b.eq .spi_rwp_done
+                subs w10, w10, 1
+                b.ne .spi_wait_rwp
+            .spi_rwp_done:
 
                 // 2. Group 1 Non-Secure: set bit in GICD_IGROUPR (+0x080) and clear bit in GICD_IGRPMODR (+0xD00, GICv3)
                 add x9, x2, 0x080
@@ -310,9 +326,6 @@ region text
                 dmb oshst
                 str w10, [x9, x3]
 
-                adrp x9, gic_is_v2
-                add x9, x9, (gic_is_v2 & 0xfff)
-                ldr w5, [x9]                            // w5 = is_gicv2
                 cbnz w5, .spi_prio
                 add x9, x2, 0xd00
                 ldr w10, [x9, x3]
