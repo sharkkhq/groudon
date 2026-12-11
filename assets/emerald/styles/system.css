@@ -4,7 +4,8 @@
  * Strictly conforms to docs/spec/15-milotic-uiml-and-css.md (finite v1 scope)
  * ============================================================================ */
 
-/* Semantic Tokens — Light defaults; resolved dynamically for Dark & all 8 Aqua accents */
+/* Semantic Tokens — 12-bit linear-light Light defaults (exact mirror of css.hydro;
+ * resolved dynamically at runtime for Dark mode & all 8 Aqua accents) */
 @color accent             #3689E6;
 @color accent-100         #8CD5FF;
 @color accent-300         #64BAFF;
@@ -14,15 +15,18 @@
 @color accent-on-fill     #FFFFFF;
 @color window-bg          #FAFAFA;
 @color view-bg            #FFFFFF;
-@color sidebar-bg         #F2F2F2;
-@color header-bg          #ECECEC;
-@color header-bg-top      #F4F4F4;
-@color header-bg-bottom   #EFEFEF;
-@color header-backdrop-bg #F4F4F4;
-@color border-subtle      rgba(0, 0, 0, 0.18);
-@color border-strong      rgba(0, 0, 0, 0.28);
+@color sidebar-bg         #F1F1F1;
+@color header-bg          #DFDFDF;
+@color header-bg-top      #E8E8E8;
+@color header-bg-bottom   #DFDFDF;
+@color header-backdrop-bg #EDEDED;
+@color border-subtle      rgba(0, 0, 0, 0.39);
+@color border-strong      rgba(0, 0, 0, 0.50);
 @color inner-highlight    rgba(255, 255, 255, 0.80);
-@color entry-inset-shadow rgba(0, 0, 0, 0.08);
+@color entry-inset-shadow rgba(0, 0, 0, 0.22);
+@color catch-light        rgba(255, 255, 255, 0.69);
+@color tab-well-bg        #EAEAEA;
+@color tab-hover-bg       #E0E0E0;
 @color text-primary       #262626;
 @color text-secondary     #666666;
 @color text-backdrop      #7A7A7A;
@@ -91,7 +95,7 @@ box {
     inner-highlight: 1pt @inner-highlight;
     padding: 12pt;
     gap: 8pt;
-    shadow: 0pt 1pt 2pt @shadow-subtle;
+    shadow: 0pt 1pt 2pt @shadow-subtle, 0pt 3pt 6pt @shadow-subtle;
 }
 
 .sidebar {
@@ -103,6 +107,7 @@ box {
 .separator {
     height: 1pt;
     background: @border-subtle;
+    shadow: 0pt 1pt 0pt @catch-light;
     margin: 6pt 0pt;
 }
 
@@ -150,6 +155,7 @@ header-bar {
     color: @text-primary;
     border-bottom: 1pt @border-subtle;
     inner-highlight: 1pt @inner-highlight;
+    shadow: 0pt 1pt 2pt @shadow-subtle;
     font-size: 13pt;
     font-weight: semibold;
     cursor: default;
@@ -159,6 +165,7 @@ header-bar:backdrop {
     background: @header-backdrop-bg;
     color: @text-backdrop;
     inner-highlight: none;
+    shadow: none;
 }
 
 header-bar > button:backdrop {
@@ -166,10 +173,23 @@ header-bar > button:backdrop {
     shadow: none;
 }
 
+header-bar > button:disabled {
+    opacity: 0.45;
+    shadow: none;
+    cursor: default;
+}
+
+header-bar > button:disabled:backdrop {
+    opacity: 0.45;
+    shadow: none;
+    cursor: default;
+}
+
 header-bar.flat {
     background: transparent;
     border-bottom: none;
     inner-highlight: none;
+    shadow: none;
 }
 
 header-bar.flat:backdrop {
@@ -203,7 +223,7 @@ button {
     border: 1pt @border-subtle;
     border-radius: 4pt;
     inner-highlight: 1pt @inner-highlight;
-    shadow: 0pt 1pt 1pt @shadow-subtle;
+    shadow: 0pt 1pt 1pt @shadow-subtle, 0pt 1pt 2pt @shadow-subtle;
     font-size: 13pt;
     font-weight: medium;
     cursor: pointer;
@@ -217,8 +237,8 @@ button:hover {
 button:active {
     background: @button-active-bg;
     border: 1pt @border-strong;
-    inner-highlight: none;
-    shadow: none;
+    inner-highlight: 1pt @entry-inset-shadow;
+    shadow: 0pt 1pt 0pt @catch-light;
 }
 
 button:disabled {
@@ -324,6 +344,10 @@ button.destructive:backdrop, button.destructive-action:backdrop {
     border-radius: 0pt 4pt 4pt 0pt;
 }
 
+.linked > button:first:last {
+    border-radius: 4pt;
+}
+
 /* Pantheon BackButton */
 back-button {
     display: flex;
@@ -338,7 +362,7 @@ back-button {
     border: 1pt @border-subtle;
     border-radius: 4pt;
     inner-highlight: 1pt @inner-highlight;
-    shadow: 0pt 1pt 1pt @shadow-subtle;
+    shadow: 0pt 1pt 1pt @shadow-subtle, 0pt 1pt 2pt @shadow-subtle;
     font-size: 12pt;
     font-weight: medium;
     cursor: pointer;
@@ -351,8 +375,9 @@ back-button:hover {
 
 back-button:active {
     background: @button-active-bg;
-    inner-highlight: none;
-    shadow: none;
+    border: 1pt @border-strong;
+    inner-highlight: 1pt @entry-inset-shadow;
+    shadow: 0pt 1pt 0pt @catch-light;
 }
 
 back-button:disabled {
@@ -374,7 +399,7 @@ mode-buttons {
     border: 1pt @border-subtle;
     border-radius: 4pt;
     inner-highlight: 1pt @inner-highlight;
-    shadow: 0pt 1pt 1pt @shadow-subtle;
+    shadow: 0pt 1pt 1pt @shadow-subtle, 0pt 1pt 2pt @shadow-subtle;
     font-size: 12pt;
     font-weight: medium;
     cursor: pointer;
@@ -432,6 +457,7 @@ text-field, search-field {
     border: 1pt @border-subtle;
     border-radius: 4pt;
     inner-highlight: 1pt @entry-inset-shadow;
+    shadow: 0pt 1pt 0pt @catch-light;
     font-size: 13pt;
     cursor: text;
 }
@@ -486,7 +512,8 @@ spin-button {
     color: @text-primary;
     border: 1pt @border-subtle;
     border-radius: 4pt;
-    inner-highlight: 1pt @inner-highlight;
+    inner-highlight: 1pt @entry-inset-shadow;
+    shadow: 0pt 1pt 0pt @catch-light;
     font-size: 13pt;
     cursor: pointer;
 }
@@ -553,7 +580,8 @@ list-box > box:disabled {
     gap: 10pt;
     background: @toast-bg;
     color: @toast-text;
-    border: 1pt rgba(255, 255, 255, 0.14);
+    border: 1pt rgba(0, 0, 0, 0.65);
+    inner-highlight: 1pt rgba(176, 176, 176, 0.14);
     border-radius: 18pt;
     shadow: 0pt 2pt 6pt @shadow-subtle, 0pt 6pt 18pt @shadow-elevated;
     font-size: 13pt;
@@ -645,9 +673,55 @@ label {
 }
 
 .info-bar.warning {
-    background: rgba(249, 196, 64, 0.22);
-    color: #7A4E00;
-    border-bottom: 1pt rgba(212, 142, 21, 0.55);
+    background: @warning-bg;
+    color: @warning-text;
+    border-bottom: 1pt @warning-border;
+}
+
+/* ---- Canonical Pantheon TabBar & Tabs (Recessed Well + Lifted Active Tab) ---- */
+
+.tab-bar {
+    display: flex;
+    direction: row;
+    align: center;
+    height: 32pt;
+    min-height: 32pt;
+    padding: 3pt 4pt;
+    gap: 2pt;
+    background: @tab-well-bg;
+    border-bottom: 1pt @border-subtle;
+    inner-highlight: 1pt @entry-inset-shadow;
+}
+
+.tab {
+    display: flex;
+    direction: row;
+    align: center;
+    justify: center;
+    height: 26pt;
+    padding: 0pt 10pt;
+    gap: 6pt;
+    background: transparent;
+    color: @text-secondary;
+    border: 1pt transparent;
+    border-radius: 4pt;
+    font-size: 12pt;
+    font-weight: regular;
+    cursor: pointer;
+}
+
+.tab:hover {
+    background: @tab-hover-bg;
+    color: @text-primary;
+}
+
+.tab.active {
+    background: @view-bg;
+    color: @text-primary;
+    border: 1pt @border-subtle;
+    inner-highlight: 1pt @inner-highlight;
+    shadow: 0pt 1pt 1pt @shadow-subtle, 0pt 1pt 2pt @shadow-subtle;
+    font-weight: semibold;
 }
 
 .info-bar.error {

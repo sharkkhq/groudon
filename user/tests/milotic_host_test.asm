@@ -510,7 +510,7 @@ test_css_suite:
     jmp .acc_lp
 .acc_ok:
 
-    // Verify :backdrop dims HeaderBar background to @header-backdrop-bg (0xFFF4F4F4 in Light)
+    // Verify :backdrop dims HeaderBar background to @header-backdrop-bg (0xFFEDEDED in Light)
     lea rdi, [rip + ui_tree]
     mov esi, 1
     call milotic.set_backdrop
@@ -521,7 +521,7 @@ test_css_suite:
     call milotic.resolve
     mov edi, dword [rip + ui_tree + mtypes.Tree.header_id]
     call node_ptr_by_id
-    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color0], 0xFFF4F4F4
+    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color0], 0xFFEDEDED
     jne .t2a_fail
     lea rdi, [rip + ui_tree]
     xor esi, esi
