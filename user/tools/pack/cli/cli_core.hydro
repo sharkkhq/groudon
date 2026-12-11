@@ -1,10 +1,10 @@
-// user/tools/gpack/cli/cli_core.hydro — Freestanding Dual-Arch CLI Logic for `gpack-tool`
+// user/tools/pack/cli/cli_core.hydro — Freestanding Dual-Arch CLI Logic for `pack-tool`
 // Subcommands: initrd, app, verify, inspect, unpack, new
-// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gpack/cli/cli_core.hydro -o user/tools/gpack/cli/cli_core.asm
+// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/pack/cli/cli_core.hydro -o user/tools/pack/cli/cli_core.asm
 
-import "user/tools/gpack/core/grd1.hydro" as grd1
-import "user/tools/gpack/core/app_bundle.hydro" as bundle
-import "user/tools/gpack/cli/host_io.asm" as io
+import "user/tools/pack/core/grd1.hydro" as grd1
+import "user/tools/pack/core/app_bundle.hydro" as bundle
+import "user/tools/pack/cli/host_io.asm" as io
 
 const AT_FDCWD_I64: i64   = -100
 const DT_UNKNOWN: u8      = 0
@@ -148,7 +148,7 @@ region text
     end
 
     function print_err(prefix: *const u8, code: u32, info: *const bundle.AppInfo)
-        out_cstr(2, "[gpack] error: ")
+        out_cstr(2, "[pack] error: ")
         out_cstr(2, prefix)
         out_cstr(2, " (")
         out_cstr(2, err_name(code))
@@ -506,7 +506,7 @@ region text
     end
 
     // ========================================================================
-    // Subcommand 1: `gpack initrd -o <out.img> <name=path> [<name=path> ...]`
+    // Subcommand 1: `pack initrd -o <out.img> <name=path> [<name=path> ...]`
     // ========================================================================
 
     function cmd_initrd(argc: u64, argv: *const *const u8, bufs: *CliBuffers): i64
@@ -520,7 +520,7 @@ region text
             local arg: *const u8 = argv[i]
             if cstr_eq(arg, "-o") or cstr_eq(arg, "--output") then
                 if i + 1 >= argc then
-                    out_cstr(2, "[gpack] initrd: missing path after -o\n")
+                    out_cstr(2, "[pack] initrd: missing path after -o\n")
                     return 1
                 end
                 out_path = argv[i + 1]
@@ -540,13 +540,13 @@ region text
                 k += 1
             end
             if eq_pos <= 0 or ((eq_pos as u64) + 1) >= alen then
-                out_cstr(2, "[gpack] initrd: expected NAME=PATH, got: ")
+                out_cstr(2, "[pack] initrd: expected NAME=PATH, got: ")
                 out_cstr(2, arg)
                 out_cstr(2, "\n")
                 return 1
             end
             if count >= grd1.MAX_MEMBERS then
-                out_cstr(2, "[gpack] initrd: too many entries\n")
+                out_cstr(2, "[pack] initrd: too many entries\n")
                 return 1
             end
 
@@ -554,13 +554,13 @@ region text
             local file_path: *const u8 = &arg[name_len + 1]
             pool_used = (pool_used + 7) & (~(7 as u64))
             if pool_used >= bufs.pool_cap then
-                out_cstr(2, "[gpack] initrd: input pool exhausted\n")
+                out_cstr(2, "[pack] initrd: input pool exhausted\n")
                 return 1
             end
             local dst: *u8 = &bufs.pool_buf[pool_used]
             local fsz: i64 = io.read_entire_file(file_path, dst, bufs.pool_cap - pool_used)
             if fsz < 0 then
-                out_cstr(2, "[gpack] initrd: failed to read file: ")
+                out_cstr(2, "[pack] initrd: failed to read file: ")
                 out_cstr(2, file_path)
                 out_cstr(2, "\n")
                 return 1
@@ -576,7 +576,7 @@ region text
         end
 
         if out_path == nil or count == 0 then
-            out_cstr(2, "usage: gpack initrd -o <out.img> <name=path> [<name=path> ...]\n")
+            out_cstr(2, "usage: pack initrd -o <out.img> <name=path> [<name=path> ...]\n")
             return 1
         end
 
@@ -595,11 +595,11 @@ region text
         end
 
         if not ensure_parent_dirs(out_path) then
-            out_cstr(2, "[gpack] initrd: failed to create parent directory\n")
+            out_cstr(2, "[pack] initrd: failed to create parent directory\n")
             return 1
         end
         if io.write_entire_file(out_path, bufs.out_buf, out_len) < 0 then
-            out_cstr(2, "[gpack] initrd: failed to write output file\n")
+            out_cstr(2, "[pack] initrd: failed to write output file\n")
             return 1
         end
 
@@ -614,7 +614,7 @@ region text
     end
 
     // ========================================================================
-    // Subcommand 2: `gpack app <src_dir> [-o <out.app> | --validate-only]`
+    // Subcommand 2: `pack app <src_dir> [-o <out.app> | --validate-only]`
     // ========================================================================
 
     function cmd_app(argc: u64, argv: *const *const u8, bufs: *CliBuffers): i64
@@ -627,7 +627,7 @@ region text
             local arg: *const u8 = argv[i]
             if cstr_eq(arg, "-o") or cstr_eq(arg, "--output") then
                 if i + 1 >= argc then
-                    out_cstr(2, "[gpack] app: missing output path after -o\n")
+                    out_cstr(2, "[pack] app: missing output path after -o\n")
                     return 1
                 end
                 out_path = argv[i + 1]
@@ -637,7 +637,7 @@ region text
                 i += 1
             else
                 if src_dir ~= nil then
-                    out_cstr(2, "[gpack] app: unexpected extra argument: ")
+                    out_cstr(2, "[pack] app: unexpected extra argument: ")
                     out_cstr(2, arg)
                     out_cstr(2, "\n")
                     return 1
@@ -648,7 +648,7 @@ region text
         end
 
         if src_dir == nil or ((not validate_only) and out_path == nil) then
-            out_cstr(2, "usage: gpack app <src_dir> -o <out.app> | gpack app <src_dir> --validate-only\n")
+            out_cstr(2, "usage: pack app <src_dir> -o <out.app> | pack app <src_dir> --validate-only\n")
             return 1
         end
 
@@ -667,7 +667,7 @@ region text
                 print_err("bundle validation failed", verr, &info)
                 return 1
             end
-            out_cstr(1, "[gpack] valid ")
+            out_cstr(1, "[pack] valid ")
             out_cstr(1, src_dir)
             out_cstr(1, " (")
             out_bytes(1, &info.name[0], info.name_len as u64)
@@ -699,15 +699,15 @@ region text
         end
 
         if not ensure_parent_dirs(out_path) then
-            out_cstr(2, "[gpack] app: failed to create parent directory\n")
+            out_cstr(2, "[pack] app: failed to create parent directory\n")
             return 1
         end
         if io.write_entire_file(out_path, bufs.out_buf, pp.out_len) < 0 then
-            out_cstr(2, "[gpack] app: failed to write output archive\n")
+            out_cstr(2, "[pack] app: failed to write output archive\n")
             return 1
         end
 
-        out_cstr(1, "[gpack] packed ")
+        out_cstr(1, "[pack] packed ")
         out_cstr(1, out_path)
         out_cstr(1, " (")
         out_bytes(1, &info.name[0], info.name_len as u64)
@@ -724,7 +724,7 @@ region text
     end
 
     // ========================================================================
-    // Subcommand 3: `gpack verify <file.app | file.grd> [--grd-only]`
+    // Subcommand 3: `pack verify <file.app | file.grd> [--grd-only]`
     // ========================================================================
 
     function cmd_verify(argc: u64, argv: *const *const u8, bufs: *CliBuffers): i64
@@ -738,7 +738,7 @@ region text
             elseif in_path == nil then
                 in_path = arg
             else
-                out_cstr(2, "[gpack] verify: unexpected argument: ")
+                out_cstr(2, "[pack] verify: unexpected argument: ")
                 out_cstr(2, arg)
                 out_cstr(2, "\n")
                 return 1
@@ -746,13 +746,13 @@ region text
             i += 1
         end
         if in_path == nil then
-            out_cstr(2, "usage: gpack verify <file.app | file.grd> [--grd-only]\n")
+            out_cstr(2, "usage: pack verify <file.app | file.grd> [--grd-only]\n")
             return 1
         end
 
         local fsz: i64 = io.read_entire_file(in_path, bufs.in_buf, bufs.in_cap)
         if fsz < 0 then
-            out_cstr(2, "[gpack] verify: failed to read file: ")
+            out_cstr(2, "[pack] verify: failed to read file: ")
             out_cstr(2, in_path)
             out_cstr(2, "\n")
             return 1
@@ -765,7 +765,7 @@ region text
                 print_err("GRD1 verification failed", gerr, nil)
                 return 1
             end
-            out_cstr(1, "[gpack] verified GRD1 ")
+            out_cstr(1, "[pack] verified GRD1 ")
             out_cstr(1, in_path)
             out_cstr(1, " (")
             out_u64(1, cnt as u64)
@@ -782,7 +782,7 @@ region text
             return 1
         end
 
-        out_cstr(1, "[gpack] verified ")
+        out_cstr(1, "[pack] verified ")
         out_cstr(1, in_path)
         out_cstr(1, " (")
         out_bytes(1, &info.name[0], info.name_len as u64)
@@ -797,7 +797,7 @@ region text
     end
 
     // ========================================================================
-    // Subcommand 4: `gpack inspect <file.app | file.grd>`
+    // Subcommand 4: `pack inspect <file.app | file.grd>`
     // ========================================================================
 
     function print_permissions(fd: u64, mask: u32)
@@ -828,13 +828,13 @@ region text
 
     function cmd_inspect(argc: u64, argv: *const *const u8, bufs: *CliBuffers): i64
         if argc < 3 then
-            out_cstr(2, "usage: gpack inspect <file.app | file.grd>\n")
+            out_cstr(2, "usage: pack inspect <file.app | file.grd>\n")
             return 1
         end
         local in_path: *const u8 = argv[2]
         local fsz: i64 = io.read_entire_file(in_path, bufs.in_buf, bufs.in_cap)
         if fsz < 0 then
-            out_cstr(2, "[gpack] inspect: failed to read file: ")
+            out_cstr(2, "[pack] inspect: failed to read file: ")
             out_cstr(2, in_path)
             out_cstr(2, "\n")
             return 1
@@ -911,19 +911,19 @@ region text
     end
 
     // ========================================================================
-    // Subcommand 5: `gpack unpack <file.app | file.grd> <out_dir>`
+    // Subcommand 5: `pack unpack <file.app | file.grd> <out_dir>`
     // ========================================================================
 
     function cmd_unpack(argc: u64, argv: *const *const u8, bufs: *CliBuffers): i64
         if argc < 4 then
-            out_cstr(2, "usage: gpack unpack <file.app | file.grd> <out_dir>\n")
+            out_cstr(2, "usage: pack unpack <file.app | file.grd> <out_dir>\n")
             return 1
         end
         local in_path: *const u8 = argv[2]
         local out_dir: *const u8 = argv[3]
         local fsz: i64 = io.read_entire_file(in_path, bufs.in_buf, bufs.in_cap)
         if fsz < 0 then
-            out_cstr(2, "[gpack] unpack: failed to read file: ")
+            out_cstr(2, "[pack] unpack: failed to read file: ")
             out_cstr(2, in_path)
             out_cstr(2, "\n")
             return 1
@@ -936,7 +936,7 @@ region text
             return 1
         end
 
-        out_cstr(1, "[gpack] unpacked ")
+        out_cstr(1, "[pack] unpacked ")
         out_u64(1, cnt as u64)
         out_cstr(1, " entries from ")
         out_cstr(1, in_path)
@@ -947,12 +947,12 @@ region text
     end
 
     // ========================================================================
-    // Subcommand 6: `gpack new <out_dir> <AppName> <identifier> [category]`
+    // Subcommand 6: `pack new <out_dir> <AppName> <identifier> [category]`
     // ========================================================================
 
     function cmd_new(argc: u64, argv: *const *const u8, bufs: *CliBuffers): i64
         if argc < 5 then
-            out_cstr(2, "usage: gpack new <out_dir> <AppName> <identifier> [category]\n")
+            out_cstr(2, "usage: pack new <out_dir> <AppName> <identifier> [category]\n")
             return 1
         end
         local out_dir: *const u8 = argv[2]
@@ -1007,7 +1007,7 @@ region text
             return 1
         end
 
-        out_cstr(1, "[gpack] created starter Kahlua app '")
+        out_cstr(1, "[pack] created starter Kahlua app '")
         out_cstr(1, name)
         out_cstr(1, "' (")
         out_cstr(1, ident)
@@ -1024,15 +1024,15 @@ region text
     // ========================================================================
 
     function print_usage(fd: u64)
-        out_cstr(fd, "gpack — Ruby .app Bundle & GRD1 Archive Packer (zero-Python, freestanding)\n\n")
+        out_cstr(fd, "pack — Ruby .app Bundle & GRD1 Archive Packer (zero-Python, freestanding)\n\n")
         out_cstr(fd, "Usage:\n")
-        out_cstr(fd, "  gpack initrd -o <out.img> <name=path> [<name=path> ...]\n")
-        out_cstr(fd, "  gpack app <src_dir> -o <out.app>\n")
-        out_cstr(fd, "  gpack app <src_dir> --validate-only\n")
-        out_cstr(fd, "  gpack verify <file.app | file.grd> [--grd-only]\n")
-        out_cstr(fd, "  gpack inspect <file.app | file.grd>\n")
-        out_cstr(fd, "  gpack unpack <file.app | file.grd> <out_dir>\n")
-        out_cstr(fd, "  gpack new <out_dir> <AppName> <identifier> [category]\n")
+        out_cstr(fd, "  pack initrd -o <out.img> <name=path> [<name=path> ...]\n")
+        out_cstr(fd, "  pack app <src_dir> -o <out.app>\n")
+        out_cstr(fd, "  pack app <src_dir> --validate-only\n")
+        out_cstr(fd, "  pack verify <file.app | file.grd> [--grd-only]\n")
+        out_cstr(fd, "  pack inspect <file.app | file.grd>\n")
+        out_cstr(fd, "  pack unpack <file.app | file.grd> <out_dir>\n")
+        out_cstr(fd, "  pack new <out_dir> <AppName> <identifier> [category]\n")
     end
 
     export function run_cli(argc: u64, argv: *const *const u8, bufs: *CliBuffers): i64
@@ -1057,7 +1057,7 @@ region text
         elseif cstr_eq(cmd, "new") then
             return cmd_new(argc, argv, bufs)
         end
-        out_cstr(2, "[gpack] unknown command: ")
+        out_cstr(2, "[pack] unknown command: ")
         out_cstr(2, cmd)
         out_cstr(2, "\n")
         print_usage(2)

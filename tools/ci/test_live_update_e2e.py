@@ -87,7 +87,7 @@ def run_arch_suite(arch: str, work_dir: Path, kyogre: Path, std_dir: Path) -> No
     target = "sysv_x64" if arch == "x86_64" else "aapcs64"
     bin_sub = "x64" if arch == "x86_64" else "arm64"
     kernel_img = ROOT / "build" / ("ruby-pvh.elf" if arch == "x86_64" else "Image")
-    gpack_tool = ROOT / "build" / "gpack-tool"
+    pack_tool = ROOT / "build" / "pack-tool"
     gfs_tool = ROOT / "build" / "gfs-tool"
     gcheck_tool = ROOT / "build" / "gcheck"
 
@@ -97,7 +97,7 @@ def run_arch_suite(arch: str, work_dir: Path, kyogre: Path, std_dir: Path) -> No
     signer_exe = ROOT / "build" / bin_sub / "signer.exe"
     update_exe = ROOT / "build" / bin_sub / "update.exe"
 
-    for req in (kernel_img, gpack_tool, gfs_tool, gcheck_tool, storage_exe, network_exe, sapphire_exe, signer_exe, update_exe):
+    for req in (kernel_img, pack_tool, gfs_tool, gcheck_tool, storage_exe, network_exe, sapphire_exe, signer_exe, update_exe):
         if not req.is_file():
             raise FileNotFoundError(f"Missing required build artifact for {arch}: {req}")
 
@@ -125,7 +125,7 @@ def run_arch_suite(arch: str, work_dir: Path, kyogre: Path, std_dir: Path) -> No
     initrd_img = arch_dir / f"initrd-{bin_sub}.img"
     run_checked(
         [
-            str(gpack_tool), "initrd", "-o", str(initrd_img),
+            str(pack_tool), "initrd", "-o", str(initrd_img),
             f"overseer.exe={overseer_exe}",
             f"storage.exe={storage_exe}",
             f"network.exe={network_exe}",

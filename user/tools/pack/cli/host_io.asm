@@ -1,4 +1,4 @@
-// user/tools/gpack/cli/host_io.asm — Hardened Dual-Arch Zero-Libc Linux Syscall I/O Adapter
+// user/tools/pack/cli/host_io.asm — Hardened Dual-Arch Zero-Libc Linux Syscall I/O Adapter
 // 0 bytes emitted on import, contract-proven on sysv_x64 & aapcs64.
 // Security invariants:
 //   - All file opens pass O_NONBLOCK and immediately fstat-verify S_IFREG (zero FIFO/device hangs).

@@ -39,7 +39,7 @@ from host_env import find_kyogre, qemu_cmd
 
 ROOT = Path(__file__).resolve().parents[2]
 KYOGRE = find_kyogre()
-GPACK_TOOL = ROOT / "build" / "gpack-tool"
+PACK_TOOL = ROOT / "build" / "pack-tool"
 KERNEL_PVH = ROOT / "build" / "ruby-pvh.elf"
 PORYGON_EXE = ROOT / "build" / "x64" / "porygon.exe"
 SMOKE_EXE = ROOT / "build" / "x64" / "porygon_smoke_client.exe"
@@ -1310,7 +1310,7 @@ def main() -> int:
         )
         subprocess.run(
             [
-                str(GPACK_TOOL),
+                str(PACK_TOOL),
                 "initrd",
                 "-o",
                 str(initrd_img),

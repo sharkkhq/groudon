@@ -1,4 +1,4 @@
-// user/tools/gpack/core/check_all.asm — Dual-Arch Contract & --no-simd Proof Gate for gpack Core Library
+// user/tools/pack/core/check_all.asm — Dual-Arch Contract & --no-simd Proof Gate for pack Core Library
 import "std/hash/crc32c.asm" as crc32c
 import "std/enc/codec.asm" as codec
 import "std/compress/deflate.asm" as deflate
@@ -15,10 +15,10 @@ import "user/vex/vector.asm" as vec
 import "user/lib/milotic/types.asm" as mtypes
 import "user/lib/milotic/uiml.asm" as muiml
 import "user/lib/milotic/css.asm" as mcss
-import "user/tools/gpack/core/grd1.asm" as grd1
-import "user/tools/gpack/core/gex_bridge.asm" as gexb
-import "user/tools/gpack/core/app_bundle.asm" as bundle
-import "user/tools/gpack/core/ipc_proto.asm" as proto
+import "user/tools/pack/core/grd1.asm" as grd1
+import "user/tools/pack/core/gex_bridge.asm" as gexb
+import "user/tools/pack/core/app_bundle.asm" as bundle
+import "user/tools/pack/core/ipc_proto.asm" as proto
 
 org 0x100000
 

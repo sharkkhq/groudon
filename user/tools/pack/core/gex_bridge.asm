@@ -1,4 +1,4 @@
-// user/tools/gpack/core/gex_bridge.asm — Freestanding Hydro Bridge for exe/exe.asm (0 bytes emitted on import)
+// user/tools/pack/core/gex_bridge.asm — Freestanding Hydro Bridge for exe/exe.asm (0 bytes emitted on import)
 // Dual-Arch (`sysv_x64` + `aapcs64`), `--no-simd`, `--contracts` proven.
 // Abstracts `sgex.ExeInfo.SIZE` differences across Kyogre stdlib versions while reusing `exe/exe.asm` directly.
 

@@ -1,8 +1,8 @@
-// user/tools/gpack/core/grd1.hydro — Freestanding Dual-Arch GRD1 Archive Packer & Verifier
+// user/tools/pack/core/grd1.hydro — Freestanding Dual-Arch GRD1 Archive Packer & Verifier
 // Normative layout (src/l0_abi/sys_types.asm, tools/mkinitrd.py, tools/mkapp.py):
 //   Grd1Header (32 B LE): magic='GRD1' (0x31445247), version=1, entry_count, pad=0, total_bytes, reserved=0
 //   Grd1Entry[N] (48 B LE): name[32] (NUL-terminated ASCII, 1..31 B), data_off (4 KiB-aligned), data_size
-// Compiled by: ../kyogre/hydro compile -t portable -I . user/tools/gpack/core/grd1.hydro -o user/tools/gpack/core/grd1.asm
+// Compiled by: ../kyogre/hydro compile -t portable -I . user/tools/pack/core/grd1.hydro -o user/tools/pack/core/grd1.asm
 
 export const GRD1_MAGIC: u32         = 0x31445247  // "GRD1" little-endian
 export const GRD1_VERSION: u32       = 1
@@ -13,7 +13,7 @@ export const PAGE_MASK: u64          = 4095
 export const MAX_NAME_LEN: u64       = 31
 export const MAX_MEMBERS: u32        = 512
 
-// ---- Unified gpack Error Codes ----
+// ---- Unified pack Error Codes ----
 export const OK: u32                    = 0
 export const ERR_INVALID_ARG: u32       = 1
 export const ERR_BAD_MAGIC: u32         = 2

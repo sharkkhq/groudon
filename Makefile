@@ -68,9 +68,9 @@ GIMG_TOOL        := $(BUILD_DIR)/gimg-tool
 VEX_X64          := $(BUILD_DIR)/x64/vex.exe
 VEX_ARM64        := $(BUILD_DIR)/arm64/vex.exe
 VEX_TOOL         := $(BUILD_DIR)/vex-tool
-GPACK_X64        := $(BUILD_DIR)/x64/gpack.exe
-GPACK_ARM64      := $(BUILD_DIR)/arm64/gpack.exe
-GPACK_TOOL       := $(BUILD_DIR)/gpack-tool
+PACK_X64         := $(BUILD_DIR)/x64/pack.exe
+PACK_ARM64       := $(BUILD_DIR)/arm64/pack.exe
+PACK_TOOL        := $(BUILD_DIR)/pack-tool
 GFS_X64          := $(BUILD_DIR)/x64/gfs.exe
 GFS_ARM64        := $(BUILD_DIR)/arm64/gfs.exe
 GFS_TOOL         := $(BUILD_DIR)/gfs-tool
@@ -156,7 +156,7 @@ export KYOGRE HYDRO OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM6
 
 KAHLUA_SENTINEL  := user/kahlua/kahlua/kahlua_lib.asm
 
-.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-gpack test-gcheck test-signer test-live-update test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
+.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-pack test-gcheck test-signer test-live-update test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
 
 all: kernel direct uefi initrd $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64)
 
@@ -223,7 +223,7 @@ define BUILD_USER_ARM64
 	$(KYOGRE) build --emit exe --target aapcs64 --prune -o $@ $<
 endef
 
-user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(GPACK_X64) $(GPACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(UPDATE_X64) $(UPDATE_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
+user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(PACK_X64) $(PACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(UPDATE_X64) $(UPDATE_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
 
 # ---- Userspace Hydro -> Portable Kyogre .asm Modules ----
 user/network/tcp_core.asm: user/network/tcp_core.hydro
@@ -281,6 +281,18 @@ user/apps/terminal/terminal_core.asm: user/apps/terminal/terminal_core.hydro use
 	$(HYDRO) compile -t portable -I . $< -o $@
 
 user/apps/code/code_core.asm: user/apps/code/code_core.hydro user/lib/emerald/protocol.asm $(wildcard user/lib/gfx/*.asm) $(wildcard user/vex/*.asm)
+	$(HYDRO) compile -t portable -I . $< -o $@
+
+user/tools/pack/core/grd1.asm: user/tools/pack/core/grd1.hydro
+	$(HYDRO) compile -t portable -I . $< -o $@
+
+user/tools/pack/core/app_bundle.asm: user/tools/pack/core/app_bundle.hydro user/tools/pack/core/grd1.hydro user/tools/pack/core/gex_bridge.asm exe/exe.asm exe/abi/exe.asm $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.hydro)
+	$(HYDRO) compile -t portable -I . $< -o $@
+
+user/tools/pack/cli/cli_core.asm: user/tools/pack/cli/cli_core.hydro user/tools/pack/core/grd1.hydro user/tools/pack/core/app_bundle.hydro user/tools/pack/core/gex_bridge.asm exe/exe.asm exe/abi/exe.asm user/tools/pack/cli/host_io.asm $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.hydro)
+	$(HYDRO) compile -t portable -I . $< -o $@
+
+user/tools/pack/tests/test_core.asm: user/tools/pack/tests/test_core.hydro user/tools/pack/core/grd1.hydro user/tools/pack/core/app_bundle.hydro user/tools/pack/core/gex_bridge.asm exe/exe.asm exe/abi/exe.asm user/tools/pack/cli/cli_core.hydro user/tools/pack/cli/host_io.asm $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.hydro)
 	$(HYDRO) compile -t portable -I . $< -o $@
 
 $(OVERSEER_X64): user/overseer/overseer.asm user/lib/grd1.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) | $(BUILD_DIR)
@@ -387,15 +399,15 @@ $(VEX_TOOL): user/vex/cli/vex_host.asm user/vex/cli/host_io.asm user/vex/cli/cli
 	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
 	@chmod +x $@
 
-$(GPACK_X64): user/tools/gpack/cli/gpack_ruby.asm $(wildcard user/tools/gpack/core/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+$(PACK_X64): user/tools/pack/cli/pack_ruby.asm user/tools/pack/core/grd1.asm user/tools/pack/core/app_bundle.asm user/tools/pack/core/gex_bridge.asm user/tools/pack/core/ipc_proto.asm $(wildcard exe/*.asm exe/abi/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
 	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
 
-$(GPACK_ARM64): user/tools/gpack/cli/gpack_ruby.asm $(wildcard user/tools/gpack/core/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+$(PACK_ARM64): user/tools/pack/cli/pack_ruby.asm user/tools/pack/core/grd1.asm user/tools/pack/core/app_bundle.asm user/tools/pack/core/gex_bridge.asm user/tools/pack/core/ipc_proto.asm $(wildcard exe/*.asm exe/abi/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
 	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
 
-$(GPACK_TOOL): user/tools/gpack/cli/gpack_host.asm user/tools/gpack/cli/host_io.asm user/tools/gpack/cli/cli_core.asm $(wildcard user/tools/gpack/core/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) | $(BUILD_DIR)
+$(PACK_TOOL): user/tools/pack/cli/pack_host.asm user/tools/pack/cli/host_io.asm user/tools/pack/cli/cli_core.asm user/tools/pack/core/grd1.asm user/tools/pack/core/app_bundle.asm user/tools/pack/core/gex_bridge.asm $(wildcard exe/*.asm exe/abi/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) | $(BUILD_DIR)
 	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
 	@chmod +x $@
 
@@ -496,74 +508,74 @@ $(BUILD_DIR)/default_light.qoi: assets/emerald/wallpapers/default_light.png $(GI
 $(BUILD_DIR)/default_dark.qoi: assets/emerald/wallpapers/default_dark.png $(GIMG_TOOL) | $(BUILD_DIR)
 	./$(GIMG_TOOL) png-to-qoi $< $@
 
-$(EMERALD_GRD): assets/emerald/fonts/fonts.glyf assets/emerald/icons/icons.vpk $(BUILD_DIR)/default_light.qoi $(BUILD_DIR)/default_dark.qoi $(GPACK_TOOL) | $(BUILD_DIR)
-	./$(GPACK_TOOL) initrd -o $@ \
+$(EMERALD_GRD): assets/emerald/fonts/fonts.glyf assets/emerald/icons/icons.vpk $(BUILD_DIR)/default_light.qoi $(BUILD_DIR)/default_dark.qoi $(PACK_TOOL) | $(BUILD_DIR)
+	./$(PACK_TOOL) initrd -o $@ \
 		fonts.glyf=assets/emerald/fonts/fonts.glyf \
 		icons.vpk=assets/emerald/icons/icons.vpk \
 		default_light.qoi=$(BUILD_DIR)/default_light.qoi \
 		default_dark.qoi=$(BUILD_DIR)/default_dark.qoi
 
-$(SHOWCASE_APP): $(wildcard user/apps/showcase/*) $(GPACK_TOOL) | $(BUILD_DIR)
+$(SHOWCASE_APP): $(wildcard user/apps/showcase/*) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/apps
-	./$(GPACK_TOOL) app user/apps/showcase -o $@
+	./$(PACK_TOOL) app user/apps/showcase -o $@
 
-$(SETTINGS_APP): $(wildcard user/apps/klink/*) $(GPACK_TOOL) | $(BUILD_DIR)
+$(SETTINGS_APP): $(wildcard user/apps/klink/*) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/apps
-	./$(GPACK_TOOL) app user/apps/klink -o $@
+	./$(PACK_TOOL) app user/apps/klink -o $@
 
-$(FILES_APP): $(wildcard user/apps/files/*) $(GPACK_TOOL) | $(BUILD_DIR)
+$(FILES_APP): $(wildcard user/apps/files/*) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/apps
-	./$(GPACK_TOOL) app user/apps/files -o $@
+	./$(PACK_TOOL) app user/apps/files -o $@
 
-$(ONBOARDING_APP): $(wildcard user/apps/onboarding/*) $(GPACK_TOOL) | $(BUILD_DIR)
+$(ONBOARDING_APP): $(wildcard user/apps/onboarding/*) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/apps
-	./$(GPACK_TOOL) app user/apps/onboarding -o $@
+	./$(PACK_TOOL) app user/apps/onboarding -o $@
 
-$(CALCULATOR_APP): $(wildcard user/apps/calculator/*) $(GPACK_TOOL) | $(BUILD_DIR)
+$(CALCULATOR_APP): $(wildcard user/apps/calculator/*) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/apps
-	./$(GPACK_TOOL) app user/apps/calculator -o $@
+	./$(PACK_TOOL) app user/apps/calculator -o $@
 
-$(MONITOR_APP): $(wildcard user/apps/monitor/*) $(GPACK_TOOL) | $(BUILD_DIR)
+$(MONITOR_APP): $(wildcard user/apps/monitor/*) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/apps
-	./$(GPACK_TOOL) app user/apps/monitor -o $@
+	./$(PACK_TOOL) app user/apps/monitor -o $@
 
-$(VIEWER_APP): $(wildcard user/apps/viewer/*) $(GPACK_TOOL) | $(BUILD_DIR)
+$(VIEWER_APP): $(wildcard user/apps/viewer/*) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/apps
-	./$(GPACK_TOOL) app user/apps/viewer -o $@
+	./$(PACK_TOOL) app user/apps/viewer -o $@
 
-$(TERMINAL_APP_X64): user/apps/terminal/app.toml user/apps/terminal/icon.vex $(TERMINAL_X64) $(GPACK_TOOL) | $(BUILD_DIR)
+$(TERMINAL_APP_X64): user/apps/terminal/app.toml user/apps/terminal/icon.vex $(TERMINAL_X64) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/x64/apps $(BUILD_DIR)/stage/x64/Terminal.app
 	@cp user/apps/terminal/app.toml user/apps/terminal/icon.vex $(BUILD_DIR)/stage/x64/Terminal.app/
 	@cp $(TERMINAL_X64) $(BUILD_DIR)/stage/x64/Terminal.app/main.exe
-	./$(GPACK_TOOL) app $(BUILD_DIR)/stage/x64/Terminal.app -o $@
+	./$(PACK_TOOL) app $(BUILD_DIR)/stage/x64/Terminal.app -o $@
 
-$(TERMINAL_APP_ARM64): user/apps/terminal/app.toml user/apps/terminal/icon.vex $(TERMINAL_ARM64) $(GPACK_TOOL) | $(BUILD_DIR)
+$(TERMINAL_APP_ARM64): user/apps/terminal/app.toml user/apps/terminal/icon.vex $(TERMINAL_ARM64) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/arm64/apps $(BUILD_DIR)/stage/arm64/Terminal.app
 	@cp user/apps/terminal/app.toml user/apps/terminal/icon.vex $(BUILD_DIR)/stage/arm64/Terminal.app/
 	@cp $(TERMINAL_ARM64) $(BUILD_DIR)/stage/arm64/Terminal.app/main.exe
-	./$(GPACK_TOOL) app $(BUILD_DIR)/stage/arm64/Terminal.app -o $@
+	./$(PACK_TOOL) app $(BUILD_DIR)/stage/arm64/Terminal.app -o $@
 
-$(CODE_APP_X64): user/apps/code/app.toml user/apps/code/icon.vex $(CODE_X64) $(GPACK_TOOL) | $(BUILD_DIR)
+$(CODE_APP_X64): user/apps/code/app.toml user/apps/code/icon.vex $(CODE_X64) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/x64/apps $(BUILD_DIR)/stage/x64/Code.app
 	@cp user/apps/code/app.toml user/apps/code/icon.vex $(BUILD_DIR)/stage/x64/Code.app/
 	@cp $(CODE_X64) $(BUILD_DIR)/stage/x64/Code.app/main.exe
-	./$(GPACK_TOOL) app $(BUILD_DIR)/stage/x64/Code.app -o $@
+	./$(PACK_TOOL) app $(BUILD_DIR)/stage/x64/Code.app -o $@
 
-$(CODE_APP_ARM64): user/apps/code/app.toml user/apps/code/icon.vex $(CODE_ARM64) $(GPACK_TOOL) | $(BUILD_DIR)
+$(CODE_APP_ARM64): user/apps/code/app.toml user/apps/code/icon.vex $(CODE_ARM64) $(PACK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/arm64/apps $(BUILD_DIR)/stage/arm64/Code.app
 	@cp user/apps/code/app.toml user/apps/code/icon.vex $(BUILD_DIR)/stage/arm64/Code.app/
 	@cp $(CODE_ARM64) $(BUILD_DIR)/stage/arm64/Code.app/main.exe
-	./$(GPACK_TOOL) app $(BUILD_DIR)/stage/arm64/Code.app -o $@
+	./$(PACK_TOOL) app $(BUILD_DIR)/stage/arm64/Code.app -o $@
 
 initrd: $(INITRD_X64) $(INITRD_ARM64)
 
-$(INITRD_X64): $(OVERSEER_X64) $(M4CHK_X64) $(NETWORK_X64) $(STORAGE_X64) $(SHELL_X64) $(AGENT_X64) $(CLOCK_X64) $(LUA_X64) $(EMERALD_X64) $(PORYGON_X64) $(WINGULL_X64) $(PELIPPER_X64) $(MILOTIC_X64) $(TERMINAL_X64) $(EMERALD_GRD) user/boot.toml user/startup.lua $(GPACK_TOOL) $(GCHECK_TOOL)
+$(INITRD_X64): $(OVERSEER_X64) $(M4CHK_X64) $(NETWORK_X64) $(STORAGE_X64) $(SHELL_X64) $(AGENT_X64) $(CLOCK_X64) $(LUA_X64) $(EMERALD_X64) $(PORYGON_X64) $(WINGULL_X64) $(PELIPPER_X64) $(MILOTIC_X64) $(TERMINAL_X64) $(EMERALD_GRD) user/boot.toml user/startup.lua $(PACK_TOOL) $(GCHECK_TOOL)
 	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $(OVERSEER_X64) $(M4CHK_X64) $(NETWORK_X64) $(STORAGE_X64) $(SHELL_X64) $(AGENT_X64) $(CLOCK_X64) $(LUA_X64) $(EMERALD_X64) $(PORYGON_X64) $(WINGULL_X64) $(PELIPPER_X64) $(MILOTIC_X64) $(TERMINAL_X64)
-	./$(GPACK_TOOL) initrd -o $@ overseer.exe=$(OVERSEER_X64) m4_check.exe=$(M4CHK_X64) network.exe=$(NETWORK_X64) storage.exe=$(STORAGE_X64) shell.exe=$(SHELL_X64) agent.exe=$(AGENT_X64) clock.exe=$(CLOCK_X64) lua.exe=$(LUA_X64) emerald.exe=$(EMERALD_X64) porygon.exe=$(PORYGON_X64) wingull.exe=$(WINGULL_X64) pelipper.exe=$(PELIPPER_X64) milotic.exe=$(MILOTIC_X64) terminal.exe=$(TERMINAL_X64) emerald.grd=$(EMERALD_GRD) boot.toml=user/boot.toml startup.lua=user/startup.lua
+	./$(PACK_TOOL) initrd -o $@ overseer.exe=$(OVERSEER_X64) m4_check.exe=$(M4CHK_X64) network.exe=$(NETWORK_X64) storage.exe=$(STORAGE_X64) shell.exe=$(SHELL_X64) agent.exe=$(AGENT_X64) clock.exe=$(CLOCK_X64) lua.exe=$(LUA_X64) emerald.exe=$(EMERALD_X64) porygon.exe=$(PORYGON_X64) wingull.exe=$(WINGULL_X64) pelipper.exe=$(PELIPPER_X64) milotic.exe=$(MILOTIC_X64) terminal.exe=$(TERMINAL_X64) emerald.grd=$(EMERALD_GRD) boot.toml=user/boot.toml startup.lua=user/startup.lua
 
-$(INITRD_ARM64): $(OVERSEER_ARM64) $(M4CHK_ARM64) $(NETWORK_ARM64) $(STORAGE_ARM64) $(SHELL_ARM64) $(AGENT_ARM64) $(CLOCK_ARM64) $(LUA_ARM64) $(EMERALD_ARM64) $(PORYGON_ARM64) $(WINGULL_ARM64) $(PELIPPER_ARM64) $(MILOTIC_ARM64) $(TERMINAL_ARM64) $(EMERALD_GRD) user/boot.toml user/startup.lua $(GPACK_TOOL) $(GCHECK_TOOL)
+$(INITRD_ARM64): $(OVERSEER_ARM64) $(M4CHK_ARM64) $(NETWORK_ARM64) $(STORAGE_ARM64) $(SHELL_ARM64) $(AGENT_ARM64) $(CLOCK_ARM64) $(LUA_ARM64) $(EMERALD_ARM64) $(PORYGON_ARM64) $(WINGULL_ARM64) $(PELIPPER_ARM64) $(MILOTIC_ARM64) $(TERMINAL_ARM64) $(EMERALD_GRD) user/boot.toml user/startup.lua $(PACK_TOOL) $(GCHECK_TOOL)
 	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $(OVERSEER_ARM64) $(M4CHK_ARM64) $(NETWORK_ARM64) $(STORAGE_ARM64) $(SHELL_ARM64) $(AGENT_ARM64) $(CLOCK_ARM64) $(LUA_ARM64) $(EMERALD_ARM64) $(PORYGON_ARM64) $(WINGULL_ARM64) $(PELIPPER_ARM64) $(MILOTIC_ARM64) $(TERMINAL_ARM64)
-	./$(GPACK_TOOL) initrd -o $@ overseer.exe=$(OVERSEER_ARM64) m4_check.exe=$(M4CHK_ARM64) network.exe=$(NETWORK_ARM64) storage.exe=$(STORAGE_ARM64) shell.exe=$(SHELL_ARM64) agent.exe=$(AGENT_ARM64) clock.exe=$(CLOCK_ARM64) lua.exe=$(LUA_ARM64) emerald.exe=$(EMERALD_ARM64) porygon.exe=$(PORYGON_ARM64) wingull.exe=$(WINGULL_ARM64) pelipper.exe=$(PELIPPER_ARM64) milotic.exe=$(MILOTIC_ARM64) terminal.exe=$(TERMINAL_ARM64) emerald.grd=$(EMERALD_GRD) boot.toml=user/boot.toml startup.lua=user/startup.lua
+	./$(PACK_TOOL) initrd -o $@ overseer.exe=$(OVERSEER_ARM64) m4_check.exe=$(M4CHK_ARM64) network.exe=$(NETWORK_ARM64) storage.exe=$(STORAGE_ARM64) shell.exe=$(SHELL_ARM64) agent.exe=$(AGENT_ARM64) clock.exe=$(CLOCK_ARM64) lua.exe=$(LUA_ARM64) emerald.exe=$(EMERALD_ARM64) porygon.exe=$(PORYGON_ARM64) wingull.exe=$(WINGULL_ARM64) pelipper.exe=$(PELIPPER_ARM64) milotic.exe=$(MILOTIC_ARM64) terminal.exe=$(TERMINAL_ARM64) emerald.grd=$(EMERALD_GRD) boot.toml=user/boot.toml startup.lua=user/startup.lua
 
 # ---- Static Gates (G0 contracts + --no-simd + [pin-clobber], G3 EXE1 W^X, G5 DAG/LOC/Stdlib) ----
 check-toolchain:
@@ -883,12 +895,12 @@ test-gimg: $(GIMG_TOOL) | $(BUILD_DIR)
 	@chmod +x $(BUILD_DIR)/gimg_host_test
 	./$(BUILD_DIR)/gimg_host_test
 
-test-gpack: $(GPACK_TOOL) $(SETTINGS_APP) $(TERMINAL_APP_X64) $(HELLO_X64) $(GPACK_ARM64) | $(BUILD_DIR)
-	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gpack/core/check_all.asm
-	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . -I src/l0_abi user/tools/gpack/cli/gpack_ruby.asm
-	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/gpack_host_test user/tools/gpack/tests/gpack_host_test.asm
-	@chmod +x $(BUILD_DIR)/gpack_host_test
-	./$(BUILD_DIR)/gpack_host_test
+test-pack: $(PACK_TOOL) $(SETTINGS_APP) $(TERMINAL_APP_X64) $(HELLO_X64) $(PACK_ARM64) user/tools/pack/tests/test_core.asm | $(BUILD_DIR)
+	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/pack/core/check_all.asm
+	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . -I src/l0_abi user/tools/pack/cli/pack_ruby.asm
+	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/pack_host_test user/tools/pack/tests/pack_host_test.asm
+	@chmod +x $(BUILD_DIR)/pack_host_test
+	./$(BUILD_DIR)/pack_host_test
 
 test-gcheck: $(GCHECK_TOOL) $(KERNEL_X64) $(KERNEL_ARM64) $(UEFI_X64) $(UEFI_ARM64) $(IMG_ARM64) $(OVERSEER_X64) $(OVERSEER_ARM64) | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gcheck/core/check_all.asm
@@ -914,7 +926,7 @@ test-vex: $(VEX_TOOL) | $(BUILD_DIR)
 	./$(BUILD_DIR)/vpk2_host_test
 	$(PYTHON) user/vex/tools/test_vex.py
 
-test-phase1: $(GLYF_TOOL) $(VEX_TOOL) $(GPACK_TOOL) test-gfx test-glyf test-gimg test-gpack test-font test-vex
+test-phase1: $(GLYF_TOOL) $(VEX_TOOL) $(PACK_TOOL) test-gfx test-glyf test-gimg test-pack test-font test-vex
 	./$(GLYF_TOOL) verify assets/emerald/fonts/fonts.glyf
 	./$(VEX_TOOL) verify assets/emerald/icons/core_icons.vpk assets/emerald/icons/icons.vpk
 
@@ -929,7 +941,7 @@ test-signer: $(HELLO_X64) $(SIGNER_X64) $(SIGNER_ARM64) | $(BUILD_DIR)
 	@chmod +x $(BUILD_DIR)/signer_host_test
 	./$(BUILD_DIR)/signer_host_test
 
-test-live-update: check direct user initrd $(GFS_TOOL) $(GPACK_TOOL)
+test-live-update: check direct user initrd $(GFS_TOOL) $(PACK_TOOL)
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
 		$(PYTHON) tools/ci/test_live_update_e2e.py --arch both; \
 	else \
@@ -962,7 +974,7 @@ define MKGFS_DISK_RECIPE
 			Home/Pictures/calculator-icon.vex=user/apps/calculator/icon.vex \
 			$(LOCAL_WP_SEEDS) \
 		--seed-ro System/Commands/hello.exe=$(1) System/Commands/info.exe=$(2) System/Commands/lua.exe=$(3) \
-			System/Commands/glyf.exe=$(6) System/Commands/gimg.exe=$(7) System/Commands/vex.exe=$(8) System/Commands/gpack.exe=$(9) System/Commands/gfs.exe=$(10) System/Commands/update.exe=$(14) \
+			System/Commands/glyf.exe=$(6) System/Commands/gimg.exe=$(7) System/Commands/vex.exe=$(8) System/Commands/pack.exe=$(9) System/Commands/gfs.exe=$(10) System/Commands/update.exe=$(14) \
 			System/Toolchain/sapphire.exe=$(11) System/Toolchain/hydro.exe=$(12) System/Toolchain/signer.exe=$(13) \
 			System/Fonts/default.glyf=assets/emerald/fonts/fonts.glyf \
 			System/Fonts/RobotoMono-Regular.ttf=assets/emerald/fonts/RobotoMono-Regular.ttf \
@@ -978,11 +990,11 @@ define MKGFS_DISK_RECIPE
 			Applications/ImageViewer.app=user/apps/viewer
 endef
 
-$(DISK_IMG_X64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_X64) $(INFO_X64) $(LUA_X64) $(GLYF_X64) $(GIMG_X64) $(VEX_X64) $(GPACK_X64) $(GFS_X64) $(UPDATE_X64) $(SAPPHIRE_X64) $(HYDRO_X64) $(SIGNER_X64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_X64) $(CODE_APP_X64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
-	$(call MKGFS_DISK_RECIPE,$(HELLO_X64),$(INFO_X64),$(LUA_X64),$(BUILD_DIR)/stage/x64/Terminal.app,$(BUILD_DIR)/stage/x64/Code.app,$(GLYF_X64),$(GIMG_X64),$(VEX_X64),$(GPACK_X64),$(GFS_X64),$(SAPPHIRE_X64),$(HYDRO_X64),$(SIGNER_X64),$(UPDATE_X64))
+$(DISK_IMG_X64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_X64) $(INFO_X64) $(LUA_X64) $(GLYF_X64) $(GIMG_X64) $(VEX_X64) $(PACK_X64) $(GFS_X64) $(UPDATE_X64) $(SAPPHIRE_X64) $(HYDRO_X64) $(SIGNER_X64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_X64) $(CODE_APP_X64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
+	$(call MKGFS_DISK_RECIPE,$(HELLO_X64),$(INFO_X64),$(LUA_X64),$(BUILD_DIR)/stage/x64/Terminal.app,$(BUILD_DIR)/stage/x64/Code.app,$(GLYF_X64),$(GIMG_X64),$(VEX_X64),$(PACK_X64),$(GFS_X64),$(SAPPHIRE_X64),$(HYDRO_X64),$(SIGNER_X64),$(UPDATE_X64))
 
-$(DISK_IMG_ARM64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_ARM64) $(INFO_ARM64) $(LUA_ARM64) $(GLYF_ARM64) $(GIMG_ARM64) $(VEX_ARM64) $(GPACK_ARM64) $(GFS_ARM64) $(UPDATE_ARM64) $(SAPPHIRE_ARM64) $(HYDRO_ARM64) $(SIGNER_ARM64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_ARM64) $(CODE_APP_ARM64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
-	$(call MKGFS_DISK_RECIPE,$(HELLO_ARM64),$(INFO_ARM64),$(LUA_ARM64),$(BUILD_DIR)/stage/arm64/Terminal.app,$(BUILD_DIR)/stage/arm64/Code.app,$(GLYF_ARM64),$(GIMG_ARM64),$(VEX_ARM64),$(GPACK_ARM64),$(GFS_ARM64),$(SAPPHIRE_ARM64),$(HYDRO_ARM64),$(SIGNER_ARM64),$(UPDATE_ARM64))
+$(DISK_IMG_ARM64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_ARM64) $(INFO_ARM64) $(LUA_ARM64) $(GLYF_ARM64) $(GIMG_ARM64) $(VEX_ARM64) $(PACK_ARM64) $(GFS_ARM64) $(UPDATE_ARM64) $(SAPPHIRE_ARM64) $(HYDRO_ARM64) $(SIGNER_ARM64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_ARM64) $(CODE_APP_ARM64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
+	$(call MKGFS_DISK_RECIPE,$(HELLO_ARM64),$(INFO_ARM64),$(LUA_ARM64),$(BUILD_DIR)/stage/arm64/Terminal.app,$(BUILD_DIR)/stage/arm64/Code.app,$(GLYF_ARM64),$(GIMG_ARM64),$(VEX_ARM64),$(PACK_ARM64),$(GFS_ARM64),$(SAPPHIRE_ARM64),$(HYDRO_ARM64),$(SIGNER_ARM64),$(UPDATE_ARM64))
 
 _HOST_OS   := $(shell uname -s)
 _HOST_M    := $(shell uname -m)

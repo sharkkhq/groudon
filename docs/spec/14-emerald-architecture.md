@@ -134,7 +134,7 @@ The finite, authoritative UIML grammar, tag set, selector syntax, CSS property a
 ## 8. Phased Delivery Roadmap
 
 - **Phase 0:** Codify `AGENTS.md` + Specs 13 & 14; rename `supervisor` → `overseer` + `boot.toml`; drop Catalina stack, old UI kit, old assets, and legacy vector format; keep kernel & headless CI 100% green.
-- **Phase 1:** Pure Kyogre `.asm` rendering foundation (`user/lib/gfx/`) including **VEX v1**, Inter + Roboto Mono `FontService`, upstream `elementary/icons` compiler (`VPK2`), and `gpack` bundle tool.
+- **Phase 1:** Pure Kyogre `.asm` rendering foundation (`user/lib/gfx/`) including **VEX v1**, Inter + Roboto Mono `FontService`, upstream `elementary/icons` compiler (`VPK2`), and `pack` bundle tool.
 - **Phase 2:** Pure Kyogre `.asm` Emerald Protocol v1 & **Porygon** compositor (VirtIO-GPU + OVMF UEFI GOP, workspaces, tiling, Multitasking View, live Retina scaling, CSD smoke suite).
 - **Phase 3:** Hydro **Milotic** framework (UIML parser, Flex/Grid CSS engine, 1:1 elementary stylesheet, standard components, Kahlua runner) + **`Showcase.app`**.
 - **Phase 4:** Standalone Hydro shell processes (**`wingull.exe`** & **`pelipper.exe`**) + **`emerald.exe`** session coordinator.

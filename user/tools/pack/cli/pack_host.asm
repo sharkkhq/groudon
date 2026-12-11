@@ -1,5 +1,6 @@
-// user/tools/gpack/tests/gpack_host_test.asm — Native Linux x86_64 Host Test Suite (`build/gpack_host_test`)
-// Build: .kyogre-pinned/kyogre build --target sysv_x64 -I . -o build/gpack_host_test user/tools/gpack/tests/gpack_host_test.asm
+// user/tools/pack/cli/pack_host.asm — Standalone Linux x86_64 Host CLI Executable (`build/pack-tool`)
+// Zero libc, zero Python, strict W^X ELF64 with demand-paged BSS arenas.
+// Build: .kyogre-pinned/kyogre build --target sysv_x64 -I . -o build/pack-tool user/tools/pack/cli/pack_host.asm
 
 org 0x400000
 
@@ -20,48 +21,47 @@ import "user/vex/vector.asm" as vec
 import "user/lib/milotic/types.asm" as mtypes
 import "user/lib/milotic/uiml.asm" as muiml
 import "user/lib/milotic/css.asm" as mcss
-import "user/tools/gpack/core/grd1.asm" as grd1
-import "user/tools/gpack/core/gex_bridge.asm" as gexb
-import "user/tools/gpack/core/app_bundle.asm" as bundle
-import "user/tools/gpack/cli/host_io.asm" as io
-import "user/tools/gpack/cli/cli_core.asm" as cli
-import "user/tools/gpack/tests/test_core.asm" as tests
+import "user/tools/pack/core/grd1.asm" as grd1
+import "user/tools/pack/core/gex_bridge.asm" as gexb
+import "user/tools/pack/core/app_bundle.asm" as bundle
+import "user/tools/pack/cli/host_io.asm" as io
+import "user/tools/pack/cli/cli_core.asm" as cli
 
-IN_CAP      = 16 * 1024 * 1024
-OUT_CAP     = 16 * 1024 * 1024
-OUT2_CAP    = 16 * 1024 * 1024
+IN_CAP      = 64 * 1024 * 1024
+OUT_CAP     = 64 * 1024 * 1024
 SCRATCH_CAP = 4 * 1024 * 1024
-POOL_CAP    = 16 * 1024 * 1024
+POOL_CAP    = 64 * 1024 * 1024
 
 ehdr:
     emit elf.elf64_wx_header(entry=_start, base=ehdr, rx_size=text_end - ehdr, rw_off=text_end - ehdr, rw_vaddr=text_end, rw_filesz=0, rw_memsz=mem_end - text_end)
 
 _start:
+    // Linux x86_64 initial stack: [rsp] = argc, [rsp+8] = argv[0], rsp is 16-byte aligned
+    mov rdi, qword [rsp]
+    lea rsi, [rsp + 8]
     and rsp, -16
-    lea rdi, [rip + test_bufs]
-    lea rax, [rip + in_buf]
-    mov qword [rdi + tests.TestBuffers.in_buf], rax
-    mov qword [rdi + tests.TestBuffers.in_cap], IN_CAP
-    lea rax, [rip + out_buf]
-    mov qword [rdi + tests.TestBuffers.out_buf], rax
-    mov qword [rdi + tests.TestBuffers.out_cap], OUT_CAP
-    lea rax, [rip + out2_buf]
-    mov qword [rdi + tests.TestBuffers.out2_buf], rax
-    mov qword [rdi + tests.TestBuffers.out2_cap], OUT2_CAP
-    lea rax, [rip + scratch_buf]
-    mov qword [rdi + tests.TestBuffers.scratch_buf], rax
-    mov qword [rdi + tests.TestBuffers.scratch_cap], SCRATCH_CAP
-    lea rax, [rip + pool_buf]
-    mov qword [rdi + tests.TestBuffers.pool_buf], rax
-    mov qword [rdi + tests.TestBuffers.pool_cap], POOL_CAP
-    lea rax, [rip + members_buf]
-    mov qword [rdi + tests.TestBuffers.members_buf], rax
-    mov qword [rdi + tests.TestBuffers.members_cap], grd1.MAX_MEMBERS
-    lea rax, [rip + walk_buf]
-    mov qword [rdi + tests.TestBuffers.walk_buf], rax
-    mov qword [rdi + tests.TestBuffers.walk_cap], cli.WALK_CAP
 
-    call tests.run_all_tests
+    lea rdx, [rip + cli_bufs]
+    lea rax, [rip + in_buf]
+    mov qword [rdx + cli.CliBuffers.in_buf], rax
+    mov qword [rdx + cli.CliBuffers.in_cap], IN_CAP
+    lea rax, [rip + out_buf]
+    mov qword [rdx + cli.CliBuffers.out_buf], rax
+    mov qword [rdx + cli.CliBuffers.out_cap], OUT_CAP
+    lea rax, [rip + scratch_buf]
+    mov qword [rdx + cli.CliBuffers.scratch_buf], rax
+    mov qword [rdx + cli.CliBuffers.scratch_cap], SCRATCH_CAP
+    lea rax, [rip + pool_buf]
+    mov qword [rdx + cli.CliBuffers.pool_buf], rax
+    mov qword [rdx + cli.CliBuffers.pool_cap], POOL_CAP
+    lea rax, [rip + members_buf]
+    mov qword [rdx + cli.CliBuffers.members_buf], rax
+    mov qword [rdx + cli.CliBuffers.members_cap], grd1.MAX_MEMBERS
+    lea rax, [rip + walk_buf]
+    mov qword [rdx + cli.CliBuffers.walk_buf], rax
+    mov qword [rdx + cli.CliBuffers.walk_cap], cli.WALK_CAP
+
+    call cli.run_cli
     mov rdi, rax
     call io.exit_process
 
@@ -90,7 +90,6 @@ emit gexb.text
 emit bundle.text
 emit io.text
 emit cli.text
-emit tests.text
 
 align 8
 emit crc32c.rodata
@@ -105,7 +104,6 @@ emit muiml.rodata
 emit mcss.rodata
 emit bundle.rodata
 emit cli.rodata
-emit tests.rodata
 
 align 4096
 text_end:
@@ -114,12 +112,11 @@ text_end:
 // BSS (RW, nobits — demand-paged lazily by Linux)
 // ============================================================================
 
-test_bufs   = text_end
-members_buf = test_bufs + 4096
+cli_bufs    = text_end
+members_buf = cli_bufs + 4096
 walk_buf    = members_buf + 32768
 in_buf      = walk_buf + 32768
 out_buf     = in_buf + IN_CAP
-out2_buf    = out_buf + OUT_CAP
-scratch_buf = out2_buf + OUT2_CAP
+scratch_buf = out_buf + OUT_CAP
 pool_buf    = scratch_buf + SCRATCH_CAP
 mem_end     = pool_buf + POOL_CAP

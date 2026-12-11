@@ -1,16 +1,16 @@
-// user/tools/gpack/cli/gpack_ruby.asm — Native Dual-Arch Ruby OS `.app` Bundle & GRD1 Framework
-// Artifact: /System/Commands/gpack.exe (100% PIC, Dual-Arch sysv_x64 + aapcs64, --no-simd, --emit gex, Strict W^X)
+// user/tools/pack/cli/pack_ruby.asm — Native Dual-Arch Ruby OS `.app` Bundle & GRD1 Framework
+// Artifact: /System/Commands/pack.exe (100% PIC, Dual-Arch sysv_x64 + aapcs64, --no-simd, --emit gex, Strict W^X)
 //
-// Reuses user/tools/gpack/core/{grd1,app_bundle,ipc_proto}.asm directly with zero duplication.
+// Reuses user/tools/pack/core/{grd1,app_bundle,ipc_proto}.asm directly with zero duplication.
 // Zero global writable BSS: all worker scratch & output arenas are dynamically backed by Job-charged VmObjs.
 //
 // Execution Modes (selected automatically by inspecting Slot 3 via SYS_HANDLE_INSPECT):
 //   Mode A — Confined RPC Worker (Slot 3 == OBJ_CHANNEL_END):
-//     Receives one GpackRequest + optional RO VmObj via SYS_CHAN_RECV + Port wait (0% idle CPU),
+//     Receives one PackRequest + optional RO VmObj via SYS_CHAN_RECV + Port wait (0% idle CPU),
 //     dispatches OP_VERIFY_APP / OP_VERIFY_GRD / OP_SCAFFOLD_APP / OP_PACK_APP,
 //     trims & permanently seals produced `.app` VMOs read-only NX (VMO_SEAL_FLAG_READ_ONLY),
-//     attenuates handle rights, sends GpackReply back on Slot 3, cleans up, exits 0.
-//   Mode B — Interactive Shell Self-Check (Slot 3 != OBJ_CHANNEL_END, e.g. `run /System/Commands/gpack.exe`):
+//     attenuates handle rights, sends PackReply back on Slot 3, cleans up, exits 0.
+//   Mode B — Interactive Shell Self-Check (Slot 3 != OBJ_CHANNEL_END, e.g. `run /System/Commands/pack.exe`):
 //     Prints architecture, supported validation/packing capabilities, and Slot 3..7 confinement self-audit,
 //     then exits 0.
 
@@ -38,10 +38,10 @@ import "user/vex/vector.asm" as vec
 import "user/lib/milotic/types.asm" as mtypes
 import "user/lib/milotic/uiml.asm" as muiml
 import "user/lib/milotic/css.asm" as mcss
-import "user/tools/gpack/core/grd1.asm" as grd1
-import "user/tools/gpack/core/gex_bridge.asm" as gexb
-import "user/tools/gpack/core/app_bundle.asm" as bundle
-import "user/tools/gpack/core/ipc_proto.asm" as proto
+import "user/tools/pack/core/grd1.asm" as grd1
+import "user/tools/pack/core/gex_bridge.asm" as gexb
+import "user/tools/pack/core/app_bundle.asm" as bundle
+import "user/tools/pack/core/ipc_proto.asm" as proto
 
 if_arch x86
     bits 64
@@ -221,13 +221,13 @@ end
 
 region rodata, alloc, align=8
     if_arch x86
-        msg_banner: byte "[gpack.exe] Ruby .app Bundle & GRD1 Framework (arch=x86_64, PIC, W^X, zero-SIMD)\n", 0
+        msg_banner: byte "[pack.exe] Ruby .app Bundle & GRD1 Framework (arch=x86_64, PIC, W^X, zero-SIMD)\n", 0
     elseif_arch aarch64
-        msg_banner: byte "[gpack.exe] Ruby .app Bundle & GRD1 Framework (arch=aarch64, PIC, W^X, zero-SIMD)\n", 0
+        msg_banner: byte "[pack.exe] Ruby .app Bundle & GRD1 Framework (arch=aarch64, PIC, W^X, zero-SIMD)\n", 0
     end
-    msg_caps:       byte "[gpack.exe] caps: GRD1 v1, app.toml, VEX v1, EXE/EXE1 W^X, Milotic UIML/CSS, Kahlua scaffold\n", 0
-    msg_mode:       byte "[gpack.exe] mode: interactive self-check (Slot 3 ChannelEnd enables confined RPC worker)\n", 0
-    msg_audit:      byte "[gpack.exe] confinement s3=? s4=? s5=? s6=? s7=?\n", 0
+    msg_caps:       byte "[pack.exe] caps: GRD1 v1, app.toml, VEX v1, EXE/EXE1 W^X, Milotic UIML/CSS, Kahlua scaffold\n", 0
+    msg_mode:       byte "[pack.exe] mode: interactive self-check (Slot 3 ChannelEnd enables confined RPC worker)\n", 0
+    msg_audit:      byte "[pack.exe] confinement s3=? s4=? s5=? s6=? s7=?\n", 0
 
     align 8
     emit crc32c.rodata
@@ -472,7 +472,7 @@ region text, exec, align=16
             .recv_try:
                 addr_stack @t0, frame.desc
                 mem64[t0 + ipc.ChanMsgDesc.bytes_ptr] = req_p
-                t1 = proto.GpackRequest.SIZE
+                t1 = proto.PackRequest.SIZE
                 mem32[t0 + ipc.ChanMsgDesc.bytes_len] = t1:32
                 mem64[t0 + ipc.ChanMsgDesc.handles_ptr] = h_p
                 t1 = 1
@@ -505,7 +505,7 @@ region text, exec, align=16
 
                 addr_stack @t0, frame.desc
                 mem64[t0 + ipc.ChanMsgDesc.bytes_ptr] = req_p
-                t1 = proto.GpackRequest.SIZE
+                t1 = proto.PackRequest.SIZE
                 mem32[t0 + ipc.ChanMsgDesc.bytes_len] = t1:32
                 mem64[t0 + ipc.ChanMsgDesc.handles_ptr] = h_p
                 t1 = 1
@@ -568,7 +568,7 @@ region text, exec, align=16
             .send_try:
                 addr_stack @t0, frame.desc
                 mem64[t0 + ipc.ChanMsgDesc.bytes_ptr] = rep_p
-                t1 = proto.GpackReply.SIZE
+                t1 = proto.PackReply.SIZE
                 mem32[t0 + ipc.ChanMsgDesc.bytes_len] = t1:32
                 if dup_h ~= 0 then
                     addr_stack @a0, frame.grant
@@ -642,7 +642,7 @@ region text, exec, align=16
             let ch_h @ abi.s0, st_c @ abi.s1, rt_c @ abi.s2, cnt_c @ abi.s3, dln_c @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
             let t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(rep: u8[proto.GpackReply.SIZE]), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(rep: u8[proto.PackReply.SIZE]), align 16
                 ch_h := a0
                 st_c := a1
                 rt_c := a2
@@ -650,17 +650,17 @@ region text, exec, align=16
                 dln_c := a4
 
                 addr_stack @a0, frame.rep
-                a1 = proto.GpackReply.SIZE
+                a1 = proto.PackReply.SIZE
                 invoke grd1.zero_bytes
 
                 addr_stack @t0, frame.rep
-                movi @t1, proto.GPACK_MAGIC
-                mem32[t0 + proto.GpackReply.magic] = t1:32
-                mem32[t0 + proto.GpackReply.status] = st_c:32
-                mem32[t0 + proto.GpackReply.runtime] = rt_c:32
-                mem32[t0 + proto.GpackReply.entry_count] = cnt_c:32
-                mem32[t0 + proto.GpackReply.err_code] = st_c:32
-                mem32[t0 + proto.GpackReply.diag_line] = dln_c:32
+                movi @t1, proto.PACK_MAGIC
+                mem32[t0 + proto.PackReply.magic] = t1:32
+                mem32[t0 + proto.PackReply.status] = st_c:32
+                mem32[t0 + proto.PackReply.runtime] = rt_c:32
+                mem32[t0 + proto.PackReply.entry_count] = cnt_c:32
+                mem32[t0 + proto.PackReply.err_code] = st_c:32
+                mem32[t0 + proto.PackReply.diag_line] = dln_c:32
 
                 a0 := ch_h
                 a1 := t0
@@ -679,7 +679,7 @@ region text, exec, align=16
             let ch_h @ abi.s0, work_vmo @ abi.s1, work_va @ abi.s2, work_sz @ abi.s3, out_bytes @ abi.s4, meta @ abi.s5
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(rep: u8[proto.GpackReply.SIZE], final_vmo: u64, final_va: u64, exact_sz: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(rep: u8[proto.PackReply.SIZE], final_vmo: u64, final_va: u64, exact_sz: u64), align 16
                 ch_h := a0
                 work_vmo := a1
                 work_va := a2
@@ -809,20 +809,20 @@ region text, exec, align=16
                 end
 
                 addr_stack @a0, frame.rep
-                a1 = proto.GpackReply.SIZE
+                a1 = proto.PackReply.SIZE
                 invoke grd1.zero_bytes
 
                 addr_stack @t0, frame.rep
-                movi @t1, proto.GPACK_MAGIC
-                mem32[t0 + proto.GpackReply.magic] = t1:32
+                movi @t1, proto.PACK_MAGIC
+                mem32[t0 + proto.PackReply.magic] = t1:32
                 t1 = grd1.OK
-                mem32[t0 + proto.GpackReply.status] = t1:32
-                mem64[t0 + proto.GpackReply.out_len] = out_bytes
+                mem32[t0 + proto.PackReply.status] = t1:32
+                mem64[t0 + proto.PackReply.out_len] = out_bytes
                 t1 := meta
-                mem32[t0 + proto.GpackReply.runtime] = t1:32
+                mem32[t0 + proto.PackReply.runtime] = t1:32
                 t1 := meta
                 t1 >>= 32
-                mem32[t0 + proto.GpackReply.entry_count] = t1:32
+                mem32[t0 + proto.PackReply.entry_count] = t1:32
 
                 a0 := ch_h
                 a1 := t0
@@ -988,21 +988,21 @@ region text, exec, align=16
 
                 addr_stack @t0, frame.sp
                 t1 := req_p
-                t1 += proto.GpackRequest.name
+                t1 += proto.PackRequest.name
                 mem64[t0 + bundle.ScaffoldAppParams.name_ptr] = t1
-                t1 = mem8[req_p + proto.GpackRequest.name_len]
+                t1 = mem8[req_p + proto.PackRequest.name_len]
                 mem64[t0 + bundle.ScaffoldAppParams.name_len] = t1
 
                 t1 := req_p
-                t1 += proto.GpackRequest.identifier
+                t1 += proto.PackRequest.identifier
                 mem64[t0 + bundle.ScaffoldAppParams.ident_ptr] = t1
-                t1 = mem8[req_p + proto.GpackRequest.ident_len]
+                t1 = mem8[req_p + proto.PackRequest.ident_len]
                 mem64[t0 + bundle.ScaffoldAppParams.ident_len] = t1
 
                 t1 := req_p
-                t1 += proto.GpackRequest.category
+                t1 += proto.PackRequest.category
                 mem64[t0 + bundle.ScaffoldAppParams.cat_ptr] = t1
-                t1 = mem8[req_p + proto.GpackRequest.cat_len]
+                t1 = mem8[req_p + proto.PackRequest.cat_len]
                 mem64[t0 + bundle.ScaffoldAppParams.cat_len] = t1
 
                 t1 = mem64[stack + frame.out_va]
@@ -1180,15 +1180,15 @@ region text, exec, align=16
             ret
         end
 
-    // run_worker() — Mode A: Confined single-shot RPC worker on HANDLE_GPACK_CTL (Slot 3)
+    // run_worker() — Mode A: Confined single-shot RPC worker on HANDLE_PACK_CTL (Slot 3)
     align 4
     run_worker:
         do
             let ch_h @ abi.s0, rx_hcnt @ abi.s1, op @ abi.s2, in_len @ abi.s3, err_code @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(req: u8[proto.GpackRequest.SIZE], rx_h: u64, in_va: u64, in_aln: u64), align 16
-                movi @ch_h, proto.HANDLE_GPACK_CTL
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(req: u8[proto.PackRequest.SIZE], rx_h: u64, in_va: u64, in_aln: u64), align 16
+                movi @ch_h, proto.HANDLE_PACK_CTL
                 t0 = 0
                 mem64[stack + frame.rx_h] = t0
                 mem64[stack + frame.in_va] = t0
@@ -1213,38 +1213,38 @@ region text, exec, align=16
                 rx_hcnt := r0
                 rx_hcnt >>= 32
 
-                if t0 ~= proto.GpackRequest.SIZE then
+                if t0 ~= proto.PackRequest.SIZE then
                     err_code = grd1.ERR_INVALID_ARG
                     goto .reply_err
                 end
 
                 addr_stack @t0, frame.req
-                t1:32 = mem32[t0 + proto.GpackRequest.magic]
-                movi @a0, proto.GPACK_MAGIC
+                t1:32 = mem32[t0 + proto.PackRequest.magic]
+                movi @a0, proto.PACK_MAGIC
                 if t1 ~= a0 then
                     err_code = grd1.ERR_BAD_MAGIC
                     goto .reply_err
                 end
 
-                t1:32 = mem32[t0 + proto.GpackRequest.flags]
+                t1:32 = mem32[t0 + proto.PackRequest.flags]
                 if t1 ~= 0 then
                     err_code = grd1.ERR_INVALID_ARG
                     goto .reply_err
                 end
 
                 // Reject non-zero reserved _pad0[3] bytes
-                t1 = mem8[t0 + proto.GpackRequest._pad0 + 0]
-                a0 = mem8[t0 + proto.GpackRequest._pad0 + 1]
+                t1 = mem8[t0 + proto.PackRequest._pad0 + 0]
+                a0 = mem8[t0 + proto.PackRequest._pad0 + 1]
                 t1 |= a0
-                a0 = mem8[t0 + proto.GpackRequest._pad0 + 2]
+                a0 = mem8[t0 + proto.PackRequest._pad0 + 2]
                 t1 |= a0
                 if t1 ~= 0 then
                     err_code = grd1.ERR_INVALID_ARG
                     goto .reply_err
                 end
 
-                op = mem16[t0 + proto.GpackRequest.op]
-                in_len = mem64[t0 + proto.GpackRequest.in_len]
+                op = mem16[t0 + proto.PackRequest.op]
+                in_len = mem64[t0 + proto.PackRequest.in_len]
 
                 if op == proto.OP_SCAFFOLD_APP then
                     if rx_hcnt ~= 0 then
@@ -1255,7 +1255,7 @@ region text, exec, align=16
                         err_code = grd1.ERR_INVALID_ARG
                         goto .reply_err
                     end
-                    a0 = mem8[t0 + proto.GpackRequest.name_len]
+                    a0 = mem8[t0 + proto.PackRequest.name_len]
                     if a0 == 0 then
                         err_code = grd1.ERR_BAD_MANIFEST
                         goto .reply_err
@@ -1264,7 +1264,7 @@ region text, exec, align=16
                         err_code = grd1.ERR_BAD_MANIFEST
                         goto .reply_err
                     end
-                    a0 = mem8[t0 + proto.GpackRequest.ident_len]
+                    a0 = mem8[t0 + proto.PackRequest.ident_len]
                     if a0 <u 2 then
                         err_code = grd1.ERR_BAD_IDENTIFIER
                         goto .reply_err
@@ -1273,7 +1273,7 @@ region text, exec, align=16
                         err_code = grd1.ERR_BAD_IDENTIFIER
                         goto .reply_err
                     end
-                    a0 = mem8[t0 + proto.GpackRequest.cat_len]
+                    a0 = mem8[t0 + proto.PackRequest.cat_len]
                     if a0 >u 24 then
                         err_code = grd1.ERR_BAD_MANIFEST
                         goto .reply_err
@@ -1504,8 +1504,8 @@ region text, exec, align=16
                 addr @a0, msg_mode
                 invoke write_console_cstr
 
-                // Copy "[gpack.exe] confinement s3=? s4=? s5=? s6=? s7=?\n"
-                // '?' offsets are 27, 32, 37, 42, 47 (= 27 + i * 5)
+                // Copy "[pack.exe] confinement s3=? s4=? s5=? s6=? s7=?\n"
+                // '?' offsets are 26, 31, 36, 41, 46 (= 26 + i * 5)
                 addr @t0, msg_audit
                 addr_stack @t1, frame.audit_buf
                 n = 0
@@ -1526,7 +1526,7 @@ region text, exec, align=16
                     t0 := i
                     t1 = 5
                     t0 *= t1
-                    t0 += 27
+                    t0 += 26
                     addr_stack @t1, frame.audit_buf
                     mem8[t1 + t0] = r0
                     i += 1
@@ -1549,9 +1549,9 @@ region text, exec, align=16
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1
 
-            // Probe Slot 3 (HANDLE_GPACK_CTL): ChannelEnd -> Mode A (RPC worker), else Mode B (self-check)
+            // Probe Slot 3 (HANDLE_PACK_CTL): ChannelEnd -> Mode A (RPC worker), else Mode B (self-check)
             a0 = sc.SYS_HANDLE_INSPECT
-            movi @a1, proto.HANDLE_GPACK_CTL
+            movi @a1, proto.HANDLE_PACK_CTL
             a2 = 0
             a3 = 0
             a4 = 0
@@ -1586,7 +1586,7 @@ region text, exec, align=16
             goto .spin
         end
 
-    // Emit shared runtime & gpack core modules (zero duplication)
+    // Emit shared runtime & pack core modules (zero duplication)
     emit usys.text
     emit crc32c.text
     emit codec.text

@@ -1,18 +1,18 @@
-// user/tools/gpack/core/app_bundle.hydro — Freestanding Dual-Arch `.app` Bundle Validator, Packer & Scaffolder
+// user/tools/pack/core/app_bundle.hydro — Freestanding Dual-Arch `.app` Bundle Validator, Packer & Scaffolder
 // Reuses:
-//   - user/tools/gpack/core/grd1.hydro (GRD1 packing & strict verification)
+//   - user/tools/pack/core/grd1.hydro (GRD1 packing & strict verification)
 //   - std/toml.asm (app.toml manifest parsing)
 //   - std/enc/codec.asm (RFC 3629 strict UTF-8 validation)
 //   - exe/exe.asm (full EXE1/EXE structural + CRC32C + strict W^X verification)
 //   - user/vex/vector.asm (native VEX v1 icon validation)
 //   - user/lib/milotic/{types,uiml,css}.hydro (strict Spec 15 UIML & CSS validation)
-// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gpack/core/app_bundle.hydro -o user/tools/gpack/core/app_bundle.asm
+// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/pack/core/app_bundle.hydro -o user/tools/pack/core/app_bundle.asm
 
-import "user/tools/gpack/core/grd1.hydro" as grd1
+import "user/tools/pack/core/grd1.hydro" as grd1
 import "std/toml.asm" as toml
 import "std/enc/codec.asm" as codec
 import "exe/abi/exe.asm" as gex
-import "user/tools/gpack/core/gex_bridge.asm" as gexb
+import "user/tools/pack/core/gex_bridge.asm" as gexb
 import "user/vex/vector.asm" as vec
 import "user/lib/milotic/types.hydro" as mtypes
 import "user/lib/milotic/uiml.hydro" as muiml

@@ -1,13 +1,13 @@
-// user/tools/gpack/tests/test_core.hydro — Comprehensive Native Host Test Suite for gpack
+// user/tools/pack/tests/test_core.hydro — Comprehensive Native Host Test Suite for pack
 // Tests real Kahlua & native EXE (GEX1) `.app` bundles, round-trip deterministic parity, GRD1 initrd round-trip,
 // Kahlua starter scaffolding lifecycle, OP_PACK_APP canonicalization, and 24 adversarial negative cases.
-// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gpack/tests/test_core.hydro -o user/tools/gpack/tests/test_core.asm
+// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/pack/tests/test_core.hydro -o user/tools/pack/tests/test_core.asm
 
 import "std/hash/crc32c.asm" as crc32c
-import "user/tools/gpack/core/grd1.hydro" as grd1
-import "user/tools/gpack/core/app_bundle.hydro" as bundle
-import "user/tools/gpack/cli/host_io.asm" as io
-import "user/tools/gpack/cli/cli_core.hydro" as cli
+import "user/tools/pack/core/grd1.hydro" as grd1
+import "user/tools/pack/core/app_bundle.hydro" as bundle
+import "user/tools/pack/cli/host_io.asm" as io
+import "user/tools/pack/cli/cli_core.hydro" as cli
 
 const AT_FDCWD_I64: i64 = -100
 const DT_DIR: u8        = 4
@@ -282,12 +282,12 @@ region text
         local err: u32 = bundle.pack_app_bundle(&pp)
         check(st, mf_sz > 0 and ic_sz > 0 and gx_sz > 0 and err == grd1.OK and info.runtime == bundle.RUNTIME_EXE and info.gex_arch == 1, "pack+verify native x86_64 exe app (Terminal + hello.exe)")
 
-        // 2c. Pack + verify aarch64 gpack.exe as native app entry (validates dual-arch GEX1!)
-        local arm_sz: i64 = io.read_entire_file("build/arm64/gpack.exe", &bufs.pool_buf[131072], 1048576)
+        // 2c. Pack + verify aarch64 pack.exe as native app entry (validates dual-arch GEX1!)
+        local arm_sz: i64 = io.read_entire_file("build/arm64/pack.exe", &bufs.pool_buf[131072], 1048576)
         m[0].data_len = arm_sz as u64
         pp.out_len = 0
         local err_arm: u32 = bundle.pack_app_bundle(&pp)
-        check(st, arm_sz > 0 and err_arm == grd1.OK and info.gex_arch == 2, "pack+verify native aarch64 exe app (gpack.exe)")
+        check(st, arm_sz > 0 and err_arm == grd1.OK and info.gex_arch == 2, "pack+verify native aarch64 exe app (pack.exe)")
 
         // 2d. Adversarial: mutate GEX1 segment[0].kind to 5 (invalid/RWX) & fix CRC32C -> MUST reject!
         if gx_sz > 128 then
@@ -626,7 +626,7 @@ region text
         check(st, all_zero2, "regression: scaffold_kahlua_app zeroes out_info on early error")
 
         // 5t. Regression: 20 sibling subdirectories at depth 1 collected cleanly by collect_bundle_dir
-        local sib_root: *const u8 = "/tmp/opencode/gpack_sib_test"
+        local sib_root: *const u8 = "/tmp/opencode/pack_sib_test"
         io.mkdir_one("/tmp/opencode")
         io.mkdir_one(sib_root)
         local rfd: i64 = io.open_dir_at(AT_FDCWD_I64, sib_root, 1)
@@ -680,7 +680,7 @@ region text
             sib_ok = (cerr == grd1.OK and scnt == 20)
         end
 
-        // Clean up /tmp/opencode/gpack_sib_test completely
+        // Clean up /tmp/opencode/pack_sib_test completely
         if rfd >= 0 then
             si = 0
             while si < 20 do
@@ -712,7 +712,7 @@ region text
         st.failed = 0
 
         local t0: u64 = io.clock_monotonic_ns()
-        out_cstr("=== gpack Native Host Verification Suite ===\n")
+        out_cstr("=== pack Native Host Verification Suite ===\n")
 
         out_cstr("\n[1] Real Kahlua .app Bundles (7/7 + round-trip self-parity)\n")
         test_real_kahlua_app(&st, bufs, "user/apps/showcase", false, "pack+verify user/apps/showcase")
