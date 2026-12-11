@@ -35,7 +35,9 @@ H_DRV_CLIENT            = (1 << 16) | 4         // escrowed service protocol OBJ
 H_DRV_HANDOVER          = (1 << 16) | 5         // optional RHO1 handover OBJ_CHANNEL_END
 
 DRV_ENTRY_STANDBY       = 100                   // entry_arg for standby handover activation
-HO_SVC_DRV_RNG          = 7                     // VirtIO-Rng microdriver handover service kind
+HO_SVC_DRV_RNG          = handover.HO_SVC_DRV_RNG
+HO_SVC_DRV_GPU          = handover.HO_SVC_DRV_GPU
+HO_SVC_DRV_USB          = handover.HO_SVC_DRV_USB
 
 // Port correlation keys
 DRV_KEY_CLIENT          = 1
@@ -250,8 +252,24 @@ contract pci_map_bar
     stack_net 0
 end
 
+contract pci_map_bar_range
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 128
+    stack_net 0
+end
+
 contract dmabuf_page_iova
     inputs    abi.arg0, abi.arg1, abi.arg2
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 32
+    stack_net 0
+end
+
+contract dmabuf_get_sg
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
     outputs   abi.ret0, abi.ret1
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
     stack_max 32
@@ -405,10 +423,25 @@ region text, align=16
         end
 
     // pci_cfg_read32(arg0=dev_h, arg1=off) -> (ret0=val, ret1=err)
+    // Reads 32-bit PCIe config register (4-byte aligned, off < 4096).
     align 4
     pci_cfg_read32:
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
+            t0 := a1
+            t0 &= 3
+            if t0 ~= 0 then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+            movi @t0, 4096
+            if a1 >=u t0 then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
             frame save abi.lr, align 16
                 a3 := a1
                 a1 := a0
@@ -571,6 +604,96 @@ region text, align=16
             ret
         end
 
+    // pci_map_bar_range(arg0=dev_h, arg1=bar_idx, arg2=flags, arg3=off, arg4=len, arg5=out_vmo_p) -> (ret0=va, ret1=err)
+    // Maps a page-aligned [off, off+len) window of a PCI MMIO BAR (UC when flags=0, WC when flags=1).
+    align 4
+    pci_map_bar_range:
+        do
+            let dev_s @ abi.s0, bidx_s @ abi.s1, flg_s @ abi.s2, off_s @ abi.s3, len_s @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
+
+            if a1 >=u 6 then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+            if a2 >u 1 then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+            if a4 == 0 then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+            t0 := a3
+            t0 |= a4
+            t0 &= typ.PAGE_OFFSET_MASK
+            if t0 ~= 0 then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(ovmo_p: u64, vmo_h: u64), align 16
+                dev_s := a0
+                bidx_s := a1
+                flg_s := a2
+                off_s := a3
+                len_s := a4
+                mem64[stack + frame.ovmo_p] = a5
+
+                // 1. Mint ranged VMO_KIND_MMIO handle via DEV_OP_PCI_MAP_BAR_RANGE
+                a3 := flg_s
+                a3 <<= 8
+                a3 |= bidx_s
+                a0 = sc.SYS_DEV_CONTROL
+                a1 := dev_s
+                a2 = devt.DEV_OP_PCI_MAP_BAR_RANGE
+                a4 := off_s
+                a5 := len_s
+                invoke usys.u_syscall5
+                if r1 ~= err.OK then
+                    r0 = 0
+                    goto .done
+                end
+                mem64[stack + frame.vmo_h] = r0
+
+                // 2. Map RW non-exec into self VmSpace
+                a2 = mem64[stack + frame.vmo_h]
+                movi @a0, H_DRV_SELF_SPACE
+                a1 = 0
+                a3 = 0
+                a4 := len_s
+                a5 = mm.VM_PROT_READ | mm.VM_PROT_WRITE
+                invoke usys.u_sys_vm_map
+                if r1 ~= err.OK then
+                    flg_s := r1
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 = mem64[stack + frame.vmo_h]
+                    a2 = 0
+                    a3 = 0
+                    a4 = 0
+                    a5 = 0
+                    invoke usys.u_syscall5
+                    r0 = 0
+                    r1 := flg_s
+                    goto .done
+                end
+
+                t0 = mem64[stack + frame.ovmo_p]
+                if t0 ~= 0 then
+                    a1 = mem64[stack + frame.vmo_h]
+                    mem64[t0] = a1
+                end
+                r1 = err.OK
+            .done:
+            end
+            ret
+        end
+
     // dmabuf_page_iova(arg0=dev_h, arg1=dma_h, arg2=page_idx) -> (ret0=iova, ret1=err)
     align 4
     dmabuf_page_iova:
@@ -583,6 +706,24 @@ region text, align=16
                 a0 = sc.SYS_DEV_CONTROL
                 a2 = devt.DEV_OP_DMABUF_IOVA
                 a5 = 0
+                invoke usys.u_syscall5
+            end
+            ret
+        end
+
+    // dmabuf_get_sg(arg0=dev_h, arg1=dma_h, arg2=out_entries_va, arg3=max_entries) -> (ret0=entry_count, ret1=err)
+    // Populates DmaSgEntry[entry_count] (16B each: { iova: u64, len: u64 }) with coalesced DMA runs.
+    align 4
+    dmabuf_get_sg:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            frame save abi.lr, align 16
+                a5 := a3
+                a4 := a2
+                a3 := a1
+                a1 := a0
+                a0 = sc.SYS_DEV_CONTROL
+                a2 = devt.DEV_OP_DMABUF_GET_SG
                 invoke usys.u_syscall5
             end
             ret

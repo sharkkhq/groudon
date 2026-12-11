@@ -34,7 +34,10 @@ HO_SVC_PORYGON          = 3
 HO_SVC_DRV_NET          = 4
 HO_SVC_DRV_BLK          = 5
 HO_SVC_DRV_INP          = 6
-HO_SVC_MAX              = 6
+HO_SVC_DRV_RNG          = 7
+HO_SVC_DRV_GPU          = 8
+HO_SVC_DRV_USB          = 9
+HO_SVC_MAX              = 16
 
 // Control Operations (HandoverControlMsg.op)
 HO_OP_PREPARE           = 1                     // overseer -> v(N): quiesce, checkpoint to sealed RO HandoverBlob VmObj, unbind handles
@@ -72,7 +75,7 @@ assert HandoverControlMsg.aux == 0x18
 
 struct HandoverBlobHeader, layout=c
     magic:          u32                         // +0x00  HANDOVER_BLOB_MAGIC ("RHB1")
-    service_kind:   u16                         // +0x04  HO_SVC_* (1..6)
+    service_kind:   u16                         // +0x04  HO_SVC_* (1..HO_SVC_MAX)
     ver_major:      u16                         // +0x06  HANDOVER_VER_MAJOR (1)
     ver_minor:      u16                         // +0x08  HANDOVER_VER_MINOR (0)
     flags:          u16                         // +0x0A  service-defined flags
