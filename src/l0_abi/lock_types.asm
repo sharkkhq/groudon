@@ -300,3 +300,300 @@ assert HwDriversTable.nvme_probe == 0x00
 assert HwDriversTable.xhci_probe == 0x28
 assert HwDriversTable.e1000e_probe == 0x40
 assert HwDriversTable.e1000e_handle_irq == 0x60
+
+// ---- Shared L4 VirtIO Ring & Device Record Layouts (0 bytes emitted) ----
+VIRTQ_SIZE               = 64               // 64 descs: desc@+0x000, avail@+0x400, used@+0x800 (1 4KiB page)
+VIRTQ_AVAIL_OFF          = 0x400
+VIRTQ_AVAIL_IDX_OFF      = 0x402
+VIRTQ_AVAIL_RING_OFF     = 0x404
+VIRTQ_USED_OFF           = 0x800
+VIRTQ_USED_IDX_OFF       = 0x802
+VIRTQ_USED_RING_OFF      = 0x804
+VIRTQ_DESC_F_NEXT        = 1
+VIRTQ_DESC_F_WRITE       = 2
+
+struct VirtqState, layout=c
+    pa:           u64                       // +0x00 ring physical address
+    va:           u64                       // +0x08 ring HHDM VA
+    notify:       u32                       // +0x10 queue notify_off
+    last_used:    u32                       // +0x14 last observed hardware used.idx
+    avail_idx:    u32                       // +0x18 driver avail.idx
+    pad:          u32                       // +0x1C
+end
+assert VirtqState.SIZE == 32
+
+struct DevRec, layout=c
+    in_use:       u32                       // +0x00
+    kind:         u32                       // +0x04 DEV_KIND_*
+    vendor_dev:   u32                       // +0x08
+    bdf:          u32                       // +0x0C (bus<<8)|(dev<<3)|fn
+    offlined:     u32                       // +0x10 1 if permanently wedged / lost (B5)
+    wedge_mode:   u32                       // +0x14 0=ok, 1=slow, 2=permanent
+    lease_epoch:  u64                       // +0x18 current lease epoch
+    cap_bytes:    u64                       // +0x20 capacity bytes / FB size / MTU
+    block_bytes:  u32                       // +0x28 512 / FB width
+    aux0:         u32                       // +0x2C FB height / features
+    aux1:         u32                       // +0x30 FB pitch / MAC lo
+    aux2:         u32                       // +0x34 FB bpp / MAC hi
+    common_va:    u64                       // +0x38 VirtIO common cfg MMIO VA
+    notify_va:    u64                       // +0x40 VirtIO notify cfg MMIO VA
+    isr_va:       u64                       // +0x48 VirtIO ISR cfg MMIO VA
+    devcfg_va:    u64                       // +0x50 VirtIO device cfg MMIO VA
+    notify_mult:  u32                       // +0x58 notify_off_multiplier
+    irq_mode:     u32                       // +0x5C bit0=MSIX, bit1=MSI, bit2=INTx, bits15:8=vec/spi
+    vq:           VirtqState[2]             // +0x60 VirtIO queue 0 (RX/main) & queue 1 (net TX)
+    scratch_pa:   u64                       // +0xA0 4 KiB scratch page PA
+    scratch_va:   u64                       // +0xA8 4 KiB scratch page HHDM VA
+    fb_pa:        u64                       // +0xB0 GOP framebuffer PA
+    fb_va:        u64                       // +0xB8 GOP framebuffer WC VA
+    backend:      u32                       // +0xC0 BLK/NET/RNG_BACKEND_*
+    reset_caps:   u32                       // +0xC4 PCI_RESET_CAP_* bitmask
+    flr_cap_off:  u16                       // +0xC8 PCIe Cap 0x10 offset (0 if none)
+    pm_cap_off:   u16                       // +0xCA PCI PM Cap 0x01 offset (0 if none)
+    pad_cc:       u32                       // +0xCC alignment padding
+end
+assert DevRec.SIZE == 208
+
+// ---- Verified L4 Bus Services Table (devices.asm + xhci.asm -> display.asm & input.asm, wired by L5) ----
+contract cb_bus_lock_take_fn
+    callback
+    inputs    cpu
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 64
+    stack_net 0
+end
+contract cb_bus_lock_release_fn
+    callback
+    inputs    abi.arg0, cpu
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.t0, flags
+    stack_max 64
+    stack_net 0
+end
+contract cb_bus_resolve_sess_fn
+    callback
+    inputs    abi.arg0
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 0
+    stack_net 0
+end
+contract cb_bus_port_post_fn
+    callback
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, cpu
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 288
+    stack_net 0
+end
+contract cb_bus_virtio_desc_fn
+    callback
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5
+    outputs   none
+    clobbers  abi.t0, flags
+    stack_max 0
+    stack_net 0
+end
+contract cb_bus_virtio_kaw_fn
+    callback
+    inputs    abi.arg0, abi.arg1, abi.arg2
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 128
+    stack_net 0
+end
+contract cb_bus_virtio_pop_fn
+    callback
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 64
+    stack_net 0
+end
+contract cb_bus_virtio_kick_fn
+    callback
+    inputs    abi.arg0, abi.arg1, abi.arg2
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.t0, abi.t1, flags
+    stack_max 48
+    stack_net 0
+end
+
+struct DevBusTable, layout=c
+    lock_take:              u64  // +0x00 advise:callback cb_bus_lock_take_fn
+    lock_release:           u64  // +0x08 advise:callback cb_bus_lock_release_fn
+    resolve_session_locked: u64  // +0x10 advise:callback cb_bus_resolve_sess_fn
+    port_post_completion:   u64  // +0x18 advise:callback cb_bus_port_post_fn
+    virtio_desc_set:        u64  // +0x20 advise:callback cb_bus_virtio_desc_fn
+    virtio_vq_kick_and_wait: u64 // +0x28 advise:callback cb_bus_virtio_kaw_fn
+    virtio_vq_pop_used:     u64  // +0x30 advise:callback cb_bus_virtio_pop_fn
+    virtio_vq_commit_kick:  u64  // +0x38 advise:callback cb_bus_virtio_kick_fn
+    xhci_poll_report:       u64  // +0x40 advise:callback cb_hw_xhci_poll_fn
+end
+assert DevBusTable.SIZE == 72
+assert DevBusTable.lock_take == 0x00
+assert DevBusTable.virtio_desc_set == 0x20
+assert DevBusTable.xhci_poll_report == 0x40
+
+// ---- Verified L4 Display Subsystem Callback Contracts (devices.asm -> display.asm, wired by L5) ----
+contract cb_disp_gop_init_fn
+    callback
+    inputs    abi.arg0, abi.arg1, cpu
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 320
+    stack_net 0
+end
+contract cb_disp_gpu_probe_fn
+    callback
+    inputs    abi.arg0
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 256
+    stack_net 0
+end
+contract cb_disp_import_fn
+    callback
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 48
+    stack_net 0
+end
+contract cb_disp_modeset_fn
+    callback
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 288
+    stack_net 0
+end
+contract cb_disp_present_fn
+    callback
+    inputs    abi.arg0, abi.arg1, abi.arg2, cpu
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 1024
+    stack_net 0
+end
+contract cb_disp_teardown_fn
+    callback
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 256
+    stack_net 0
+end
+contract cb_disp_reset_fn
+    callback
+    inputs    none
+    outputs   none
+    clobbers  abi.t0, abi.t1
+    stack_max 0
+    stack_net 0
+end
+
+struct DisplayTable, layout=c
+    gop_init:               u64  // +0x00 advise:callback cb_disp_gop_init_fn
+    gpu_probe_locked:       u64  // +0x08 advise:callback cb_disp_gpu_probe_fn
+    import_backing_locked:  u64  // +0x10 advise:callback cb_disp_import_fn
+    modeset_locked:         u64  // +0x18 advise:callback cb_disp_modeset_fn
+    submit_present:         u64  // +0x20 advise:callback cb_disp_present_fn
+    teardown_proc_locked:   u64  // +0x28 advise:callback cb_disp_teardown_fn
+    gpu_reset_state_locked: u64  // +0x30 advise:callback cb_disp_reset_fn
+end
+assert DisplayTable.SIZE == 56
+assert DisplayTable.gop_init == 0x00
+assert DisplayTable.submit_present == 0x20
+assert DisplayTable.gpu_reset_state_locked == 0x30
+
+// ---- Verified L4 Input Subsystem Callback Contracts (devices.asm -> input.asm, wired by L5) ----
+contract cb_in_ps2_init_fn
+    callback
+    inputs    none
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 96
+    stack_net 0
+end
+contract cb_in_vclassify_fn
+    callback
+    inputs    abi.arg0
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 80
+    stack_net 0
+end
+contract cb_in_vregister_fn
+    callback
+    inputs    abi.arg0
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 128
+    stack_net 0
+end
+contract cb_in_poll_fn
+    callback
+    inputs    abi.arg0
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 272
+    stack_net 0
+end
+contract cb_in_sat_fn
+    callback
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 48
+    stack_net 0
+end
+contract cb_in_snap_fn
+    callback
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 0
+    stack_net 0
+end
+contract cb_in_ack_fn
+    callback
+    inputs    abi.arg0
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.t0, abi.t1, flags
+    stack_max 0
+    stack_net 0
+end
+contract cb_in_peek_fn
+    callback
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 0
+    stack_net 0
+end
+contract cb_in_adv_fn
+    callback
+    inputs    abi.arg0
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.t0, abi.t1, flags
+    stack_max 0
+    stack_net 0
+end
+
+struct InputTable, layout=c
+    ps2_init:              u64  // +0x00 advise:callback cb_in_ps2_init_fn
+    virtio_classify:       u64  // +0x08 advise:callback cb_in_vclassify_fn
+    virtio_register:       u64  // +0x10 advise:callback cb_in_vregister_fn
+    poll_locked:           u64  // +0x18 advise:callback cb_in_poll_fn
+    inject_sat_locked:     u64  // +0x20 advise:callback cb_in_sat_fn
+    build_snapshot_locked: u64  // +0x28 advise:callback cb_in_snap_fn
+    ack_snapshot_locked:   u64  // +0x30 advise:callback cb_in_ack_fn
+    peek_ring_locked:      u64  // +0x38 advise:callback cb_in_peek_fn
+    advance_tail_locked:   u64  // +0x40 advise:callback cb_in_adv_fn
+end
+assert InputTable.SIZE == 72
+assert InputTable.ps2_init == 0x00
+assert InputTable.poll_locked == 0x18
+assert InputTable.advance_tail_locked == 0x40

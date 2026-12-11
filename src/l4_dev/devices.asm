@@ -1,4 +1,5 @@
-// src/l4_dev/devices.asm — L4 DEV: PCIe, Modern VirtIO 1.x, DmaBuf/B5, BlockVolume, Display & Net
+// src/l4_dev/devices.asm — L4 DEV: PCIe ECAM, DEV_KIND_PCI_RAW, Modern VirtIO 1.x, DmaBuf/B5, Block & Net
+// Display (UEFI GOP + VirtIO-GPU) lives in src/l4_dev/display.asm; Input seat (PS/2 + VirtIO-Input + xHCI HID) lives in src/l4_dev/input.asm.
 // Spec: docs/spec/05, 06, 07, 09
 
 import "std/mem.asm" as smem
@@ -58,26 +59,7 @@ NET_BACKEND_E1000E       = 1
 RNG_BACKEND_VIRTIO       = 0
 RNG_BACKEND_HW           = 1
 
-VIRTIO_INPUT_CFG_EV_BITS  = 0x11
-VIRTIO_INPUT_CFG_ABS_INFO = 0x12
-EV_SYN                    = 0
-EV_KEY                    = 1
-EV_REL                    = 2
-EV_ABS                    = 3
-SYN_REPORT                = 0
-SYN_DROPPED               = 3
-REL_X                     = 0
-REL_Y                     = 1
-REL_WHEEL                 = 8
-ABS_X                     = 0
-ABS_Y                     = 1
-BTN_LEFT                  = 0x110
-BTN_RIGHT                 = 0x111
-BTN_MIDDLE                = 0x112
-IN_RING_CAP               = 256
-IN_RING_MASK              = 255
-IN_READ_MAX               = 16
-MAX_VIN_DEVS              = 8
+IN_READ_MAX              = 16
 
 VIRTIO_CAP_COMMON_CFG    = 1
 VIRTIO_CAP_NOTIFY_CFG    = 2
@@ -89,15 +71,15 @@ VIRTIO_ST_DRIVER         = 2
 VIRTIO_ST_DRIVER_OK      = 4
 VIRTIO_ST_FEATURES_OK    = 8
 
-VIRTQ_SIZE               = 64               // 64 descs: desc@+0x000, avail@+0x400, used@+0x800 (fits in 1 4KiB page!)
-VIRTQ_AVAIL_OFF          = 0x400
-VIRTQ_AVAIL_IDX_OFF      = 0x402
-VIRTQ_AVAIL_RING_OFF     = 0x404
-VIRTQ_USED_OFF           = 0x800
-VIRTQ_USED_IDX_OFF       = 0x802
-VIRTQ_USED_RING_OFF      = 0x804
-VIRTQ_DESC_F_NEXT        = 1
-VIRTQ_DESC_F_WRITE       = 2
+VIRTQ_SIZE               = lt.VIRTQ_SIZE
+VIRTQ_AVAIL_OFF          = lt.VIRTQ_AVAIL_OFF
+VIRTQ_AVAIL_IDX_OFF      = lt.VIRTQ_AVAIL_IDX_OFF
+VIRTQ_AVAIL_RING_OFF     = lt.VIRTQ_AVAIL_RING_OFF
+VIRTQ_USED_OFF           = lt.VIRTQ_USED_OFF
+VIRTQ_USED_IDX_OFF       = lt.VIRTQ_USED_IDX_OFF
+VIRTQ_USED_RING_OFF      = lt.VIRTQ_USED_RING_OFF
+VIRTQ_DESC_F_NEXT        = lt.VIRTQ_DESC_F_NEXT
+VIRTQ_DESC_F_WRITE       = lt.VIRTQ_DESC_F_WRITE
 
 VIRTIO_BLK_T_IN          = 0
 VIRTIO_BLK_T_OUT         = 1
@@ -108,50 +90,6 @@ MAX_DEV_SLOTS            = 64               // 1..63 (idx 0 unused)
 MAX_PCI_RAW              = 32               // discovered PCIe endpoints for DEV_KIND_PCI_RAW
 MAX_DMABUFS              = 128
 MAX_DEV_SESSIONS         = 128              // per-open handle session recording lease_epoch!
-
-// ---- Per-Queue VirtIO Ring State (32 bytes) ----
-struct VirtqState, layout=c
-    pa:           u64                       // +0x00 ring physical address
-    va:           u64                       // +0x08 ring HHDM VA
-    notify:       u32                       // +0x10 queue notify_off
-    last_used:    u32                       // +0x14 last observed hardware used.idx
-    avail_idx:    u32                       // +0x18 driver avail.idx
-    pad:          u32                       // +0x1C
-end
-assert VirtqState.SIZE == 32
-
-// ---- Internal Device Record (192 bytes) ----
-struct DevRec, layout=c
-    in_use:       u32                       // +0x00
-    kind:         u32                       // +0x04 DEV_KIND_*
-    vendor_dev:   u32                       // +0x08
-    bdf:          u32                       // +0x0C (bus<<8)|(dev<<3)|fn
-    offlined:     u32                       // +0x10 1 if permanently wedged / lost (B5)
-    wedge_mode:   u32                       // +0x14 0=ok, 1=slow, 2=permanent
-    lease_epoch:  u64                       // +0x18 current lease epoch
-    cap_bytes:    u64                       // +0x20 capacity bytes / FB size / MTU
-    block_bytes:  u32                       // +0x28 512 / FB width
-    aux0:         u32                       // +0x2C FB height / features
-    aux1:         u32                       // +0x30 FB pitch / MAC lo
-    aux2:         u32                       // +0x34 FB bpp / MAC hi
-    common_va:    u64                       // +0x38 VirtIO common cfg MMIO VA
-    notify_va:    u64                       // +0x40 VirtIO notify cfg MMIO VA
-    isr_va:       u64                       // +0x48 VirtIO ISR cfg MMIO VA
-    devcfg_va:    u64                       // +0x50 VirtIO device cfg MMIO VA
-    notify_mult:  u32                       // +0x58 notify_off_multiplier
-    irq_mode:     u32                       // +0x5C bit0=MSIX, bit1=MSI, bit2=INTx, bits15:8=vec/spi
-    vq:           VirtqState[2]             // +0x60 VirtIO queue 0 (RX/main) & queue 1 (net TX)
-    scratch_pa:   u64                       // +0xA0 4 KiB scratch page PA (blk req hdr/status or rng buf)
-    scratch_va:   u64                       // +0xA8 4 KiB scratch page HHDM VA
-    fb_pa:        u64                       // +0xB0 GOP framebuffer PA
-    fb_va:        u64                       // +0xB8 GOP framebuffer WC VA
-    backend:      u32                       // +0xC0 BLK/NET/RNG_BACKEND_*
-    reset_caps:   u32                       // +0xC4 PCI_RESET_CAP_* bitmask
-    flr_cap_off:  u16                       // +0xC8 PCIe Cap 0x10 offset (0 if none)
-    pm_cap_off:   u16                       // +0xCA PCI PM Cap 0x01 offset (0 if none)
-    pad_cc:       u32                       // +0xCC alignment padding
-end
-assert DevRec.SIZE == 208
 
 // ---- Per-Open Device Session (56 bytes, OBJ_DEVICE handle points here!) ----
 struct DevSession, layout=c
@@ -186,16 +124,6 @@ struct DmaBufRec, layout=c
     pad_44:       u32                       // +0x44 reserved alignment pad
 end
 assert DmaBufRec.SIZE == 72
-
-MAX_DISP_BACKINGS        = 64
-struct DispBacking, layout=c
-    in_use:       u32                       // +0x00
-    vmo_idx:      u32                       // +0x04
-    backing_id:   u64                       // +0x08
-    pages_pa_va:  u64                       // +0x10
-    size_bytes:   u64                       // +0x18
-end
-assert DispBacking.SIZE == 32
 
 MAX_NET_RX_SLOTS         = 32               // max 2-desc RX slots in 64-entry VirtIO RX ring
 struct NetRxSlot, layout=c
@@ -237,49 +165,11 @@ region rodata
     str_dev_blk:  byte "[DEV] Modern VirtIO-Blk online (cap_sectors=", 0
     str_dev_rng:  byte "[DEV] Modern VirtIO-Rng online\n", 0
     str_dev_net:  byte "[DEV] Modern VirtIO-Net online\n", 0
-    str_dev_gpu:  byte "[DEV] Modern VirtIO-GPU online\n", 0
-    str_dev_gop:  byte "[DEV] UEFI GOP Display online\n", 0
-    str_dev_vin:  byte "[DEV] Modern VirtIO-Input keyboard online\n", 0
-    str_dev_vptr: byte "[DEV] Modern VirtIO-Input pointer online\n", 0
-    str_dev_ps2:  byte "[DEV] PS/2 i8042 keyboard online\n", 0
-    str_dev_ps2_aux: byte "[DEV] PS/2 i8042 AUX mouse online\n", 0
     str_dev_nvme: byte "[DEV] Bare-metal NVMe online (cap_sectors=", 0
     str_dev_xhci: byte "[DEV] Bare-metal xHCI USB 3.0 online (hid_devs=", 0
     str_dev_e1000e: byte "[DEV] Bare-metal Intel e1000e online\n", 0
     str_dev_hw_rng: byte "[DEV] Bare-metal CSPRNG RNG online\n", 0
     str_rparen:   byte ")\n", 0
-
-    // Linux evdev keycode (0..127) -> USB HID Keyboard/Keypad Usage Page 0x07 (0 = unmapped)
-    evdev_to_hid_tbl:
-        byte 0x00, 0x29, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23
-        byte 0x24, 0x25, 0x26, 0x27, 0x2d, 0x2e, 0x2a, 0x2b
-        byte 0x14, 0x1a, 0x08, 0x15, 0x17, 0x1c, 0x18, 0x0c
-        byte 0x12, 0x13, 0x2f, 0x30, 0x28, 0xe0, 0x04, 0x16
-        byte 0x07, 0x09, 0x0a, 0x0b, 0x0d, 0x0e, 0x0f, 0x33
-        byte 0x34, 0x35, 0xe1, 0x31, 0x1d, 0x1b, 0x06, 0x19
-        byte 0x05, 0x11, 0x10, 0x36, 0x37, 0x38, 0xe5, 0x55
-        byte 0xe2, 0x2c, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e
-        byte 0x3f, 0x40, 0x41, 0x42, 0x43, 0x53, 0x47, 0x5f
-        byte 0x60, 0x61, 0x56, 0x5c, 0x5d, 0x5e, 0x57, 0x59
-        byte 0x5a, 0x5b, 0x62, 0x63, 0x00, 0x00, 0x64, 0x44
-        byte 0x45, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-        byte 0x58, 0xe4, 0x54, 0x46, 0xe6, 0x00, 0x4a, 0x52
-        byte 0x4b, 0x50, 0x4f, 0x4d, 0x51, 0x4e, 0x49, 0x4c
-        byte 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-        byte 0x00, 0x00, 0x00, 0x00, 0x00, 0xe3, 0xe7, 0x00
-
-    // USB HID modifier 0xE0..0xE7 -> bit mask in in_mod_bits
-    hid_mod_bit_tbl:
-        byte 0x04, 0x01, 0x10, 0x40, 0x08, 0x02, 0x20, 0x80
-
-    // PS/2 E0 Set-1 make code (0x00..0x5F) -> Linux evdev keycode (0 = unmapped)
-    ps2_e0_to_evdev_tbl:
-        byte 0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0
-        byte 0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   96,  97,  0,   0
-        byte 0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0
-        byte 0,   0,   0,   0,   0,   98,  0,   99,  100, 0,   0,   0,   0,   0,   0,   0
-        byte 0,   0,   0,   0,   0,   0,   0,   102, 103, 104, 0,   105, 0,   106, 0,   107
-        byte 108, 109, 110, 111, 0,   0,   0,   0,   0,   0,   0,   125, 126, 0,   0,   0
 
     // Portable bit mask table (1 << 0 .. 1 << 31) eliminating arch-specific variable shifts
     align 4
@@ -305,29 +195,10 @@ region bss, nobits, align=64
     dev_net_idx:       reserve u32
     dev_disp_idx:      reserve u32
     dev_in_idx:        reserve u32
-    dev_vin_idx:       reserve u32          // first VirtIO-Input DevRec idx (compat)
-    dev_vin_cnt:       reserve u32          // count of active VirtIO-Input devices (0..MAX_VIN_DEVS)
-    dev_vin_devs:      reserve u32[MAX_VIN_DEVS] // DevRec indices for keyboard + tablet/mouse in any PCI order
-    vin_abs_min_x:     reserve u32[MAX_VIN_DEVS]
-    vin_abs_max_x:     reserve u32[MAX_VIN_DEVS]
-    vin_abs_min_y:     reserve u32[MAX_VIN_DEVS]
-    vin_abs_max_y:     reserve u32[MAX_VIN_DEVS]
+    dev_input_active:  reserve u32          // 1 when VirtIO-Input or PS/2 input source is active
     in_lease_sidx:     reserve u32          // session idx holding active DEV_KIND_INPUT lease (0 if none)
-    ptr_dx:            reserve u32          // signed i32 accumulated relative X in current SYN_REPORT frame
-    ptr_dy:            reserve u32          // signed i32 accumulated relative Y in current SYN_REPORT frame
-    ptr_abs_x:         reserve u32          // latest scaled 0..32767 absolute X
-    ptr_abs_y:         reserve u32          // latest scaled 0..32767 absolute Y
-    ptr_has_abs:       reserve u32
-    ptr_has_rel:       reserve u32
-    ptr_wheel:         reserve u32          // signed i32 wheel delta in current SYN_REPORT frame
-    ptr_btn_cnt:       reserve u32          // queued button edges (0..4) before SYN_REPORT
-    ptr_btn_code:      reserve u8[4]
-    ptr_btn_down:      reserve u8[4]
-    ps2_present:       reserve u32          // 1 if x86 i8042 PS/2 keyboard initialized
-    ps2_e0:            reserve u32          // 1 if previous PS/2 byte was 0xE0
-    ps2_e1_rem:        reserve u32          // remaining bytes to swallow in 0xE1 Pause sequence
     dev_last_quar_pa:  reserve u64          // records last quarantined PA for B5 verification
-    devs_pool:         reserve u8[MAX_DEV_SLOTS * DevRec.SIZE]
+    devs_pool:         reserve u8[MAX_DEV_SLOTS * lt.DevRec.SIZE]
     pci_raw_count:     reserve u32
     pci_raw_pad:       reserve u32
     pci_raw_pool:      reserve u8[MAX_PCI_RAW * PciRawRec.SIZE]
@@ -335,29 +206,6 @@ region bss, nobits, align=64
     dmabufs_pool:      reserve u8[MAX_DMABUFS * DmaBufRec.SIZE]
     // Per-probe BAR VA cache (6 BARs)
     probe_bar_va:      reserve u64[6]
-    // Display backing & Input overflow state
-    disp_next_bid:     reserve u64
-    disp_gpu_att_pa:   reserve u64
-    disp_gpu_att_va:   reserve u64
-    disp_gpu_att_bid:  reserve u64
-    disp_gpu_inited:   reserve u32
-    in_paused:         reserve u32
-    in_epoch:          reserve u64
-    in_dropped:        reserve u32
-    in_btn_mask:       reserve u32
-    in_mods:           reserve u32
-    in_ovf_pending:    reserve u32
-    in_mod_bits:       reserve u32          // private L/R modifier bits 0..7 + CapsLock bit 8
-    in_seq:            reserve u64
-    in_ring_head:      reserve u32
-    in_ring_tail:      reserve u32
-    in_key_bitmap:     reserve u32[7]
-    in_src_bm0:        reserve u32[7]       // per-source held HID bitmap: VirtIO-Input
-    in_src_bm1:        reserve u32[7]       // per-source held HID bitmap: PS/2 i8042
-    in_src_bm2:        reserve u32[7]       // per-source held HID bitmap: xHCI USB HID
-    in_ring:           reserve u8[IN_RING_CAP * devt.InputEvent.SIZE]
-    disp_backings:     reserve u8[MAX_DISP_BACKINGS * DispBacking.SIZE]
-    disp_backing_own:  reserve u32[MAX_DISP_BACKINGS]
     net_rx_slots:      reserve u8[MAX_NET_RX_SLOTS * NetRxSlot.SIZE]
     net_rx_dma:        reserve u32[MAX_NET_RX_SLOTS]
     net_rx_fpa:        reserve u64[MAX_NET_RX_SLOTS]
@@ -368,16 +216,12 @@ region bss, nobits, align=64
     pci_next_msi_vec:  reserve u32          // next x86_64 PCI MSI/MSI-X vector (64..127)
     pci_irq_pad:       reserve u32
     hw_drivers_ptr:    reserve u64          // L5-registered HwDriversTable* (NVMe, xHCI, e1000e)
+    disp_drv_ptr:      reserve u64          // L5-registered DisplayTable* (display.asm)
+    input_drv_ptr:     reserve u64          // L5-registered InputTable* (input.asm)
     nvme_online:       reserve u32          // 1 when bare-metal NVMe controller is online
     xhci_online:       reserve u32          // 1 when bare-metal xHCI USB 3.0 controller is online
     e1000e_online:     reserve u32          // 1 when bare-metal Intel e1000e NIC is online
-    ps2_aux_present:   reserve u32          // 1 when x86 PS/2 AUX mouse is online
-    ps2_aux_idx:       reserve u32          // current byte index (0..2) in 3-byte PS/2 mouse packet
-    ps2_aux_btn:       reserve u32          // previous PS/2 mouse button state (bits 0..2)
-    ps2_aux_pkt:       reserve u8[4]        // 3-byte PS/2 mouse packet accumulator
-    xhci_prev_btn:     reserve u32          // previous xHCI USB boot mouse button state (bits 0..2)
-    xhci_prev_kbd:     reserve u8[8]        // previous 8-byte xHCI USB boot keyboard report
-    xhci_rep_buf:      reserve u8[16]       // scratch 16-byte xHCI report buffer (guarded by dev_lock)
+    hw_pad:            reserve u32
 end
 
 region text
@@ -398,6 +242,40 @@ region text
             ret
         end
 
+    // dev_set_display(arg0=tbl_ptr) — L5 registers DisplayTable* (display.asm) at boot
+    align 4
+    contract dev_set_display
+        inputs    abi.arg0
+        outputs   none
+        clobbers  abi.t0
+        stack_max 0
+        stack_net 0
+    end
+    dev_set_display:
+        do
+            let ptr @ abi.arg0, t0 @ abi.t0
+            addr @t0, disp_drv_ptr
+            mem64[t0] = ptr
+            ret
+        end
+
+    // dev_set_input(arg0=tbl_ptr) — L5 registers InputTable* (input.asm) at boot
+    align 4
+    contract dev_set_input
+        inputs    abi.arg0
+        outputs   none
+        clobbers  abi.t0
+        stack_max 0
+        stack_net 0
+    end
+    dev_set_input:
+        do
+            let ptr @ abi.arg0, t0 @ abi.t0
+            addr @t0, input_drv_ptr
+            mem64[t0] = ptr
+            ret
+        end
+
     // ---- Compact Leaf Pool-Slot & Lock Helpers ----
     // Pool-slot leaf helpers take index in abi.t0, return pointer in abi.t0, clobbering only {abi.t0, abi.t1, flags}.
     align 4
@@ -411,7 +289,7 @@ region text
     dev_slot:
         do
             let t0 @ abi.t0, t1 @ abi.t1
-            movi @t1, DevRec.SIZE
+            movi @t1, lt.DevRec.SIZE
             t0 *= t1
             addr @t1, devs_pool
             t0 += t1
@@ -629,10 +507,10 @@ region text
                     mem32[t1] = t0:32
                     r1 := t0
                     invoke dev_slot
-                    mem32[t0 + DevRec.kind] = knd:32
+                    mem32[t0 + lt.DevRec.kind] = knd:32
                     t1 = 1
-                    mem32[t0 + DevRec.in_use] = t1:32
-                    mem64[t0 + DevRec.lease_epoch] = t1
+                    mem32[t0 + lt.DevRec.in_use] = t1:32
+                    mem64[t0 + lt.DevRec.lease_epoch] = t1
                     r0 := r1
                     r1 := t0
                 end
@@ -1418,14 +1296,14 @@ region text
                 a1 &= 0x1f                              // dev
                 invoke dev_probe_pci_reset_caps_locked
                 r0 |= extra
-                mem32[dr + DevRec.reset_caps] = r0:32
+                mem32[dr + lt.DevRec.reset_caps] = r0:32
                 t0 = r1
                 t0 &= 0xffff
-                mem16[dr + DevRec.flr_cap_off] = t0
+                mem16[dr + lt.DevRec.flr_cap_off] = t0
                 t0 = r1
                 t0 >>= 16
                 t0 &= 0xffff
-                mem16[dr + DevRec.pm_cap_off] = t0
+                mem16[dr + lt.DevRec.pm_cap_off] = t0
             end
             ret
         end
@@ -1764,14 +1642,14 @@ region text
                 while bpa <=u bi do
                     t0 := bpa
                     invoke dev_slot
-                    t1:32 = mem32[t0 + DevRec.in_use]
+                    t1:32 = mem32[t0 + lt.DevRec.in_use]
                     if t1:32 ~= 0 then
-                        t1:32 = mem32[t0 + DevRec.kind]
+                        t1:32 = mem32[t0 + lt.DevRec.kind]
                         if t1:32 ~= devt.DEV_KIND_PCI_RAW then
-                            t1:32 = mem32[t0 + DevRec.bdf]
+                            t1:32 = mem32[t0 + lt.DevRec.bdf]
                             if t1:32 == bdf:32 then
                                 mem32[rec + PciRawRec.kernel_didx] = bpa:32
-                                t1:32 = mem32[t0 + DevRec.irq_mode]
+                                t1:32 = mem32[t0 + lt.DevRec.irq_mode]
                                 if t1:32 ~= 0 then
                                     a0 = t1
                                     a0 >>= 8
@@ -2067,16 +1945,16 @@ region text
                 if t0:32 ~= 0 then
                     invoke dev_slot
                     kdr := t0
-                    t1:32 = mem32[kdr + DevRec.in_use]
+                    t1:32 = mem32[kdr + lt.DevRec.in_use]
                     if t1:32 ~= 0 then
-                        t1:32 = mem32[kdr + DevRec.offlined]
+                        t1:32 = mem32[kdr + lt.DevRec.offlined]
                         if t1:32 == 0 then
                             // Invalidate active kernel leases
-                            t1 = mem64[kdr + DevRec.lease_epoch]
+                            t1 = mem64[kdr + lt.DevRec.lease_epoch]
                             t1 += 1
-                            mem64[kdr + DevRec.lease_epoch] = t1
+                            mem64[kdr + lt.DevRec.lease_epoch] = t1
                             // Halt VirtIO DMA if VirtIO-backed
-                            t1 = mem64[kdr + DevRec.common_va]
+                            t1 = mem64[kdr + lt.DevRec.common_va]
                             if t1 ~= 0 then
                                 a0 = t1
                                 a0 += 0x14
@@ -2084,7 +1962,7 @@ region text
                                 invoke mmio.mmio_write8
                                 movi @a2, 100000
                                 while a2 ~= 0 do
-                                    a0 = mem64[kdr + DevRec.common_va]
+                                    a0 = mem64[kdr + lt.DevRec.common_va]
                                     a0 += 0x14
                                     invoke mmio.mmio_read8
                                     if r0 == 0 then
@@ -2096,12 +1974,12 @@ region text
                             end
                             // Silence kernel ISR drain & mark kernel DevRec detached
                             t1 = 0
-                            mem64[kdr + DevRec.isr_va] = t1
+                            mem64[kdr + lt.DevRec.isr_va] = t1
                             t1 = 1
-                            mem32[kdr + DevRec.offlined] = t1:32
+                            mem32[kdr + lt.DevRec.offlined] = t1:32
                             // Clear bare-metal online flags if detached device was NVMe / e1000e
-                            t0:32 = mem32[kdr + DevRec.kind]
-                            t1:32 = mem32[kdr + DevRec.backend]
+                            t0:32 = mem32[kdr + lt.DevRec.kind]
+                            t1:32 = mem32[kdr + lt.DevRec.backend]
                             if t0:32 == devt.DEV_KIND_BLK then
                                 if t1:32 == BLK_BACKEND_NVME then
                                     addr @a0, nvme_online
@@ -2246,13 +2124,13 @@ region text
                 invoke mmio.wmb
                 t0 = qi
                 t0 <<= 5
-                t0 += DevRec.vq
+                t0 += lt.DevRec.vq
                 t0 += dr                                // &dr.vq[qi]
-                t1:32 = mem32[t0 + VirtqState.avail_idx]
+                t1:32 = mem32[t0 + lt.VirtqState.avail_idx]
                 t1 += delta
                 t1 &= 0xffff
-                mem32[t0 + VirtqState.avail_idx] = t1:32
-                a0 = mem64[t0 + VirtqState.va]
+                mem32[t0 + lt.VirtqState.avail_idx] = t1:32
+                a0 = mem64[t0 + lt.VirtqState.va]
                 mem16[a0 + VIRTQ_AVAIL_IDX_OFF] = t1
                 // Non-coherent ARM64 DMA sync: clean desc + avail ring (2 KiB) to PoC before doorbell!
                 a1 = VIRTQ_USED_OFF
@@ -2261,12 +2139,12 @@ region text
                 // Ring notify doorbell: notify_va + vq[qi].notify * notify_mult
                 t0 = qi
                 t0 <<= 5
-                t0 += DevRec.vq
+                t0 += lt.DevRec.vq
                 t0 += dr
-                t0:32 = mem32[t0 + VirtqState.notify]
-                t1:32 = mem32[dr + DevRec.notify_mult]
+                t0:32 = mem32[t0 + lt.VirtqState.notify]
+                t1:32 = mem32[dr + lt.DevRec.notify_mult]
                 t0 *= t1
-                t1 = mem64[dr + DevRec.notify_va]
+                t1 = mem64[dr + lt.DevRec.notify_va]
                 t0 += t1
                 a0 := t0
                 a1 := qi
@@ -2290,11 +2168,11 @@ region text
             frame save abi.lr, align 16
                 t0 = qi
                 t0 <<= 5
-                t0 += DevRec.vq
+                t0 += lt.DevRec.vq
                 t0 += dr
-                t1:32 = mem32[t0 + VirtqState.avail_idx]
+                t1:32 = mem32[t0 + lt.VirtqState.avail_idx]
                 t1 &= (VIRTQ_SIZE - 1)
-                t0 = mem64[t0 + VirtqState.va]
+                t0 = mem64[t0 + lt.VirtqState.va]
                 t0 += VIRTQ_AVAIL_RING_OFF
                 mem16[t0 + t1 * 2] = head
                 head = 1
@@ -2321,13 +2199,13 @@ region text
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
                 t0 = in_qi
                 t0 <<= 5
-                t0 += DevRec.vq
+                t0 += lt.DevRec.vq
                 t0 += in_dr                             // &dr.vq[qi]
                 vqs := t0
-                qva = mem64[vqs + VirtqState.va]
+                qva = mem64[vqs + lt.VirtqState.va]
                 cnt = in_cnt
                 lim = in_lim
-                exp:32 = mem32[vqs + VirtqState.last_used]
+                exp:32 = mem32[vqs + lt.VirtqState.last_used]
                 if cnt ~= 0 then
                     exp += cnt
                     exp &= 0xffff                       // expected used.idx
@@ -2342,13 +2220,13 @@ region text
                     t0 = mem16[qva + VIRTQ_USED_IDX_OFF]
                     if cnt == 0 then
                         if t0 ~= exp then
-                            mem32[vqs + VirtqState.last_used] = t0:32
+                            mem32[vqs + lt.VirtqState.last_used] = t0:32
                             r0 = err.OK
                             goto .done
                         end
                     else
                         if t0 == exp then
-                            mem32[vqs + VirtqState.last_used] = exp:32
+                            mem32[vqs + lt.VirtqState.last_used] = exp:32
                             r0 = err.OK
                             goto .done
                         end
@@ -2414,17 +2292,17 @@ region text
             frame save abi.lr, abi.s0, abi.s1, align 16
                 t0 = in_qi
                 t0 <<= 5
-                t0 += DevRec.vq
+                t0 += lt.DevRec.vq
                 t0 += in_dr                             // &dr.vq[qi]
                 vqs := t0
-                qva = mem64[vqs + VirtqState.va]
+                qva = mem64[vqs + lt.VirtqState.va]
                 a0 = qva
                 a0 += VIRTQ_USED_OFF
                 a1 = 0x800
                 a2 = 2                                  // FOR_CPU
                 invoke mmio.dma_cache_sync
                 t0 = mem16[qva + VIRTQ_USED_IDX_OFF]
-                t1:32 = mem32[vqs + VirtqState.last_used]
+                t1:32 = mem32[vqs + lt.VirtqState.last_used]
                 if t0 == t1 then
                     movi @r0, 0xffffffff
                     r1 = 0
@@ -2434,78 +2312,11 @@ region text
                     t0 <<= 3
                     t1 += 1
                     t1 &= 0xffff
-                    mem32[vqs + VirtqState.last_used] = t1:32
+                    mem32[vqs + lt.VirtqState.last_used] = t1:32
                     qva += VIRTQ_USED_RING_OFF
                     qva += t0
                     r0:32 = mem32[qva + 0]
                     r1:32 = mem32[qva + 4]
-                end
-            end
-            ret
-        end
-
-    // virtio_input_cfg_select(arg0=devcfg_va, arg1=select, arg2=subsel) -> ret0=size
-    align 4
-    contract virtio_input_cfg_select
-        inputs    abi.arg0, abi.arg1, abi.arg2
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.ret0, abi.t0, flags
-        stack_max 16
-        stack_net 0
-    end
-    virtio_input_cfg_select:
-        do
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, t0 @ abi.t0
-            frame save abi.lr, align 16
-                t0 := a0
-                invoke mmio.mmio_write8
-                a0 = t0
-                a0 += 1
-                a1 := a2
-                invoke mmio.mmio_write8
-                a0 = t0
-                a0 += 2
-                invoke mmio.mmio_read8
-            end
-            ret
-        end
-
-    // virtio_input_has_bit(arg0=devcfg_va, arg1=ev_type, arg2=bit_idx) -> ret0=1 if EV_BITS bit set, else 0
-    align 4
-    contract virtio_input_has_bit
-        inputs    abi.arg0, abi.arg1, abi.arg2
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 48
-        stack_net 0
-    end
-    virtio_input_has_bit:
-        do
-            let dc @ abi.s0, bidx @ abi.s1
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, align 16
-                dc = a0
-                bidx = a2
-                a2 := a1                                // subsel = ev_type
-                a1 = VIRTIO_INPUT_CFG_EV_BITS
-                invoke virtio_input_cfg_select
-                t0 = bidx
-                t0 >>= 3                                // byte_idx = bit_idx >> 3
-                if r0 <=u t0 then
-                    r0 = 0
-                else
-                    a0 = dc
-                    a0 += 8
-                    a0 += t0
-                    invoke mmio.mmio_read8
-                    t1 = bidx
-                    t1 &= 7
-                    addr @t0, bit32_lut
-                    t0:32 = mem32[t0 + t1 * 4]
-                    r0 &= t0
-                    if r0 ~= 0 then
-                        r0 = 1
-                    end
                 end
             end
             ret
@@ -2529,7 +2340,7 @@ region text
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
                 dr = in_dr
                 qi = in_q
-                cva = mem64[dr + DevRec.common_va]
+                cva = mem64[dr + lt.DevRec.common_va]
 
                 // Select queue_select (+0x16) & read max queue_size (+0x18)
                 a0 = cva
@@ -2581,7 +2392,7 @@ region text
                 a0 += 0x1e
                 invoke mmio.mmio_read16
                 t1 := r0
-                a0:32 = mem32[dr + DevRec.irq_mode]
+                a0:32 = mem32[dr + lt.DevRec.irq_mode]
                 a0 &= 1
                 if a0 ~= 0 then
                     a0 = cva
@@ -2597,16 +2408,16 @@ region text
                 // Store into dr.vq[qi]
                 a0 = qi
                 a0 <<= 5
-                a0 += DevRec.vq
+                a0 += lt.DevRec.vq
                 a0 += dr
                 movi @t0, typ.RUBY_HHDM_BASE
                 t0 += qpa
-                mem64[a0 + VirtqState.pa] = qpa
-                mem64[a0 + VirtqState.va] = t0
-                mem32[a0 + VirtqState.notify] = t1:32
+                mem64[a0 + lt.VirtqState.pa] = qpa
+                mem64[a0 + lt.VirtqState.va] = t0
+                mem32[a0 + lt.VirtqState.notify] = t1:32
                 t1 = 0
-                mem32[a0 + VirtqState.last_used] = t1:32
-                mem32[a0 + VirtqState.avail_idx] = t1:32
+                mem32[a0 + lt.VirtqState.last_used] = t1:32
+                mem32[a0 + lt.VirtqState.avail_idx] = t1:32
                 r0 = err.OK
             .done:
             end
@@ -2700,18 +2511,18 @@ region text
                             a1 = mem64[stack + frame.ctype]
                             match a1
                             when VIRTIO_CAP_COMMON_CFG then
-                                mem64[dr + DevRec.common_va] = t0
+                                mem64[dr + lt.DevRec.common_va] = t0
                             when VIRTIO_CAP_NOTIFY_CFG then
-                                mem64[dr + DevRec.notify_va] = t0
+                                mem64[dr + lt.DevRec.notify_va] = t0
                                 a0 := pdev
                                 a1 = cap_off
                                 a1 += 16
                                 invoke pci_cfg_read32
-                                mem32[dr + DevRec.notify_mult] = r0:32
+                                mem32[dr + lt.DevRec.notify_mult] = r0:32
                             when VIRTIO_CAP_ISR_CFG then
-                                mem64[dr + DevRec.isr_va] = t0
+                                mem64[dr + lt.DevRec.isr_va] = t0
                             when VIRTIO_CAP_DEVICE_CFG then
-                                mem64[dr + DevRec.devcfg_va] = t0
+                                mem64[dr + lt.DevRec.devcfg_va] = t0
                             end
                         end
                     end
@@ -2725,49 +2536,33 @@ region text
                 end
 
                 // Require COMMON_CFG & NOTIFY_CFG (modern VirtIO 1.x!)
-                cap_off = mem64[dr + DevRec.common_va]  // reuse cap_off (abi.s3) as common_va!
+                cap_off = mem64[dr + lt.DevRec.common_va]  // reuse cap_off (abi.s3) as common_va!
                 if cap_off == 0 then
                     goto .fail
                 end
-                t1 = mem64[dr + DevRec.notify_va]
+                t1 = mem64[dr + lt.DevRec.notify_va]
                 if t1 == 0 then
                     goto .fail
                 end
 
-                // For VirtIO-Input (0x1052), classify by EV_BITS: 1=keyboard (KEY_A=30), 2=tablet (ABS_X=0), 3=mouse (REL_X=0)!
+                // For VirtIO-Input (0x1052), classify by EV_BITS via InputTable (1=kbd, 2=tablet, 3=mouse)!
                 if dkind == devt.DEV_KIND_INPUT then
-                    t1 = mem64[dr + DevRec.devcfg_va]
+                    t1 = mem64[dr + lt.DevRec.devcfg_va]
                     if t1 == 0 then
                         goto .fail
                     end
-                    a3 = 0                              // detected subtype: 1=kbd, 2=tablet, 3=mouse
-                    a0 := t1
-                    a1 = EV_KEY
-                    a2 = 30
-                    invoke virtio_input_has_bit
-                    if r0 ~= 0 then
-                        a3 = 1
-                    else
-                        a0 = mem64[dr + DevRec.devcfg_va]
-                        a1 = EV_ABS
-                        a2 = 0
-                        invoke virtio_input_has_bit
-                        if r0 ~= 0 then
-                            a3 = 2
-                        else
-                            a0 = mem64[dr + DevRec.devcfg_va]
-                            a1 = EV_REL
-                            a2 = 0
-                            invoke virtio_input_has_bit
-                            if r0 ~= 0 then
-                                a3 = 3
-                            end
-                        end
-                    end
-                    if a3 == 0 then
+                    addr @t0, input_drv_ptr
+                    t0 = mem64[t0]
+                    if t0 == 0 then
                         goto .fail
                     end
-                    mem32[dr + DevRec.aux2] = a3:32     // store subtype (1=kbd, 2=tablet, 3=mouse)
+                    a0 := t1
+                    t0 = mem64[t0 + lt.InputTable.virtio_classify]
+                    invoke_ind @t0 // advise:contract lt.cb_in_vclassify_fn
+                    if r0 == 0 then
+                        goto .fail
+                    end
+                    mem32[dr + lt.DevRec.aux2] = r0:32  // store subtype (1=kbd, 2=tablet, 3=mouse)
                 end
 
                 // Modern VirtIO 1.x Init Sequence (cap_off == common_va):
@@ -2828,7 +2623,7 @@ region text
                     t0 = r0
                     t0 &= (1 << 5)                      // VIRTIO_NET_F_MAC
                 end
-                mem32[dr + DevRec.aux0] = t0:32
+                mem32[dr + lt.DevRec.aux0] = t0:32
                 a0 = cap_off
                 a0 += 0x08
                 a1 = 0
@@ -2867,7 +2662,7 @@ region text
                 a2 = 1
                 a3 := cap_off
                 invoke pci_setup_interrupt
-                mem32[dr + DevRec.irq_mode] = r0:32
+                mem32[dr + lt.DevRec.irq_mode] = r0:32
 
                 // 5. Setup Q0 (and Q1 for NET)
                 a0 := dr
@@ -2891,15 +2686,15 @@ region text
                 if r1 ~= err.OK then
                     goto .fail
                 end
-                mem64[dr + DevRec.scratch_pa] = r0
+                mem64[dr + lt.DevRec.scratch_pa] = r0
                 movi @t0, typ.RUBY_HHDM_BASE
                 t0 += r0
-                mem64[dr + DevRec.scratch_va] = t0
+                mem64[dr + lt.DevRec.scratch_va] = t0
 
                 // For VirtIO-Input: pre-post all 64 writable 8-byte event descriptors in Q0 BEFORE DRIVER_OK!
                 if dkind == devt.DEV_KIND_INPUT then
-                    a0 = mem64[dr + DevRec.vq + VirtqState.va]
-                    a2 = mem64[dr + DevRec.scratch_pa]
+                    a0 = mem64[dr + lt.DevRec.vq + lt.VirtqState.va]
+                    a2 = mem64[dr + lt.DevRec.scratch_pa]
                     a3 = 8
                     a4 = VIRTQ_DESC_F_WRITE
                     a5 = 0
@@ -2916,9 +2711,9 @@ region text
                     invoke mmio.wmb
                     t0 = VIRTQ_SIZE
                     mem16[a0 + VIRTQ_AVAIL_IDX_OFF] = t0
-                    mem32[dr + DevRec.vq + VirtqState.avail_idx] = t0:32
+                    mem32[dr + lt.DevRec.vq + lt.VirtqState.avail_idx] = t0:32
                     t0 = 0
-                    mem32[dr + DevRec.vq + VirtqState.last_used] = t0:32
+                    mem32[dr + lt.DevRec.vq + lt.VirtqState.last_used] = t0:32
                 end
 
                 // 7. Set DRIVER_OK
@@ -2929,13 +2724,13 @@ region text
 
                 // Populate DevRec metadata & read device-specific config
                 t0 = 1
-                mem32[dr + DevRec.in_use] = t0:32
-                mem32[dr + DevRec.kind] = dkind:32
+                mem32[dr + lt.DevRec.in_use] = t0:32
+                mem32[dr + lt.DevRec.kind] = dkind:32
                 t0 = mem64[stack + frame.vd_s]
-                mem32[dr + DevRec.vendor_dev] = t0:32
-                mem32[dr + DevRec.bdf] = pdev:32
+                mem32[dr + lt.DevRec.vendor_dev] = t0:32
+                mem32[dr + lt.DevRec.bdf] = pdev:32
                 t0 = 1
-                mem64[dr + DevRec.lease_epoch] = t0
+                mem64[dr + lt.DevRec.lease_epoch] = t0
                 a0 := dr
                 a1 := pdev
                 a2 = devt.PCI_RESET_CAP_SOFT
@@ -2943,14 +2738,14 @@ region text
 
                 match dkind
                 when devt.DEV_KIND_BLK then
-                    a0 = mem64[dr + DevRec.devcfg_va]
+                    a0 = mem64[dr + lt.DevRec.devcfg_va]
                     invoke mmio.mmio_read64             // capacity in 512B sectors
                     mem64[stack + frame.boff] = r0
                     t1 = r0
                     t1 <<= 9                            // bytes
-                    mem64[dr + DevRec.cap_bytes] = t1
+                    mem64[dr + lt.DevRec.cap_bytes] = t1
                     t1 = devt.BLOCK_SECTOR_BYTES
-                    mem32[dr + DevRec.block_bytes] = t1:32
+                    mem32[dr + lt.DevRec.block_bytes] = t1:32
                     addr @t1, dev_blk_idx
                     t1:32 = mem32[t1]
                     if t1:32 == 0 then
@@ -2970,151 +2765,45 @@ region text
                     invoke serial.write_cstr
                 when devt.DEV_KIND_NET then
                     // Read 6-byte MAC from device_cfg[0..5]
-                    a0 = mem64[dr + DevRec.devcfg_va]
+                    a0 = mem64[dr + lt.DevRec.devcfg_va]
                     invoke mmio.mmio_read32
-                    mem32[dr + DevRec.aux1] = r0:32
-                    a0 = mem64[dr + DevRec.devcfg_va]
+                    mem32[dr + lt.DevRec.aux1] = r0:32
+                    a0 = mem64[dr + lt.DevRec.devcfg_va]
                     a0 += 4
                     invoke mmio.mmio_read16
-                    mem32[dr + DevRec.aux2] = r0:32
+                    mem32[dr + lt.DevRec.aux2] = r0:32
                     t0 = 1500
-                    mem64[dr + DevRec.cap_bytes] = t0
+                    mem64[dr + lt.DevRec.cap_bytes] = t0
                     addr @a0, dev_net_idx
                     mem32[a0] = didx:32
                     addr @a0, str_dev_net
                     invoke serial.write_cstr
                 when devt.DEV_KIND_DISPLAY then
-                    // Query VirtIO-GPU native scanout mode via GET_DISPLAY_INFO (0x0100), fallback 640x480
-                    a0 := dr
-                    a1 = 0x0100
-                    invoke virtio_gpu_prep_cmd
-                    a0 := dr
-                    a1 = 24
-                    a2 = 408
-                    a3 = 0
-                    invoke virtio_gpu_cmd_locked
-                    t0 = 640
-                    t1 = 480
-                    if r0 == err.OK then
-                        a1 = mem64[dr + DevRec.scratch_va]
-                        a1 += 0x200
-                        a0:32 = mem32[a1 + 0]
-                        movi @t0, 0x1101
-                        if a0:32 == t0:32 then              // VIRTIO_GPU_RESP_OK_DISPLAY_INFO
-                            t0 = 640
-                            a0:32 = mem32[a1 + 40]          // pmodes[0].enabled
-                            if a0:32 ~= 0 then
-                                a0:32 = mem32[a1 + 32]      // pmodes[0].r.width
-                                a2:32 = mem32[a1 + 36]      // pmodes[0].r.height
-                                if a0 >=u 640 then
-                                    if a2 >=u 480 then
-                                        t0 := a0
-                                        t0 *= a2
-                                        t0 <<= 2
-                                        movi @a1, devt.DISP_MAX_PAGES * typ.PAGE_SIZE
-                                        if t0 <=u a1 then
-                                            t0 := a0
-                                            t1 := a2
-                                        else
-                                            t0 = 640
-                                            t1 = 480
-                                        end
-                                    end
-                                end
-                            end
-                        else
-                            t0 = 640
-                        end
+                    addr @t0, disp_drv_ptr
+                    t0 = mem64[t0]
+                    if t0 ~= 0 then
+                        a0 := dr
+                        t0 = mem64[t0 + lt.DisplayTable.gpu_probe_locked]
+                        invoke_ind @t0 // advise:contract lt.cb_disp_gpu_probe_fn
                     end
-                    mem32[dr + DevRec.block_bytes] = t0:32
-                    mem32[dr + DevRec.aux0] = t1:32
-                    a0 := t0
-                    a0 <<= 2
-                    mem32[dr + DevRec.aux1] = a0:32
-                    a0 *= t1
-                    mem64[dr + DevRec.cap_bytes] = a0
-                    t0 = 32
-                    mem32[dr + DevRec.aux2] = t0:32
                     addr @a0, dev_disp_idx
                     mem32[a0] = didx:32
-                    addr @a0, str_dev_gpu
-                    invoke serial.write_cstr
                 when devt.DEV_KIND_INPUT then
                     // Kick Q0 so host device can start delivering events immediately!
                     a0 := dr
                     a1 = 0
                     a2 = 0
                     invoke virtio_vq_commit_kick
-                    addr @t1, dev_vin_idx
-                    t1:32 = mem32[t1]
-                    if t1:32 == 0 then
-                        addr @a0, dev_vin_idx
-                        mem32[a0] = didx:32
+                    addr @t0, input_drv_ptr
+                    t0 = mem64[t0]
+                    if t0 ~= 0 then
+                        a0 := dr
+                        t0 = mem64[t0 + lt.InputTable.virtio_register]
+                        invoke_ind @t0 // advise:contract lt.cb_in_vregister_fn
                     end
-                    addr @a2, dev_vin_cnt
-                    t0:32 = mem32[a2]
-                    if t0 <u MAX_VIN_DEVS then
-                        addr @t1, dev_vin_devs
-                        mem32[t1 + t0 * 4] = didx:32
-                        // Default ABS axis range 0..32767; query ABS_INFO (0x12) for tablet subtype (aux2==2)
-                        a0 = 0
-                        addr @t1, vin_abs_min_x
-                        mem32[t1 + t0 * 4] = a0:32
-                        addr @t1, vin_abs_min_y
-                        mem32[t1 + t0 * 4] = a0:32
-                        movi @a0, 32767
-                        addr @t1, vin_abs_max_x
-                        mem32[t1 + t0 * 4] = a0:32
-                        addr @t1, vin_abs_max_y
-                        mem32[t1 + t0 * 4] = a0:32
-                        a1:32 = mem32[dr + DevRec.aux2]
-                        if a1:32 == 2 then
-                            // Query ABS_X (axis=0) & ABS_Y (axis=1)
-                            a3 = 0
-                            while a3 <u 2 do
-                                a0 = mem64[dr + DevRec.devcfg_va]
-                                a1 = VIRTIO_INPUT_CFG_ABS_INFO
-                                a2 := a3
-                                invoke virtio_input_cfg_select
-                                if r0 >=u 8 then
-                                    a0 = mem64[dr + DevRec.devcfg_va]
-                                    a0 += 8
-                                    invoke mmio.mmio_read32
-                                    a2 := r0
-                                    a0 = mem64[dr + DevRec.devcfg_va]
-                                    a0 += 12
-                                    invoke mmio.mmio_read32
-                                    if r0 >u a2 then
-                                        addr @t1, dev_vin_cnt
-                                        t0:32 = mem32[t1]
-                                        if a3 == 0 then
-                                            addr @t1, vin_abs_min_x
-                                            mem32[t1 + t0 * 4] = a2:32
-                                            addr @t1, vin_abs_max_x
-                                            mem32[t1 + t0 * 4] = r0:32
-                                        else
-                                            addr @t1, vin_abs_min_y
-                                            mem32[t1 + t0 * 4] = a2:32
-                                            addr @t1, vin_abs_max_y
-                                            mem32[t1 + t0 * 4] = r0:32
-                                        end
-                                    end
-                                end
-                                a3 += 1
-                            end
-                        end
-                        addr @a2, dev_vin_cnt
-                        t0:32 = mem32[a2]
-                        t0 += 1
-                        mem32[a2] = t0:32
-                    end
-                    a1:32 = mem32[dr + DevRec.aux2]
-                    if a1:32 == 1 then
-                        addr @a0, str_dev_vin
-                    else
-                        addr @a0, str_dev_vptr
-                    end
-                    invoke serial.write_cstr
+                    addr @t0, dev_input_active
+                    t1 = 1
+                    mem32[t0] = t1:32
                 end
 
                 addr @t0, dev_count
@@ -3292,17 +2981,17 @@ region text
                     a0 = devt.DEV_KIND_BLK
                     invoke dev_alloc_static_slot
                     if r0 ~= 0 then
-                        mem32[r1 + DevRec.vendor_dev] = vd:32
-                        mem32[r1 + DevRec.bdf] = bdf:32
+                        mem32[r1 + lt.DevRec.vendor_dev] = vd:32
+                        mem32[r1 + lt.DevRec.bdf] = bdf:32
                         t0 = BLK_BACKEND_NVME
-                        mem32[r1 + DevRec.backend] = t0:32
+                        mem32[r1 + lt.DevRec.backend] = t0:32
                         t0 = mem64[stack + frame.irq_m]
-                        mem32[r1 + DevRec.irq_mode] = t0:32
+                        mem32[r1 + lt.DevRec.irq_mode] = t0:32
                         t0 = mem64[stack + frame.cap_s]
                         t0 <<= 9
-                        mem64[r1 + DevRec.cap_bytes] = t0
+                        mem64[r1 + lt.DevRec.cap_bytes] = t0
                         t0 = devt.BLOCK_SECTOR_BYTES
-                        mem32[r1 + DevRec.block_bytes] = t0:32
+                        mem32[r1 + lt.DevRec.block_bytes] = t0:32
                         addr @t0, dev_blk_idx
                         t1:32 = mem32[t0]
                         if t1:32 == 0 then
@@ -3386,19 +3075,19 @@ region text
                     a0 = devt.DEV_KIND_NET
                     invoke dev_alloc_static_slot
                     if r0 ~= 0 then
-                        mem32[r1 + DevRec.vendor_dev] = vd:32
-                        mem32[r1 + DevRec.bdf] = bdf:32
+                        mem32[r1 + lt.DevRec.vendor_dev] = vd:32
+                        mem32[r1 + lt.DevRec.bdf] = bdf:32
                         t0 = NET_BACKEND_E1000E
-                        mem32[r1 + DevRec.backend] = t0:32
+                        mem32[r1 + lt.DevRec.backend] = t0:32
                         t0 = mem64[stack + frame.irq_m]
-                        mem32[r1 + DevRec.irq_mode] = t0:32
+                        mem32[r1 + lt.DevRec.irq_mode] = t0:32
                         t0 = 1500
-                        mem64[r1 + DevRec.cap_bytes] = t0
+                        mem64[r1 + lt.DevRec.cap_bytes] = t0
                         addr_stack @a3, frame.mac_buf
                         t0:32 = mem32[a3 + 0]
-                        mem32[r1 + DevRec.aux1] = t0:32
+                        mem32[r1 + lt.DevRec.aux1] = t0:32
                         t0 = mem16[a3 + 4]
-                        mem32[r1 + DevRec.aux2] = t0:32
+                        mem32[r1 + lt.DevRec.aux2] = t0:32
                         addr @t0, dev_net_idx
                         t1:32 = mem32[t0]
                         if t1:32 == 0 then
@@ -3674,29 +3363,17 @@ region text
                         if r0 ~= 0 then
                             pdev := r0
                             vd := r1
-                            t1 = boot
-                            t1 += bi.RubyBootInfo.fb
-                            a0 = mem64[t1 + bi.RubyFramebuffer.phys]
-                            a1 = mem64[t1 + bi.RubyFramebuffer.size]
-                            mem64[vd + DevRec.fb_pa] = a0
-                            mem64[vd + DevRec.cap_bytes] = a1
-                            t0:32 = mem32[t1 + bi.RubyFramebuffer.width]
-                            mem32[vd + DevRec.block_bytes] = t0:32
-                            t0:32 = mem32[t1 + bi.RubyFramebuffer.height]
-                            mem32[vd + DevRec.aux0] = t0:32
-                            t0:32 = mem32[t1 + bi.RubyFramebuffer.pitch]
-                            mem32[vd + DevRec.aux1] = t0:32
-                            t0 = mem16[t1 + bi.RubyFramebuffer.bpp]
-                            mem32[vd + DevRec.aux2] = t0:32
-                            // Map GOP framebuffer Write-Combining (MEM_ATTR_WC)!
-                            a2 = typ.MEM_ATTR_WC
-                            invoke vmm.vmm_map_mmio
-                            if r1 == err.OK then
-                                mem64[vd + DevRec.fb_va] = r0
-                                addr @t0, dev_disp_idx
-                                mem32[t0] = pdev:32
-                                addr @a0, str_dev_gop
-                                invoke serial.write_cstr
+                            addr @t0, disp_drv_ptr
+                            t0 = mem64[t0]
+                            if t0 ~= 0 then
+                                a0 := boot
+                                a1 := vd
+                                t0 = mem64[t0 + lt.DisplayTable.gop_init]
+                                invoke_ind @t0 // advise:contract lt.cb_disp_gop_init_fn
+                                if r0 == err.OK then
+                                    addr @t0, dev_disp_idx
+                                    mem32[t0] = pdev:32
+                                end
                             end
                         end
                     end
@@ -3718,7 +3395,7 @@ region text
                     invoke dev_alloc_static_slot
                     if r0 ~= 0 then
                         t1 = RNG_BACKEND_HW
-                        mem32[r1 + DevRec.backend] = t1:32
+                        mem32[r1 + lt.DevRec.backend] = t1:32
                         addr @t0, dev_rng_idx
                         mem32[t0] = r0:32
                         addr @a0, str_dev_hw_rng
@@ -3726,8 +3403,23 @@ region text
                     end
                 end
 
-                // Probe & initialize x86 PS/2 i8042 keyboard & AUX mouse safely (no-op on aarch64 or when i8042=off!)
-                invoke ps2_kbd_init
+                // Probe & initialize x86 PS/2 i8042 keyboard & AUX mouse safely via InputTable (no-op on aarch64!)
+                addr @t0, input_drv_ptr
+                t0 = mem64[t0]
+                if t0 ~= 0 then
+                    t0 = mem64[t0 + lt.InputTable.ps2_init]
+                    invoke_ind @t0 // advise:contract lt.cb_in_ps2_init_fn
+                    if r0 ~= 0 then
+                        addr @t0, dev_input_active
+                        t1 = 1
+                        mem32[t0] = t1:32
+                    end
+                    if r1 ~= 0 then
+                        addr @t0, dev_irq_enabled
+                        t1 = 1
+                        mem32[t0] = t1:32
+                    end
+                end
             end
             ret
         end
@@ -3752,14 +3444,14 @@ region text
             frame save abi.lr, abi.s0, abi.s1, align 16
                 dr = in_dr
                 nlen = in_len
-                a0 = mem64[dr + DevRec.scratch_va]
+                a0 = mem64[dr + lt.DevRec.scratch_va]
                 a1 := nlen
                 a2 = 2                                  // clean+invalidate before device DMA write
                 invoke mmio.dma_cache_sync
 
-                a0 = mem64[dr + DevRec.vq + VirtqState.va]
+                a0 = mem64[dr + lt.DevRec.vq + lt.VirtqState.va]
                 a1 = 0
-                a2 = mem64[dr + DevRec.scratch_pa]
+                a2 = mem64[dr + lt.DevRec.scratch_pa]
                 a3 := nlen
                 a4 = VIRTQ_DESC_F_WRITE
                 a5 = 0
@@ -3773,7 +3465,7 @@ region text
                     r1 := r0
                     r0 = 0
                 else
-                    a0 = mem64[dr + DevRec.scratch_va]
+                    a0 = mem64[dr + lt.DevRec.scratch_va]
                     a1 := nlen
                     a2 = 2                              // FOR_CPU after device DMA write
                     invoke mmio.dma_cache_sync
@@ -3810,14 +3502,14 @@ region text
                 mem64[stack + frame.off_s] = in_off
                 rem = in_len
 
-                t0:32 = mem32[dr + DevRec.offlined]
+                t0:32 = mem32[dr + lt.DevRec.offlined]
                 if t0:32 ~= 0 then
                     r0 = err.ERR_DEVICE_LOST
                     goto .done
                 end
 
                 // Build 16-byte virtio_blk_req header at scratch_va[0..16), status at scratch_va[0x40]
-                t0 = mem64[dr + DevRec.scratch_va]
+                t0 = mem64[dr + lt.DevRec.scratch_va]
                 mem32[t0 + 0] = in_op:32                // type
                 t1 = 0
                 mem32[t0 + 4] = t1:32                   // reserved
@@ -3830,11 +3522,11 @@ region text
                 a2 = 2
                 invoke mmio.dma_cache_sync
 
-                qva = mem64[dr + DevRec.vq + VirtqState.va]
+                qva = mem64[dr + lt.DevRec.vq + lt.VirtqState.va]
                 // desc[0]: 16B header (device-readable, NEXT -> 1)
                 a0 := qva
                 a1 = 0
-                a2 = mem64[dr + DevRec.scratch_pa]
+                a2 = mem64[dr + lt.DevRec.scratch_pa]
                 a3 = 16
                 a4 = VIRTQ_DESC_F_NEXT
                 a5 = 1
@@ -3894,7 +3586,7 @@ region text
                 // Final desc[d_i]: 1-byte status (device-writable)
                 a0 := qva
                 a1 := d_i
-                a2 = mem64[dr + DevRec.scratch_pa]
+                a2 = mem64[dr + lt.DevRec.scratch_pa]
                 a2 += 0x40
                 a3 = 1
                 a4 = VIRTQ_DESC_F_WRITE
@@ -3909,12 +3601,12 @@ region text
                     goto .done
                 end
 
-                a0 = mem64[dr + DevRec.scratch_va]
+                a0 = mem64[dr + lt.DevRec.scratch_va]
                 a0 += 0x40
                 a1 = 64
                 a2 = 2                                  // FOR_CPU for hardware-written status byte
                 invoke mmio.dma_cache_sync
-                t0 = mem64[dr + DevRec.scratch_va]
+                t0 = mem64[dr + lt.DevRec.scratch_va]
                 t1 = mem8[t0 + 0x40]
                 if t1 == 0 then
                     r0 = err.OK
@@ -3944,12 +3636,12 @@ region text
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
 
-            t0:32 = mem32[in_dr + DevRec.offlined]
+            t0:32 = mem32[in_dr + lt.DevRec.offlined]
             if t0:32 ~= 0 then
                 r0 = err.ERR_DEVICE_LOST
                 ret
             end
-            t0:32 = mem32[in_dr + DevRec.aux0]
+            t0:32 = mem32[in_dr + lt.DevRec.aux0]
             t0 &= (1 << 13)                             // VIRTIO_BLK_F_DISCARD
             if t0 == 0 then
                 r0 = err.OK
@@ -3964,7 +3656,7 @@ region text
             frame save abi.lr, abi.s0, align 16
                 dr = in_dr
                 // Populate 16-byte virtio_blk_discard_write_zeroes descriptor at scratch_va[0x20..0x30)
-                t0 = mem64[dr + DevRec.scratch_va]
+                t0 = mem64[dr + lt.DevRec.scratch_va]
                 mem64[t0 + 0x20] = in_sec
                 mem32[t0 + 0x28] = in_nsec:32
                 t1 = 0
@@ -3973,7 +3665,7 @@ region text
                 a0 := dr
                 a1 = VIRTIO_BLK_T_DISCARD
                 a2 = 0
-                a3 = mem64[dr + DevRec.scratch_pa]
+                a3 = mem64[dr + lt.DevRec.scratch_pa]
                 a3 += 0x20
                 a4 = 1
                 a4 <<= 63                               // single contiguous raw PA mode
@@ -3981,7 +3673,7 @@ region text
                 invoke virtio_blk_rw_locked
                 t0 = err.ERR_IO
                 if r0 == t0 then
-                    t0 = mem64[dr + DevRec.scratch_va]
+                    t0 = mem64[dr + lt.DevRec.scratch_va]
                     t1 = mem8[t0 + 0x40]
                     if t1 == 2 then                     // VIRTIO_BLK_S_UNSUPP -> advisory discard OK
                         r0 = err.OK
@@ -4014,7 +3706,7 @@ region text
                 cnt = a2
                 mem64[stack + frame.sbase] = a4
                 if a5 == 0 then
-                    t0 = mem64[dr + DevRec.cap_bytes]
+                    t0 = mem64[dr + lt.DevRec.cap_bytes]
                 else
                     t0 := a5
                 end
@@ -4025,16 +3717,16 @@ region text
                 addr @t0, dmabufs_pool
                 drec += t0
 
-                t0 = mem64[dr + DevRec.vq + VirtqState.va]
+                t0 = mem64[dr + lt.DevRec.vq + lt.VirtqState.va]
                 mem64[stack + frame.qva] = t0
-                t0 = mem64[dr + DevRec.scratch_va]
+                t0 = mem64[dr + lt.DevRec.scratch_va]
                 mem64[stack + frame.sva] = t0
-                t0 = mem64[dr + DevRec.scratch_pa]
+                t0 = mem64[dr + lt.DevRec.scratch_pa]
                 mem64[stack + frame.spa] = t0
                 t0 = 0
                 mem64[stack + frame.n_sub] = t0
 
-                t0:32 = mem32[dr + DevRec.kind]
+                t0:32 = mem32[dr + lt.DevRec.kind]
                 if t0:32 ~= devt.DEV_KIND_BLK then
                     a0 = err.ERR_UNSUPPORTED
                     goto .fail_all
@@ -4174,7 +3866,7 @@ region text
                     invoke virtio_desc_set
 
                     a4 = mem64[stack + frame.n_sub]
-                    a2:32 = mem32[dr + DevRec.vq + VirtqState.avail_idx]
+                    a2:32 = mem32[dr + lt.DevRec.vq + lt.VirtqState.avail_idx]
                     a2 += a4
                     a2 &= (VIRTQ_SIZE - 1)
                     a0 += VIRTQ_AVAIL_RING_OFF
@@ -4271,7 +3963,7 @@ region text
                 cnt = a2
                 mem64[stack + frame.sbase] = a4
                 if a5 == 0 then
-                    t0 = mem64[dr + DevRec.cap_bytes]
+                    t0 = mem64[dr + lt.DevRec.cap_bytes]
                 else
                     t0 := a5
                 end
@@ -4295,7 +3987,7 @@ region text
                 end
                 mem64[stack + frame.rw_fn] = t0
 
-                t0:32 = mem32[dr + DevRec.kind]
+                t0:32 = mem32[dr + lt.DevRec.kind]
                 if t0:32 ~= devt.DEV_KIND_BLK then
                     a0 = err.ERR_UNSUPPORTED
                     goto .fail_all
@@ -4431,19 +4123,19 @@ region text
             end
             t1:32 = mem32[t0 + DevSession.dev_idx]
             r0 = t1
-            movi @r1, DevRec.SIZE
+            movi @r1, lt.DevRec.SIZE
             r0 *= r1
             addr @r1, devs_pool
             r0 += r1
-            t1:32 = mem32[r0 + DevRec.offlined]
+            t1:32 = mem32[r0 + lt.DevRec.offlined]
             if t1:32 ~= 0 then
                 goto .lost
             end
-            // If session holds a lease, verify lease_epoch still matches current DevRec.lease_epoch!
+            // If session holds a lease, verify lease_epoch still matches current lt.DevRec.lease_epoch!
             t1:32 = mem32[t0 + DevSession.has_lease]
             if t1:32 ~= 0 then
                 t0 = mem64[t0 + DevSession.lease_epoch]
-                t1 = mem64[r0 + DevRec.lease_epoch]
+                t1 = mem64[r0 + lt.DevRec.lease_epoch]
                 if t0 ~= t1 then
                 .lost:
                     r0 = 0
@@ -4530,14 +4222,14 @@ region text
         inputs    abi.arg0, cpu
         outputs   none
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 352
+        stack_max 384
         stack_net 0
     end
     dev_on_proc_teardown:
         do
             let in_p @ abi.arg0
             let pidx @ abi.s0, saved @ abi.s1, i @ abi.s2, rec @ abi.s3, pi @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(ndrop: u64, more_s: u64, vdrop: u16[32]), align 16
                 pidx = in_p
@@ -4606,11 +4298,11 @@ region text
                             if t0:32 ~= 0 then
                                 t0:32 = mem32[rec + DmaBufRec.dev_idx]
                                 invoke dev_slot
-                                t1:32 = mem32[t0 + DevRec.wedge_mode]
+                                t1:32 = mem32[t0 + lt.DevRec.wedge_mode]
                                 if t1:32 == 2 then
                                     // B5 Permanent Wedge: offline device & QUARANTINE every pinned PFN!
                                     t1 = 1
-                                    mem32[t0 + DevRec.offlined] = t1:32
+                                    mem32[t0 + lt.DevRec.offlined] = t1:32
                                     mem32[rec + DmaBufRec.quarantined] = t1:32
                                     a0 := rec
                                     a1 = 1
@@ -4651,52 +4343,28 @@ region text
                 end
 
                 // 3. Release any DispBacking owned by this dying process (detaching VirtIO-GPU if active!)
-                addr @rec, disp_backings
-                i = 0
-                while i <u MAX_DISP_BACKINGS do
-                    t0:32 = mem32[rec + DispBacking.in_use]
+                addr @t0, disp_drv_ptr
+                t0 = mem64[t0]
+                if t0 ~= 0 then
+                    a1 = 0
+                    addr @t1, dev_disp_idx
+                    t0:32 = mem32[t1]
                     if t0:32 ~= 0 then
-                        addr @t1, disp_backing_own
-                        t1:32 = mem32[t1 + i * 4]
-                        if t1:32 == pidx:32 then
-                            a0 = mem64[stack + frame.ndrop]
-                            if a0 >=u 32 then
-                                t0 = 1
-                                mem64[stack + frame.more_s] = t0
-                                break
-                            end
-                            a0 = mem64[rec + DispBacking.backing_id]
-                            addr @t1, disp_gpu_att_bid
-                            t0 = mem64[t1]
-                            if t0 == a0 then
-                                t0 = 0
-                                mem64[t1] = t0
-                                addr @t0, dev_disp_idx
-                                t0:32 = mem32[t0]
-                                if t0:32 ~= 0 then
-                                    invoke dev_slot
-                                    a0 = mem64[t0 + DevRec.common_va]
-                                    if a0 ~= 0 then
-                                        a0 := t0
-                                        a1 = 0x0107
-                                        invoke disp_gpu_res_cmd_locked
-                                    end
-                                end
-                            end
-                            t0 = 0
-                            mem32[rec + DispBacking.in_use] = t0:32
-                            addr @t1, disp_backing_own
-                            mem32[t1 + i * 4] = t0:32
-                            a0 = mem64[stack + frame.ndrop]
-                            t1:32 = mem32[rec + DispBacking.vmo_idx]
-                            addr_stack @a1, frame.vdrop
-                            mem16[a1 + a0 * 2] = t1
-                            a0 += 1
-                            mem64[stack + frame.ndrop] = a0
-                        end
+                        invoke dev_slot
+                        a1 := t0
                     end
-                    rec += DispBacking.SIZE
-                    i += 1
+                    a0 := pidx
+                    addr_stack @a2, frame.vdrop
+                    a3 = mem64[stack + frame.ndrop]
+                    addr @t0, disp_drv_ptr
+                    t0 = mem64[t0]
+                    t0 = mem64[t0 + lt.DisplayTable.teardown_proc_locked]
+                    invoke_ind @t0 // advise:contract lt.cb_disp_teardown_fn
+                    mem64[stack + frame.ndrop] = r0
+                    if r1 ~= 0 then
+                        t0 = 1
+                        mem64[stack + frame.more_s] = t0
+                    end
                 end
 
                 // 4. Recycle DevSession slots opened directly by dying non-PID-1 process (only if ref_count == 0!)
@@ -4858,10 +4526,10 @@ region text
                                         if t0:32 ~= 0 then
                                             t0:32 = mem32[rec + DmaBufRec.dev_idx]
                                             invoke dev_slot
-                                            t1:32 = mem32[t0 + DevRec.wedge_mode]
+                                            t1:32 = mem32[t0 + lt.DevRec.wedge_mode]
                                             if t1:32 == 2 then
                                                 t1 = 1
-                                                mem32[t0 + DevRec.offlined] = t1:32
+                                                mem32[t0 + lt.DevRec.offlined] = t1:32
                                                 mem32[rec + DmaBufRec.quarantined] = t1:32
                                                 a0 := rec
                                                 a1 = 1
@@ -4993,23 +4661,18 @@ region text
                 a1 = 0
                 invoke atom.store_release_u32
 
-                // 1. Poll physical input sources (VirtIO-Input + PS/2 i8042 + xHCI USB HID via xhci_poll_report)
-                invoke dev_poll_input_locked
-                addr @t0, in_lease_sidx
-                a0:32 = mem32[t0]
-                if a0:32 ~= 0 then
-                    addr @t0, in_ring_head
-                    t1:32 = mem32[t0]
-                    addr @t0, in_ring_tail
-                    a1:32 = mem32[t0]
-                    if t1:32 ~= a1:32 then
-                        t1 = mem64[stack + frame.in_sidx]
-                        t1 |= a0
-                        mem64[stack + frame.in_sidx] = t1
-                    else
-                        addr @t0, in_ovf_pending
-                        t1:32 = mem32[t0]
-                        if t1:32 ~= 0 then
+                // 1. Poll physical input sources (VirtIO-Input + PS/2 i8042 + xHCI USB HID via InputTable)
+                addr @t0, input_drv_ptr
+                t0 = mem64[t0]
+                if t0 ~= 0 then
+                    addr @t1, xhci_online
+                    a0:32 = mem32[t1]
+                    t0 = mem64[t0 + lt.InputTable.poll_locked]
+                    invoke_ind @t0 // advise:contract lt.cb_in_poll_fn
+                    if r0 ~= 0 then
+                        addr @t0, in_lease_sidx
+                        a0:32 = mem32[t0]
+                        if a0:32 ~= 0 then
                             t1 = mem64[stack + frame.in_sidx]
                             t1 |= a0
                             mem64[stack + frame.in_sidx] = t1
@@ -5037,21 +4700,21 @@ region text
                 t0 := a0
                 invoke dev_slot
                 dr := t0
-                t1:32 = mem32[dr + DevRec.in_use]
+                t1:32 = mem32[dr + lt.DevRec.in_use]
                 if t1:32 == 0 then
                     goto .net_dev_next
                 end
-                t1:32 = mem32[dr + DevRec.kind]
+                t1:32 = mem32[dr + lt.DevRec.kind]
                 if t1:32 ~= devt.DEV_KIND_NET then
                     goto .net_dev_next
                 end
-                t1:32 = mem32[dr + DevRec.offlined]
+                t1:32 = mem32[dr + lt.DevRec.offlined]
                 if t1:32 ~= 0 then
                     goto .net_dev_next
                 end
 
             .net_rx_loop:
-                t0:32 = mem32[dr + DevRec.backend]
+                t0:32 = mem32[dr + lt.DevRec.backend]
                 if t0:32 == NET_BACKEND_E1000E then
                     // Bare-metal Intel e1000e RX drain into pending NetRxSlots bound to cur_dev_idx
                     uid = 0
@@ -5345,13 +5008,10 @@ region text
     dev_poll_all:
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0
-            // Fast exit only when NEITHER Net NOR VirtIO-Input NOR PS/2 NOR xHCI NOR deferred IRQ work is active!
+            // Fast exit only when NEITHER Net NOR VirtIO-Input/PS2 NOR xHCI NOR deferred IRQ work is active!
             addr @t0, dev_net_idx
             a0:32 = mem32[t0]
-            addr @t0, dev_vin_cnt
-            a1:32 = mem32[t0]
-            a0 |= a1
-            addr @t0, ps2_present
+            addr @t0, dev_input_active
             a1:32 = mem32[t0]
             a0 |= a1
             addr @t0, xhci_online
@@ -5421,12 +5081,12 @@ region text
                 while idx <=u cnt do
                     t0 := idx
                     invoke dev_slot
-                    t1:32 = mem32[t0 + DevRec.in_use]
+                    t1:32 = mem32[t0 + lt.DevRec.in_use]
                     if t1:32 ~= 0 then
-                        t1:32 = mem32[t0 + DevRec.irq_mode]
+                        t1:32 = mem32[t0 + lt.DevRec.irq_mode]
                         t1 &= 4                         // bit 2 = INTx active
                         if t1 ~= 0 then
-                            a0 = mem64[t0 + DevRec.isr_va]
+                            a0 = mem64[t0 + lt.DevRec.isr_va]
                             if a0 ~= 0 then
                                 invoke mmio.mmio_read8
                             end
@@ -5986,26 +5646,26 @@ region text
                             a0 := r0                    // didx
                             mem32[sidx + PciRawRec.raw_didx] = a0:32
                             t0:32 = mem32[sidx + PciRawRec.vendor_dev]
-                            mem32[r1 + DevRec.vendor_dev] = t0:32
+                            mem32[r1 + lt.DevRec.vendor_dev] = t0:32
                             t0:32 = mem32[sidx + PciRawRec.bdf]
-                            mem32[r1 + DevRec.bdf] = t0:32
+                            mem32[r1 + lt.DevRec.bdf] = t0:32
                             t0:32 = mem32[sidx + PciRawRec.class_rev]
-                            mem32[r1 + DevRec.aux0] = t0:32
+                            mem32[r1 + lt.DevRec.aux0] = t0:32
                             t0:32 = mem32[sidx + PciRawRec.reset_caps]
-                            mem32[r1 + DevRec.aux1] = t0:32
-                            mem32[r1 + DevRec.reset_caps] = t0:32
+                            mem32[r1 + lt.DevRec.aux1] = t0:32
+                            mem32[r1 + lt.DevRec.reset_caps] = t0:32
                             t0 = mem16[sidx + PciRawRec.flr_cap_off]
-                            mem16[r1 + DevRec.flr_cap_off] = t0
+                            mem16[r1 + lt.DevRec.flr_cap_off] = t0
                             t0 = mem16[sidx + PciRawRec.pm_cap_off]
-                            mem16[r1 + DevRec.pm_cap_off] = t0
+                            mem16[r1 + lt.DevRec.pm_cap_off] = t0
                             t0 = flg
                             t0 &= 0xff
-                            mem32[r1 + DevRec.backend] = t0:32
+                            mem32[r1 + lt.DevRec.backend] = t0:32
                             sidx := r1                  // save DevRec* across plat_get_info
                             a2 := a0                    // save didx
                             invoke plat.plat_get_info
                             t0:32 = mem32[r0 + pt.PlatformInfo.iommu_flags]
-                            mem32[sidx + DevRec.aux2] = t0:32
+                            mem32[sidx + lt.DevRec.aux2] = t0:32
                             a0 := a2
                         end
                     end
@@ -6034,9 +5694,9 @@ region text
                     while sidx <u MAX_DEV_SLOTS do
                         t0 := sidx
                         invoke dev_slot
-                        t1:32 = mem32[t0 + DevRec.in_use]
+                        t1:32 = mem32[t0 + lt.DevRec.in_use]
                         if t1:32 ~= 0 then
-                            t1:32 = mem32[t0 + DevRec.kind]
+                            t1:32 = mem32[t0 + lt.DevRec.kind]
                             if t1:32 == dk:32 then
                                 if a2 == a1 then
                                     a0 := sidx
@@ -6057,7 +5717,7 @@ region text
                 // Check DevRec status
                 t0 := a0
                 invoke dev_slot
-                t1:32 = mem32[t0 + DevRec.offlined]
+                t1:32 = mem32[t0 + lt.DevRec.offlined]
                 if t1:32 ~= 0 then
                     dk = err.ERR_DEVICE_LOST
                     goto .rel_err
@@ -6080,7 +5740,7 @@ region text
                         mem32[t0 + DevSession.has_lease] = a1:32
                         mem64[t0 + DevSession.scope_base_bytes] = a1
                         mem64[t0 + DevSession.scope_len_bytes] = a1
-                        a1 = mem64[a2 + DevRec.lease_epoch]
+                        a1 = mem64[a2 + lt.DevRec.lease_epoch]
                         mem64[t0 + DevSession.lease_epoch] = a1
                         mem64[t0 + DevSession.flags] = flg
                         dk = err.OK
@@ -6147,7 +5807,7 @@ region text
                     invoke session_slot
                     t1 = mem64[t0 + DevSession.scope_len_bytes]
                     if t1 == 0 then
-                        t1 = mem64[r0 + DevRec.cap_bytes]
+                        t1 = mem64[r0 + lt.DevRec.cap_bytes]
                     end
                     mem64[stack + frame.cap_s] = t1
                     sidx := r0                          // save DevRec* across smem.zero
@@ -6155,23 +5815,23 @@ region text
                     a1 = devt.DevInfo.SIZE
                     invoke smem.zero
                     addr_stack @a1, frame.info
-                    t0:32 = mem32[sidx + DevRec.kind]
+                    t0:32 = mem32[sidx + lt.DevRec.kind]
                     mem32[a1 + devt.DevInfo.kind] = t0:32
                     t0 = mem64[stack + frame.cap_s]
                     mem64[a1 + devt.DevInfo.cap_bytes] = t0
-                    t0:32 = mem32[sidx + DevRec.block_bytes]
+                    t0:32 = mem32[sidx + lt.DevRec.block_bytes]
                     mem32[a1 + devt.DevInfo.block_bytes] = t0:32
-                    t0:32 = mem32[sidx + DevRec.aux0]
+                    t0:32 = mem32[sidx + lt.DevRec.aux0]
                     mem32[a1 + devt.DevInfo.aux0] = t0:32
-                    t0:32 = mem32[sidx + DevRec.aux1]
+                    t0:32 = mem32[sidx + lt.DevRec.aux1]
                     mem32[a1 + devt.DevInfo.aux1] = t0:32
-                    t0:32 = mem32[sidx + DevRec.aux2]
+                    t0:32 = mem32[sidx + lt.DevRec.aux2]
                     mem32[a1 + devt.DevInfo.aux2] = t0:32
-                    t0 = mem64[sidx + DevRec.lease_epoch]
+                    t0 = mem64[sidx + lt.DevRec.lease_epoch]
                     mem64[a1 + devt.DevInfo.lease_epoch] = t0
-                    t0:32 = mem32[sidx + DevRec.vendor_dev]
+                    t0:32 = mem32[sidx + lt.DevRec.vendor_dev]
                     mem32[a1 + devt.DevInfo.vendor_dev] = t0:32
-                    t0:32 = mem32[sidx + DevRec.bdf]
+                    t0:32 = mem32[sidx + lt.DevRec.bdf]
                     mem32[a1 + devt.DevInfo.bdf] = t0:32
                 end
 
@@ -6310,8 +5970,8 @@ end
                 t1 := r0                                // DevRec*
                 mem64[stack + frame.dr_s] = t1
 
-                // K2 device-kind gate: ensure op matches target DevRec.kind!
-                a0:32 = mem32[t1 + DevRec.kind]
+                // K2 device-kind gate: ensure op matches target lt.DevRec.kind!
+                a0:32 = mem32[t1 + lt.DevRec.kind]
                 a1 = 0
                 match op
                 when devt.DEV_OP_MODESET_TEST, devt.DEV_OP_MODESET_COMMIT, devt.DEV_OP_PRESENT_IMPORT_BACKING then
@@ -6348,7 +6008,7 @@ end
                     if ca1 >u 64 then
                         ca1 = 64
                     end
-                    t0:32 = mem32[t1 + DevRec.backend]
+                    t0:32 = mem32[t1 + lt.DevRec.backend]
                     if t0:32 == RNG_BACKEND_HW then
                         invoke timer.timer_now_ns
                         a2 := r0
@@ -6368,20 +6028,20 @@ end
                         if r1 == err.OK then
                             t1 = mem64[stack + frame.dr_s]
                             addr_stack @a0, frame.tmp
-                            a1 = mem64[t1 + DevRec.scratch_va]
+                            a1 = mem64[t1 + lt.DevRec.scratch_va]
                             a2 := ca1
                             invoke smem.copy
                         end
                     end
                 when devt.DEV_OP_FI_WEDGE then
                     // B5 fault-injection: ca0 = 0(off) / 1(slow) / 2(permanent)
-                    mem32[t1 + DevRec.wedge_mode] = ca0:32
+                    mem32[t1 + lt.DevRec.wedge_mode] = ca0:32
                     if ca0 == 0 then
-                        mem32[t1 + DevRec.offlined] = ca0:32
+                        mem32[t1 + lt.DevRec.offlined] = ca0:32
                     end
                     goto .rel_ok
                 when devt.DEV_OP_QUERY_RESET_CAPS then
-                    t0:32 = mem32[t1 + DevRec.reset_caps]
+                    t0:32 = mem32[t1 + lt.DevRec.reset_caps]
                     mem64[stack + frame.res_v] = t0
                     goto .rel_ok
                 when devt.DEV_OP_QUIESCE_RESET then
@@ -6400,14 +6060,14 @@ end
                         mem64[stack + frame.res_e] = r0
                         if r0 == err.OK then
                             t1 = mem64[stack + frame.dr_s]
-                            t0 = mem64[t1 + DevRec.lease_epoch]
+                            t0 = mem64[t1 + lt.DevRec.lease_epoch]
                             mem64[stack + frame.res_v] = t0
                         end
                     end
                 when devt.DEV_OP_NET_MAC then
-                    t0:32 = mem32[t1 + DevRec.aux2]
+                    t0:32 = mem32[t1 + lt.DevRec.aux2]
                     t0 <<= 32
-                    a0:32 = mem32[t1 + DevRec.aux1]
+                    a0:32 = mem32[t1 + lt.DevRec.aux1]
                     t0 |= a0
                     mem64[stack + frame.res_v] = t0
                     goto .rel_ok
@@ -6423,7 +6083,7 @@ end
                         t0 = err.ERR_INVAL
                         mem64[stack + frame.res_e] = t0
                     else
-                        a0 = mem64[t1 + DevRec.cap_bytes]
+                        a0 = mem64[t1 + lt.DevRec.cap_bytes]
                         if ca0 >u a0 then
                             t0 = err.ERR_RANGE
                             mem64[stack + frame.res_e] = t0
@@ -6465,137 +6125,68 @@ end
                         end
                     end
                 when devt.DEV_OP_PRESENT_IMPORT_BACKING then
-                    a0 = mem64[stack + frame.aux_s]     // vmo_idx
-                    invoke disp_import_backing_locked
-                    mem64[stack + frame.res_v] = r0
-                    mem64[stack + frame.res_e] = r1
-                    if r1 == err.OK then
-                        // Record owning process for DispBacking teardown on proc exit!
-                        a0 = mem64[stack + frame.res_v]
-                        addr @t1, disp_backings
-                        t0 = 0
-                        while t0 <u MAX_DISP_BACKINGS do
-                            a1 = mem64[t1 + DispBacking.backing_id]
-                            if a1 == a0 then
-                                addr @t1, disp_backing_own
-                                mem32[t1 + t0 * 4] = ca1:32
-                                break
-                            end
-                            t1 += DispBacking.SIZE
-                            t0 += 1
-                        end
+                    addr @t0, disp_drv_ptr
+                    t0 = mem64[t0]
+                    if t0 == 0 then
+                        t0 = err.ERR_UNSUPPORTED
+                        mem64[stack + frame.res_e] = t0
+                    else
+                        a0 = mem64[stack + frame.aux_s] // vmo_idx
+                        a1 := ca1                       // owner_pidx
+                        t0 = mem64[t0 + lt.DisplayTable.import_backing_locked]
+                        invoke_ind @t0 // advise:contract lt.cb_disp_import_fn
+                        mem64[stack + frame.res_v] = r0
+                        mem64[stack + frame.res_e] = r1
                     end
                 when devt.DEV_OP_MODESET_TEST, devt.DEV_OP_MODESET_COMMIT then
                     // MODESET_TEST (1) & MODESET_COMMIT (2): ca0 = (w<<32)|h, ca1 = fmt (1..2)
-                    a0 = ca0
-                    a0 >>= 32
-                    a1 = ca0
-                    movi @t0, 0xffffffff
-                    a1 &= t0
-                    t0 = err.OK
-                    if a0 == 0 then
-                        t0 = err.ERR_INVAL
-                    elseif a1 == 0 then
-                        t0 = err.ERR_INVAL
-                    elseif ca1 == 0 then
-                        t0 = err.ERR_INVAL
-                    elseif ca1 >u 2 then
+                    addr @t0, disp_drv_ptr
+                    t0 = mem64[t0]
+                    if t0 == 0 then
                         t0 = err.ERR_UNSUPPORTED
+                        mem64[stack + frame.res_e] = t0
                     else
-                        movi @t1, 7680
-                        if a0 >u t1 then
-                            t0 = err.ERR_RANGE
-                        else
-                            movi @t1, 4320
-                            if a1 >u t1 then
-                                t0 = err.ERR_RANGE
-                            else
-                                t1 = a0
-                                t1 &= 1
-                                if t1 ~= 0 then
-                                    t0 = err.ERR_INVAL          // require even width for 8-byte WC copies
-                                else
-                                    t1 = a0
-                                    t1 *= a1
-                                    t1 <<= 2                    // bytes = w * h * 4
-                                    movi @a2, devt.DISP_MAX_PAGES * typ.PAGE_SIZE
-                                    if t1 >u a2 then
-                                        t0 = err.ERR_RANGE
-                                    end
-                                end
-                            end
+                        a0 = mem64[stack + frame.dr_s]
+                        a1 = 0
+                        if op == devt.DEV_OP_MODESET_COMMIT then
+                            a1 = 1
                         end
-                    end
-                    mem64[stack + frame.res_e] = t0
-                    if t0 == err.OK then
-                        t0 = mem64[stack + frame.dr_s]
-                        t1 = mem64[t0 + DevRec.fb_va]
-                        if t1 ~= 0 then
-                            // UEFI GOP: firmware mode is fixed; reject dimensions larger than native GOP
-                            a2:32 = mem32[t0 + DevRec.block_bytes]
-                            if a0 >u a2 then
-                                t1 = err.ERR_UNSUPPORTED
-                                mem64[stack + frame.res_e] = t1
-                            end
-                            a2:32 = mem32[t0 + DevRec.aux0]
-                            if a1 >u a2 then
-                                t1 = err.ERR_UNSUPPORTED
-                                mem64[stack + frame.res_e] = t1
-                            end
-                        elseif op == devt.DEV_OP_MODESET_COMMIT then
-                            // VirtIO-GPU: commit new scanout geometry (tearing down old resource if size changed)
-                            a2:32 = mem32[t0 + DevRec.block_bytes]
-                            if a2:32 ~= a0:32 then
-                                goto .gpu_remode
-                            end
-                            a2:32 = mem32[t0 + DevRec.aux0]
-                            if a2:32 ~= a1:32 then
-                            .gpu_remode:
-                                mem32[t0 + DevRec.block_bytes] = a0:32
-                                mem32[t0 + DevRec.aux0] = a1:32
-                                t1 = a0
-                                t1 <<= 2
-                                mem32[t0 + DevRec.aux1] = t1:32
-                                t1 *= a1
-                                mem64[t0 + DevRec.cap_bytes] = t1
-                                // Tear down prior VirtIO-GPU resource 1 if already initialized
-                                addr @t1, disp_gpu_inited
-                                a2:32 = mem32[t1]
-                                if a2:32 ~= 0 then
-                                    addr @a2, disp_gpu_att_bid
-                                    t1 = mem64[a2]
-                                    if t1 ~= 0 then
-                                        a0 = mem64[stack + frame.dr_s]
-                                        a1 = 0x0107
-                                        invoke disp_gpu_res_cmd_locked
-                                        t1 = 0
-                                        addr @a2, disp_gpu_att_bid
-                                        mem64[a2] = t1
-                                    end
-                                    a0 = mem64[stack + frame.dr_s]
-                                    a1 = 0x0102
-                                    invoke disp_gpu_res_cmd_locked
-                                    t1 = 0
-                                    addr @a2, disp_gpu_inited
-                                    mem32[a2] = t1:32
-                                end
-                            end
-                        end
+                        a2 := ca0
+                        a3 := ca1
+                        t0 = mem64[t0 + lt.DisplayTable.modeset_locked]
+                        invoke_ind @t0 // advise:contract lt.cb_disp_modeset_fn
+                        mem64[stack + frame.res_e] = r0
                     end
                 when devt.DEV_OP_FI_INPUT_SAT then
                     // B1: saturate input ring, latch HID key bit in authoritative bitmap & post IN_OVERFLOW_RESET!
-                    a0 := ca0
-                    a1 := ca1
-                    invoke input_inject_sat_locked
-                    mem64[stack + frame.res_v] = r0
-                    goto .rel_ok
+                    addr @t0, input_drv_ptr
+                    t0 = mem64[t0]
+                    if t0 == 0 then
+                        t0 = err.ERR_UNSUPPORTED
+                        mem64[stack + frame.res_e] = t0
+                    else
+                        a0 := ca0
+                        a1 := ca1
+                        t0 = mem64[t0 + lt.InputTable.inject_sat_locked]
+                        invoke_ind @t0 // advise:contract lt.cb_in_sat_fn
+                        mem64[stack + frame.res_v] = r0
+                        goto .rel_ok
+                    end
                 when devt.DEV_OP_INPUT_SNAPSHOT then
                     // Copy 48B InputOverflowSnapshot into stack frame.tmp; ack happens ONLY after copy_to_user == OK!
-                    addr_stack @a0, frame.tmp
-                    a1 = 0
-                    invoke input_build_snapshot_locked
-                    mem64[stack + frame.res_v] = r0
-                    goto .rel_ok
+                    addr @t0, input_drv_ptr
+                    t0 = mem64[t0]
+                    if t0 == 0 then
+                        t0 = err.ERR_UNSUPPORTED
+                        mem64[stack + frame.res_e] = t0
+                    else
+                        addr_stack @a0, frame.tmp
+                        a1 = 0
+                        t0 = mem64[t0 + lt.InputTable.build_snapshot_locked]
+                        invoke_ind @t0 // advise:contract lt.cb_in_snap_fn
+                        mem64[stack + frame.res_v] = r0
+                        goto .rel_ok
+                    end
                 when devt.DEV_OP_INPUT_READ then
                     // Single lease-holder consumer: require active lease on DEV_KIND_INPUT session!
                     t0 := sidx
@@ -6608,15 +6199,28 @@ end
                         t0 = err.ERR_INVAL
                         mem64[stack + frame.res_e] = t0
                     else
-                        invoke dev_poll_input_locked
-                        addr_stack @a0, frame.tmp
-                        a1 := ca1
-                        if a1 >u IN_READ_MAX then
-                            a1 = IN_READ_MAX
+                        addr @t0, input_drv_ptr
+                        t0 = mem64[t0]
+                        if t0 == 0 then
+                            t0 = err.ERR_UNSUPPORTED
+                            mem64[stack + frame.res_e] = t0
+                        else
+                            addr @t1, xhci_online
+                            a0:32 = mem32[t1]
+                            t0 = mem64[t0 + lt.InputTable.poll_locked]
+                            invoke_ind @t0 // advise:contract lt.cb_in_poll_fn
+                            addr_stack @a0, frame.tmp
+                            a1 := ca1
+                            if a1 >u IN_READ_MAX then
+                                a1 = IN_READ_MAX
+                            end
+                            addr @t0, input_drv_ptr
+                            t0 = mem64[t0]
+                            t0 = mem64[t0 + lt.InputTable.peek_ring_locked]
+                            invoke_ind @t0 // advise:contract lt.cb_in_peek_fn
+                            mem64[stack + frame.res_v] = r0
+                            goto .rel_ok
                         end
-                        invoke input_peek_ring_locked
-                        mem64[stack + frame.res_v] = r0
-                        goto .rel_ok
                     end
                 when devt.DEV_OP_PCI_CFG_READ then
                     // ca0 = reg_off (4B-aligned < 256) -> (val32, OK)
@@ -6629,7 +6233,7 @@ end
                         t0 = err.ERR_INVAL
                         mem64[stack + frame.res_e] = t0
                     else
-                        a0:32 = mem32[t1 + DevRec.bdf]
+                        a0:32 = mem32[t1 + lt.DevRec.bdf]
                         a1 := ca0
                         invoke pci_cfg_read32
                         mem64[stack + frame.res_v] = r0
@@ -6637,7 +6241,7 @@ end
                     end
                 when devt.DEV_OP_PCI_CFG_WRITE then
                     // ca0 = (val32 << 32) | reg_off (mediated PCI config write)
-                    t0:32 = mem32[t1 + DevRec.backend]
+                    t0:32 = mem32[t1 + lt.DevRec.backend]
                     invoke pci_raw_slot
                     a0 := t0
                     a1 = ca0
@@ -6656,7 +6260,7 @@ end
                         t0 = err.ERR_INVAL
                         mem64[stack + frame.res_e] = t0
                     else
-                        t0:32 = mem32[t1 + DevRec.backend]
+                        t0:32 = mem32[t1 + lt.DevRec.backend]
                         invoke pci_raw_slot
                         t1 := t0
                         t1 += PciRawRec.bar_size
@@ -6684,7 +6288,7 @@ end
                         t0 = err.ERR_INVAL
                         mem64[stack + frame.res_e] = t0
                     else
-                        t0:32 = mem32[t1 + DevRec.backend]
+                        t0:32 = mem32[t1 + lt.DevRec.backend]
                         invoke pci_raw_slot
                         t1 := t0
                         t1 += PciRawRec.bar_size
@@ -6738,7 +6342,7 @@ end
                     end
                 when devt.DEV_OP_PCI_IRQ_ACK then
                     // Unmask level-triggered INTx/SPI after userspace cleared device ISR -> (irq_count, OK)
-                    t0:32 = mem32[t1 + DevRec.backend]
+                    t0:32 = mem32[t1 + lt.DevRec.backend]
                     invoke pci_raw_slot
                     a3 := t0
                     t1:32 = mem32[a3 + PciRawRec.irq_masked]
@@ -6823,7 +6427,7 @@ end
                     end
                 when devt.DEV_OP_PCI_CLAIM_RAW then
                     // Detach kernel driver on BDF, quiesce/reset hardware, route IRQ & claim exclusive raw ownership!
-                    t0:32 = mem32[t1 + DevRec.backend]
+                    t0:32 = mem32[t1 + lt.DevRec.backend]
                     invoke pci_raw_slot
                     a0 := t0
                     t0 := sidx
@@ -6899,8 +6503,13 @@ end
                         if t0 ~= 0 then
                             invoke dev_lock_take
                             saved := r0
-                            a0 := ca1
-                            invoke input_ack_snapshot_locked
+                            addr @t0, input_drv_ptr
+                            t0 = mem64[t0]
+                            if t0 ~= 0 then
+                                a0 := ca1
+                                t0 = mem64[t0 + lt.InputTable.ack_snapshot_locked]
+                                invoke_ind @t0 // advise:contract lt.cb_in_ack_fn
+                            end
                             a0 := saved
                             invoke dev_lock_release
                         end
@@ -6919,8 +6528,13 @@ end
                         // Advance tail ONLY after copy_to_user succeeded (zero lost events on EFAULT!)
                         invoke dev_lock_take
                         saved := r0
-                        a0 = mem64[stack + frame.res_v]
-                        invoke input_advance_tail_locked
+                        addr @t0, input_drv_ptr
+                        t0 = mem64[t0]
+                        if t0 ~= 0 then
+                            a0 = mem64[stack + frame.res_v]
+                            t0 = mem64[t0 + lt.InputTable.advance_tail_locked]
+                            invoke_ind @t0 // advise:contract lt.cb_in_adv_fn
+                        end
                         a0 := saved
                         invoke dev_lock_release
                     end
@@ -6972,15 +6586,15 @@ end
                     invoke dev_resolve_session_locked
                     res := r1
                     if r1 == err.OK then
-                        ep = mem64[r0 + DevRec.lease_epoch]
+                        ep = mem64[r0 + lt.DevRec.lease_epoch]
                         ep += 1
-                        mem64[r0 + DevRec.lease_epoch] = ep
+                        mem64[r0 + lt.DevRec.lease_epoch] = ep
                         t0 := sidx
                         invoke session_slot
                         t1 = 1
                         mem32[t0 + DevSession.has_lease] = t1:32
                         mem64[t0 + DevSession.lease_epoch] = ep
-                        t1:32 = mem32[r0 + DevRec.kind]
+                        t1:32 = mem32[r0 + lt.DevRec.kind]
                         if t1:32 == devt.DEV_KIND_INPUT then
                             addr @t1, in_lease_sidx
                             mem32[t1] = sidx:32
@@ -6995,10 +6609,10 @@ end
                     else
                         t0:32 = mem32[t0 + DevSession.dev_idx]
                         invoke dev_slot
-                        ep = mem64[t0 + DevRec.lease_epoch]
+                        ep = mem64[t0 + lt.DevRec.lease_epoch]
                         ep += 1
-                        mem64[t0 + DevRec.lease_epoch] = ep
-                        t1:32 = mem32[t0 + DevRec.kind]
+                        mem64[t0 + lt.DevRec.lease_epoch] = ep
+                        t1:32 = mem32[t0 + lt.DevRec.kind]
                         if t1:32 == devt.DEV_KIND_INPUT then
                             addr @t1, in_lease_sidx
                             t0 = 0
@@ -7282,7 +6896,7 @@ end
                                     addr_stack @a1, frame.bat
                                     a2 = mem64[stack + frame.bn]
                                     a3 = mem64[stack + frame.dma_i]
-                                    t0:32 = mem32[a0 + DevRec.backend]
+                                    t0:32 = mem32[a0 + lt.DevRec.backend]
                                     if t0:32 == BLK_BACKEND_NVME then
                                         invoke nvme_blk_read_batch_locked
                                     else
@@ -7378,10 +6992,17 @@ end
                     t1 = mem16[t0 + ipc.IoSubmitEntry.opcode]
                     match t1
                     when ipc.IO_OP_PRESENT then
+                        addr @t0, disp_drv_ptr
+                        t0 = mem64[t0]
+                        if t0 == 0 then
+                            r0 = err.ERR_UNSUPPORTED
+                            goto .batch_err
+                        end
                         a0 := pt_i
                         a1 := sidx
                         addr_stack @a2, frame.ent
-                        invoke disp_submit_present
+                        t0 = mem64[t0 + lt.DisplayTable.submit_present]
+                        invoke_ind @t0 // advise:contract lt.cb_disp_present_fn
                         if r0 ~= err.OK then
                             goto .batch_err
                         end
@@ -7436,7 +7057,7 @@ end
                         goto .post_ev_r0
                     end
                     mem64[stack + frame.dr_s] = r0      // DevRec*
-                    t1:32 = mem32[r0 + DevRec.kind]
+                    t1:32 = mem32[r0 + lt.DevRec.kind]
                     if t1:32 ~= devt.DEV_KIND_BLK then
                         r0 = err.ERR_UNSUPPORTED
                         goto .post_ev_r0
@@ -7449,14 +7070,14 @@ end
                     mem64[stack + frame.sbase] = a1
                     a3 = mem64[t0 + DevSession.scope_len_bytes]
                     if a3 == 0 then
-                        a3 = mem64[r0 + DevRec.cap_bytes]
+                        a3 = mem64[r0 + lt.DevRec.cap_bytes]
                     end
 
                     addr_stack @t0, frame.ent
                     t1 = mem16[t0 + ipc.IoSubmitEntry.opcode]
                     if t1 == ipc.IO_OP_FLUSH then
                         a0 = mem64[stack + frame.dr_s]
-                        t0:32 = mem32[a0 + DevRec.backend]
+                        t0:32 = mem32[a0 + lt.DevRec.backend]
                         if t0:32 == BLK_BACKEND_NVME then
                             addr @t0, hw_drivers_ptr
                             t0 = mem64[t0]
@@ -7511,7 +7132,7 @@ end
                             a1 >>= 9                    // start 512B sector LBA
                             a2 := a5
                             a2 >>= 9                    // num_sectors
-                            t0:32 = mem32[a0 + DevRec.backend]
+                            t0:32 = mem32[a0 + lt.DevRec.backend]
                             if t0:32 == BLK_BACKEND_NVME then
                                 a0 := a1                // lba_512
                                 a1 := a2                // nsectors_512
@@ -7581,7 +7202,7 @@ end
                         end
 
                         a0 = mem64[stack + frame.dr_s]
-                        t0:32 = mem32[a0 + DevRec.backend]
+                        t0:32 = mem32[a0 + lt.DevRec.backend]
                         if t0:32 == BLK_BACKEND_NVME then
                             // Dispatch to bare-metal NVMe: nvme_rw(is_write, lba_512, nsec_512, pages_pa_ptr, start_page, page_off)
                             a0 := a1                    // is_write (0=READ, 1=WRITE)
@@ -7641,7 +7262,7 @@ end
                                 t1 &= devt.BLOCK_F_FUA
                                 if t1 ~= 0 then
                                     a0 = mem64[stack + frame.dr_s]
-                                    t0:32 = mem32[a0 + DevRec.backend]
+                                    t0:32 = mem32[a0 + lt.DevRec.backend]
                                     if t0:32 == BLK_BACKEND_NVME then
                                         addr @t0, hw_drivers_ptr
                                         t0 = mem64[t0]
@@ -7768,23 +7389,23 @@ end
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
                 dr = in_dr
                 qi = in_q
-                cva = mem64[dr + DevRec.common_va]
+                cva = mem64[dr + lt.DevRec.common_va]
                 vqs = qi
                 vqs <<= 5
-                vqs += DevRec.vq
+                vqs += lt.DevRec.vq
                 vqs += dr
 
-                t0 = mem64[vqs + VirtqState.pa]
+                t0 = mem64[vqs + lt.VirtqState.pa]
                 if t0 == 0 then
                     r0 = err.ERR_INVAL
                     goto .done
                 end
 
                 // Zero existing 4 KiB ring page and clean cache to PoC before hardware re-attach
-                a0 = mem64[vqs + VirtqState.va]
+                a0 = mem64[vqs + lt.VirtqState.va]
                 a1 = typ.PAGE_SIZE
                 invoke smem.zero
-                a0 = mem64[vqs + VirtqState.va]
+                a0 = mem64[vqs + lt.VirtqState.va]
                 a1 = typ.PAGE_SIZE
                 a2 = 1                                  // FOR_DEV
                 invoke mmio.dma_cache_sync
@@ -7810,19 +7431,19 @@ end
                 invoke mmio.mmio_write16
 
                 // Re-program queue_desc (+0x20), queue_driver (+0x28), queue_device (+0x30)
-                t0 = mem64[vqs + VirtqState.pa]
+                t0 = mem64[vqs + lt.VirtqState.pa]
                 a0 := cva
                 a1 = 0x20
                 a2 := t0
                 invoke virtio_write_qaddr
                 a0 := cva
                 a1 = 0x28
-                a2 = mem64[vqs + VirtqState.pa]
+                a2 = mem64[vqs + lt.VirtqState.pa]
                 a2 += VIRTQ_AVAIL_OFF
                 invoke virtio_write_qaddr
                 a0 := cva
                 a1 = 0x30
-                a2 = mem64[vqs + VirtqState.pa]
+                a2 = mem64[vqs + lt.VirtqState.pa]
                 a2 += VIRTQ_USED_OFF
                 invoke virtio_write_qaddr
 
@@ -7830,8 +7451,8 @@ end
                 a0 = cva
                 a0 += 0x1e
                 invoke mmio.mmio_read16
-                mem32[vqs + VirtqState.notify] = r0:32
-                t0:32 = mem32[dr + DevRec.irq_mode]
+                mem32[vqs + lt.VirtqState.notify] = r0:32
+                t0:32 = mem32[dr + lt.DevRec.irq_mode]
                 t0 &= 1
                 if t0 ~= 0 then
                     a0 = cva
@@ -7845,8 +7466,8 @@ end
                 invoke mmio.mmio_write16
 
                 t1 = 0
-                mem32[vqs + VirtqState.last_used] = t1:32
-                mem32[vqs + VirtqState.avail_idx] = t1:32
+                mem32[vqs + lt.VirtqState.last_used] = t1:32
+                mem32[vqs + lt.VirtqState.avail_idx] = t1:32
                 r0 = err.OK
             .done:
             end
@@ -7872,8 +7493,8 @@ end
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
                 dr = in_dr
-                cva = mem64[dr + DevRec.common_va]
-                dkind:32 = mem32[dr + DevRec.kind]
+                cva = mem64[dr + lt.DevRec.common_va]
+                dkind:32 = mem32[dr + lt.DevRec.kind]
                 if cva == 0 then
                     r0 = err.ERR_UNSUPPORTED
                     goto .done
@@ -7945,7 +7566,7 @@ end
                 end
 
                 // 4. Restore config_msix_vector (+0x10) = NO_VECTOR if MSI-X active
-                t0:32 = mem32[dr + DevRec.irq_mode]
+                t0:32 = mem32[dr + lt.DevRec.irq_mode]
                 t0 &= 1
                 if t0 ~= 0 then
                     a0 = cva
@@ -7972,8 +7593,8 @@ end
 
                 // 6. Kind-specific queue pre-fill / state reset before DRIVER_OK
                 if dkind == devt.DEV_KIND_INPUT then
-                    a0 = mem64[dr + DevRec.vq + VirtqState.va]
-                    a2 = mem64[dr + DevRec.scratch_pa]
+                    a0 = mem64[dr + lt.DevRec.vq + lt.VirtqState.va]
+                    a2 = mem64[dr + lt.DevRec.scratch_pa]
                     a3 = 8
                     a4 = VIRTQ_DESC_F_WRITE
                     a5 = 0
@@ -7990,15 +7611,16 @@ end
                     invoke mmio.wmb
                     t0 = VIRTQ_SIZE
                     mem16[a0 + VIRTQ_AVAIL_IDX_OFF] = t0
-                    mem32[dr + DevRec.vq + VirtqState.avail_idx] = t0:32
+                    mem32[dr + lt.DevRec.vq + lt.VirtqState.avail_idx] = t0:32
                     t0 = 0
-                    mem32[dr + DevRec.vq + VirtqState.last_used] = t0:32
+                    mem32[dr + lt.DevRec.vq + lt.VirtqState.last_used] = t0:32
                 elseif dkind == devt.DEV_KIND_DISPLAY then
-                    t0 = 0
-                    addr @t1, disp_gpu_inited
-                    mem32[t1] = t0:32
-                    addr @t1, disp_gpu_att_bid
-                    mem64[t1] = t0
+                    addr @t0, disp_drv_ptr
+                    t0 = mem64[t0]
+                    if t0 ~= 0 then
+                        t0 = mem64[t0 + lt.DisplayTable.gpu_reset_state_locked]
+                        invoke_ind @t0 // advise:contract lt.cb_disp_reset_fn
+                    end
                 end
 
                 // 7. Set DRIVER_OK
@@ -8055,19 +7677,19 @@ end
                 t0 := didx
                 invoke dev_slot
                 dr := t0
-                t0:32 = mem32[dr + DevRec.in_use]
+                t0:32 = mem32[dr + lt.DevRec.in_use]
                 if t0:32 == 0 then
                     r0 = err.ERR_NOT_FOUND
                     goto .done
                 end
-                t0:32 = mem32[dr + DevRec.offlined]
+                t0:32 = mem32[dr + lt.DevRec.offlined]
                 if t0:32 ~= 0 then
                     r0 = err.ERR_DEVICE_LOST
                     goto .done
                 end
 
                 // Non-PCI / virtual devices lacking hardware reset fail closed -> defer to reboot (ERR_UNSUPPORTED)
-                rcaps:32 = mem32[dr + DevRec.reset_caps]
+                rcaps:32 = mem32[dr + lt.DevRec.reset_caps]
                 if rcaps == 0 then
                     r0 = err.ERR_UNSUPPORTED
                     goto .done
@@ -8075,9 +7697,9 @@ end
                 t0 = mem64[stack + frame.inj]
                 if t0 == 0 then
                     // Live hardware re-init requires a kernel-managed VirtIO common_va OR DEV_KIND_PCI_RAW!
-                    t1:32 = mem32[dr + DevRec.kind]
+                    t1:32 = mem32[dr + lt.DevRec.kind]
                     if t1:32 ~= devt.DEV_KIND_PCI_RAW then
-                        t1 = mem64[dr + DevRec.common_va]
+                        t1 = mem64[dr + lt.DevRec.common_va]
                         if t1 == 0 then
                             r0 = err.ERR_UNSUPPORTED
                             goto .done
@@ -8086,10 +7708,10 @@ end
                 end
 
                 // 1. Bump lease_epoch immediately (invalidating stale lease-bound sessions)
-                t0 = mem64[dr + DevRec.lease_epoch]
+                t0 = mem64[dr + lt.DevRec.lease_epoch]
                 t0 += 1
-                mem64[dr + DevRec.lease_epoch] = t0
-                t0:32 = mem32[dr + DevRec.kind]
+                mem64[dr + lt.DevRec.lease_epoch] = t0
+                t0:32 = mem32[dr + lt.DevRec.kind]
                 if t0:32 == devt.DEV_KIND_INPUT then
                     addr @t1, in_lease_sidx
                     t0 = 0
@@ -8102,10 +7724,10 @@ end
                     goto .timeout_quarantine
                 end
 
-                bdf:32 = mem32[dr + DevRec.bdf]
+                bdf:32 = mem32[dr + lt.DevRec.bdf]
 
                 // For DEV_KIND_PCI_RAW, quiesce DMA (clear BUS_MASTER) & silence INTx before FLR/PM reset!
-                t0:32 = mem32[dr + DevRec.kind]
+                t0:32 = mem32[dr + lt.DevRec.kind]
                 if t0:32 == devt.DEV_KIND_PCI_RAW then
                     a0 := bdf
                     a1 = 0x04
@@ -8123,7 +7745,7 @@ end
                 t0 = rcaps
                 t0 &= devt.PCI_RESET_CAP_SOFT
                 if t0 ~= 0 then
-                    cap_off = mem64[dr + DevRec.common_va]
+                    cap_off = mem64[dr + lt.DevRec.common_va]
                     a0 = cap_off
                     a0 += 0x14
                     a1 = 0
@@ -8157,7 +7779,7 @@ end
                 t0 = rcaps
                 t0 &= devt.PCI_RESET_CAP_FLR
                 if t0 ~= 0 then
-                    cap_off = mem16[dr + DevRec.flr_cap_off]
+                    cap_off = mem16[dr + lt.DevRec.flr_cap_off]
                     if cap_off >=u 0x40 then
                         // Save PCI Command (0x04) & BAR0..BAR5 (0x10..0x24) before FLR
                         a0 := bdf
@@ -8251,7 +7873,7 @@ end
                     t0 = rcaps
                     t0 &= devt.PCI_RESET_CAP_PM_D3
                     if t0 ~= 0 then
-                        cap_off = mem16[dr + DevRec.pm_cap_off]
+                        cap_off = mem16[dr + lt.DevRec.pm_cap_off]
                         if cap_off >=u 0x40 then
                             // Save PCI Command & BAR0..BAR5 before D3hot->D0 transition
                             a0 := bdf
@@ -8363,29 +7985,29 @@ end
                 a1 = 0x04
                 invoke pci_cfg_write32
 
-                t0:32 = mem32[dr + DevRec.irq_mode]
+                t0:32 = mem32[dr + lt.DevRec.irq_mode]
                 if t0:32 ~= 0 then
                     addr @a0, probe_bar_va
                     a1 = 48
                     invoke smem.zero
-                    a1:32 = mem32[dr + DevRec.irq_mode]
+                    a1:32 = mem32[dr + lt.DevRec.irq_mode]
                     a1 >>= 8
                     a1 &= 0xff
                     a0 := bdf
                     a2 = 1
-                    a3 = mem64[dr + DevRec.common_va]
+                    a3 = mem64[dr + lt.DevRec.common_va]
                     if a3 == 0 then
                         a2 = 0
                     end
                     invoke pci_setup_interrupt
                     if r0 ~= 0 then
-                        mem32[dr + DevRec.irq_mode] = r0:32
+                        mem32[dr + lt.DevRec.irq_mode] = r0:32
                     end
                 end
 
             .reinit:
                 // 4. Clean post-reset VirtIO re-initialization (skip for DEV_KIND_PCI_RAW: userspace owns re-init!)
-                t0:32 = mem32[dr + DevRec.kind]
+                t0:32 = mem32[dr + lt.DevRec.kind]
                 if t0:32 == devt.DEV_KIND_PCI_RAW then
                     r0 = err.OK
                     goto .done
@@ -8401,7 +8023,7 @@ end
             .timeout_quarantine:
                 // 5. Hung / timed-out device: offline DevRec & permanently quarantine every pinned DmaBuf frame (B5)!
                 t0 = 1
-                mem32[dr + DevRec.offlined] = t0:32
+                mem32[dr + lt.DevRec.offlined] = t0:32
                 cap_off = 1                             // reuse cap_off as dmabuf slot index
                 while cap_off <u MAX_DMABUFS do
                     t0 := cap_off
@@ -8463,7 +8085,7 @@ end
                 t0 := didx
                 invoke dev_slot
                 dr := t0
-                t0:32 = mem32[dr + DevRec.reset_caps]
+                t0:32 = mem32[dr + lt.DevRec.reset_caps]
                 if t0:32 ~= 0 then
                     res = -302
                     goto .rel
@@ -8476,7 +8098,7 @@ end
                     res = -303
                     goto .rel
                 end
-                t0:32 = mem32[dr + DevRec.offlined]
+                t0:32 = mem32[dr + lt.DevRec.offlined]
                 if t0:32 ~= 0 then
                     res = -304
                     goto .rel
@@ -8508,19 +8130,19 @@ end
                     t0 := didx
                     invoke dev_slot
                     dr := t0
-                    t0:32 = mem32[dr + DevRec.backend]
+                    t0:32 = mem32[dr + lt.DevRec.backend]
                     if t0:32 == RNG_BACKEND_VIRTIO then
-                        t0 = mem64[dr + DevRec.common_va]
+                        t0 = mem64[dr + lt.DevRec.common_va]
                         if t0 ~= 0 then
                             // Verify probed caps match PCI_RESET_CAP_PCI | PCI_RESET_CAP_SOFT + live cap walk
-                            t1:32 = mem32[dr + DevRec.reset_caps]
+                            t1:32 = mem32[dr + lt.DevRec.reset_caps]
                             t0 = (devt.PCI_RESET_CAP_PCI | devt.PCI_RESET_CAP_SOFT)
                             t1 &= t0
                             if t1 ~= t0 then
                                 res = -307
                                 goto .rel
                             end
-                            t1:32 = mem32[dr + DevRec.bdf]
+                            t1:32 = mem32[dr + lt.DevRec.bdf]
                             a0 = t1
                             a0 >>= 8
                             a0 &= 0xff
@@ -8531,7 +8153,7 @@ end
                             a2 &= 7
                             invoke dev_probe_pci_reset_caps_locked
                             r0 |= devt.PCI_RESET_CAP_SOFT
-                            t0:32 = mem32[dr + DevRec.reset_caps]
+                            t0:32 = mem32[dr + lt.DevRec.reset_caps]
                             if r0:32 ~= t0:32 then
                                 res = -308
                                 goto .rel
@@ -8546,7 +8168,7 @@ end
                                 goto .rel
                             end
                             addr_stack @a0, frame.pre_buf
-                            a1 = mem64[dr + DevRec.scratch_va]
+                            a1 = mem64[dr + lt.DevRec.scratch_va]
                             a2 = 32
                             invoke smem.copy
                             addr_stack @t1, frame.pre_buf
@@ -8563,7 +8185,7 @@ end
                             end
 
                             // Live reset #1: full capability-probed reset ladder + VirtIO re-init
-                            ep0 = mem64[dr + DevRec.lease_epoch]
+                            ep0 = mem64[dr + lt.DevRec.lease_epoch]
                             a0 := didx
                             a1 = 0
                             invoke dev_quiesce_reset_locked
@@ -8571,14 +8193,14 @@ end
                                 res = -311
                                 goto .rel
                             end
-                            t0 = mem64[dr + DevRec.lease_epoch]
+                            t0 = mem64[dr + lt.DevRec.lease_epoch]
                             t1 = ep0
                             t1 += 1
                             if t0 ~= t1 then
                                 res = -312
                                 goto .rel
                             end
-                            t0:32 = mem32[dr + DevRec.offlined]
+                            t0:32 = mem32[dr + lt.DevRec.offlined]
                             if t0:32 ~= 0 then
                                 res = -313
                                 goto .rel
@@ -8593,7 +8215,7 @@ end
                                 goto .rel
                             end
                             addr_stack @a0, frame.post_buf
-                            a1 = mem64[dr + DevRec.scratch_va]
+                            a1 = mem64[dr + lt.DevRec.scratch_va]
                             a2 = 32
                             invoke smem.copy
                             addr_stack @t1, frame.post_buf
@@ -8638,7 +8260,7 @@ end
                                 res = -317
                                 goto .rel
                             end
-                            t0 = mem64[dr + DevRec.lease_epoch]
+                            t0 = mem64[dr + lt.DevRec.lease_epoch]
                             t1 = ep0
                             t1 += 2
                             if t0 ~= t1 then
@@ -8664,9 +8286,9 @@ end
                 while didx <=u ep0 do
                     t0 := didx
                     invoke dev_slot
-                    t1 = mem64[t0 + DevRec.common_va]
+                    t1 = mem64[t0 + lt.DevRec.common_va]
                     if t1 ~= 0 then
-                        t1:32 = mem32[t0 + DevRec.reset_caps]
+                        t1:32 = mem32[t0 + lt.DevRec.reset_caps]
                         t0 = (devt.PCI_RESET_CAP_PCI | devt.PCI_RESET_CAP_SOFT)
                         t1 &= t0
                         if t1 ~= t0 then
@@ -8759,7 +8381,7 @@ end
                 tdidx := r0
                 mem64[stack + frame.dr_p] = r1
                 t0 = devt.PCI_RESET_CAP_SOFT
-                mem32[r1 + DevRec.reset_caps] = t0:32
+                mem32[r1 + lt.DevRec.reset_caps] = t0:32
 
                 // Find free DevSession slot
                 tsidx = 1
@@ -8834,12 +8456,12 @@ end
                 end
 
                 t1 = mem64[stack + frame.dr_p]
-                t0 = mem64[t1 + DevRec.lease_epoch]
+                t0 = mem64[t1 + lt.DevRec.lease_epoch]
                 if t0 ~= 2 then
                     res = -410
                     goto .rel_cleanup
                 end
-                t0:32 = mem32[t1 + DevRec.offlined]
+                t0:32 = mem32[t1 + lt.DevRec.offlined]
                 if t0:32 == 0 then
                     res = -411
                     goto .rel_cleanup
@@ -8893,7 +8515,7 @@ end
                 end
                 if tdidx ~= 0 then
                     a0 = mem64[stack + frame.dr_p]
-                    a1 = DevRec.SIZE
+                    a1 = lt.DevRec.SIZE
                     invoke smem.zero
                     addr @t0, dev_count
                     t1:32 = mem32[t0]
@@ -9572,2633 +9194,6 @@ end
         end
 
     // =========================================================================
-    // Display (GOP WC + VirtIO-GPU 2D), PresentEndpoint (2-Credit) & Input (B1)
-    // =========================================================================
-
-    // disp_import_backing_locked(arg0=vmo_idx) -> (ret0=backing_id, ret1=err)
-    align 4
-    contract disp_import_backing_locked
-        inputs    abi.arg0
-        outputs   abi.ret0, abi.ret1
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 32
-        stack_net 0
-    end
-    disp_import_backing_locked:
-        do
-            let in_v @ abi.arg0, vidx @ abi.s0
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, align 16
-                vidx = in_v
-                a0 := vidx
-                invoke core.core_vmo_inspect            // r0 = pages_pa_va, r1 = page_count
-                if r0 == 0 then
-                    r1 = err.ERR_INVAL
-                    goto .done
-                end
-                a2 := r1
-                a2 <<= typ.PAGE_SHIFT                   // size_bytes (before touching a1!)
-                a1 := r0                                // pages_pa_va
-
-                // Deduplicate: reuse existing backing if this vmo_idx is already imported
-                addr @t1, disp_backings
-                t0 = 0
-                while t0 <u MAX_DISP_BACKINGS do
-                    r0:32 = mem32[t1 + DispBacking.in_use]
-                    if r0:32 ~= 0 then
-                        r0:32 = mem32[t1 + DispBacking.vmo_idx]
-                        if r0:32 == vidx:32 then
-                            r0 = mem64[t1 + DispBacking.backing_id]
-                            r1 = err.ERR_EXISTS         // signal dedup hit so caller drops extra VMO ref!
-                            goto .done
-                        end
-                    end
-                    t1 += DispBacking.SIZE
-                    t0 += 1
-                end
-
-                addr @t1, disp_backings
-                t0 = 0
-                while t0 <u MAX_DISP_BACKINGS do
-                    r0:32 = mem32[t1 + DispBacking.in_use]
-                    if r0:32 == 0 then
-                        r0 = 1
-                        mem32[t1 + DispBacking.in_use] = r0:32
-                        mem32[t1 + DispBacking.vmo_idx] = vidx:32
-                        mem64[t1 + DispBacking.pages_pa_va] = a1
-                        mem64[t1 + DispBacking.size_bytes] = a2
-                        addr @r0, disp_next_bid
-                        r1 = mem64[r0]
-                        r1 += 1
-                        mem64[r0] = r1
-                        mem64[t1 + DispBacking.backing_id] = r1
-                        r0 := r1
-                        r1 = err.OK
-                        goto .done
-                    end
-                    t1 += DispBacking.SIZE
-                    t0 += 1
-                end
-                r0 = 0
-                r1 = err.ERR_OOM
-            .done:
-            end
-            ret
-        end
-
-    // virtio_gpu_prep_cmd(arg0=dr, arg1=cmd_type) -> ret0=scratch_va (64B zeroed + cmd_type written at +0)
-    align 4
-    contract virtio_gpu_prep_cmd
-        inputs    abi.arg0, abi.arg1
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, flags
-        stack_max 32
-        stack_net 0
-    end
-    virtio_gpu_prep_cmd:
-        do
-            let cmd @ abi.s0, sva @ abi.s1
-            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0
-            frame save abi.lr, abi.s0, abi.s1, align 16
-                sva = mem64[a0 + DevRec.scratch_va]
-                cmd = a1
-                a0 := sva
-                a1 = 64
-                invoke smem.zero
-                mem32[sva + 0] = cmd:32
-                r0 := sva
-            end
-            ret
-        end
-
-    // virtio_gpu_cmd_locked(arg0=dr, arg1=req_len, arg2=resp_len, arg3=is_att) -> ret0=err
-    // is_att==0: req @ dr.scratch_pa[0..), resp @ +0x200; is_att!=0: req @ disp_gpu_att_pa[0..), resp @ +DISP_GPU_ATT_RESP_OFF!
-    align 4
-    contract virtio_gpu_cmd_locked
-        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 192
-        stack_net 0
-    end
-    virtio_gpu_cmd_locked:
-        do
-            let in_dr @ abi.arg0, in_rql @ abi.arg1, in_rsl @ abi.arg2, in_att @ abi.arg3
-            let dr @ abi.s0, rsl @ abi.s1, base_pa @ abi.s2, roff @ abi.s3, base_va @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5, r0 @ abi.ret0, t0 @ abi.t0
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(rql_s: u64, res_s: u64), align 16
-                dr = in_dr
-                mem64[stack + frame.rql_s] = in_rql
-                rsl = in_rsl
-                if in_att == 0 then
-                    base_pa = mem64[dr + DevRec.scratch_pa]
-                    base_va = mem64[dr + DevRec.scratch_va]
-                    roff = 0x200
-                else
-                    addr @t0, disp_gpu_att_pa
-                    base_pa = mem64[t0]
-                    addr @t0, disp_gpu_att_va
-                    base_va = mem64[t0]
-                    movi @roff, devt.DISP_GPU_ATT_RESP_OFF
-                end
-
-                // Non-coherent ARM64 DMA sync: clean req (or 256 KiB attach list) & clean+invalidate resp
-                a0 := base_va
-                a1 = mem64[stack + frame.rql_s]
-                a2 = 1
-                invoke mmio.dma_cache_sync
-                a0 = base_va
-                a0 += roff
-                a1 := rsl
-                a2 = 2
-                invoke mmio.dma_cache_sync
-
-                a0 = mem64[dr + DevRec.vq + VirtqState.va]
-                a3 = mem64[stack + frame.rql_s]
-                a1 = 0
-                a2 := base_pa
-                a4 = VIRTQ_DESC_F_NEXT
-                a5 = 1
-                invoke virtio_desc_set
-
-                a1 = 1
-                a2 = base_pa
-                a2 += roff
-                a3 := rsl
-                a4 = VIRTQ_DESC_F_WRITE
-                a5 = 0
-                invoke virtio_desc_set
-
-                a0 := dr
-                a1 = 0
-                a2 = 0
-                invoke virtio_vq_kick_and_wait
-                mem64[stack + frame.res_s] = r0
-
-                a0 = base_va
-                a0 += roff
-                a1 := rsl
-                a2 = 2                                  // FOR_CPU for hardware-written GPU response
-                invoke mmio.dma_cache_sync
-                r0 = mem64[stack + frame.res_s]
-            end
-            ret
-        end
-
-    // disp_gpu_res_cmd_locked(arg0=dr, arg1=cmd_type(0x0102/0x0107)) -> ret0=err
-    // Submits 32B VirtIO-GPU command targeting resource_id=1 (RESOURCE_UNREF / RESOURCE_DETACH_BACKING)
-    align 4
-    contract disp_gpu_res_cmd_locked
-        inputs    abi.arg0, abi.arg1
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 224
-        stack_net 0
-    end
-    disp_gpu_res_cmd_locked:
-        do
-            let dr @ abi.s0
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0
-            frame save abi.lr, abi.s0, align 16
-                dr = a0
-                invoke virtio_gpu_prep_cmd
-                t0 = 1
-                mem32[r0 + 24] = t0:32                      // resource_id = 1
-                a0 := dr
-                a1 = 32
-                a2 = 24
-                a3 = 0
-                invoke virtio_gpu_cmd_locked
-            end
-            ret
-        end
-
-    // disp_gpu_rect_cmd_locked(arg0=dr, arg1=cmd(0x0103/0x0104/0x0105), arg2=(x<<32)|y, arg3=(w<<32)|h, arg4=byte_off) -> ret0=err
-    // Submits VirtIO-GPU rect command (SET_SCANOUT / RESOURCE_FLUSH / TRANSFER_TO_HOST_2D) for resource_id=1!
-    align 4
-    contract disp_gpu_rect_cmd_locked
-        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 256
-        stack_net 0
-    end
-    disp_gpu_rect_cmd_locked:
-        do
-            let dr @ abi.s0, cmd @ abi.s1, xy @ abi.s2, wh @ abi.s3, boff @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, r0 @ abi.ret0, t0 @ abi.t0
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
-                dr = a0
-                cmd = a1
-                xy = a2
-                wh = a3
-                boff = a4
-                invoke virtio_gpu_prep_cmd
-                t0 = xy
-                t0 >>= 32
-                mem32[r0 + 24] = t0:32                      // r.x
-                mem32[r0 + 28] = xy:32                      // r.y
-                t0 = wh
-                t0 >>= 32
-                mem32[r0 + 32] = t0:32                      // r.width
-                mem32[r0 + 36] = wh:32                      // r.height
-                t0 = 1
-                a1 = 48
-                if cmd == 0x0105 then
-                    mem64[r0 + 40] = boff                   // TRANSFER_TO_HOST_2D offset
-                    mem32[r0 + 48] = t0:32                  // resource_id = 1
-                    a1 = 56
-                elseif cmd == 0x0103 then
-                    mem32[r0 + 44] = t0:32                  // SET_SCANOUT resource_id = 1
-                else
-                    mem32[r0 + 40] = t0:32                  // RESOURCE_FLUSH resource_id = 1
-                end
-                a0 := dr
-                a2 = 24
-                a3 = 0
-                invoke virtio_gpu_cmd_locked
-            end
-            ret
-        end
-
-    // disp_gop_blit_locked(arg0=dr, arg1=bk, arg2=preq_ptr, arg3=dmg_ptr, arg4=dmg_cnt)
-    // Multi-page per-rect scanline blitter from VMO backing pages into UEFI GOP WC framebuffer.
-    align 4
-    contract disp_gop_blit_locked
-        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 224
-        stack_net 0
-    end
-    disp_gop_blit_locked:
-        do
-            let in_dr @ abi.arg0, in_bk @ abi.arg1, in_req @ abi.arg2, in_dmg @ abi.arg3, in_dcnt @ abi.arg4
-            let y @ abi.s0, src_off @ abi.s1, dst_va @ abi.s2, rem @ abi.s3, pages_va @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(fb_va: u64, fb_cap: u64, fb_pitch: u64, req_stride: u64, req_boff: u64, max_w: u64, max_h: u64, dmg_p: u64, dmg_n: u64, ri: u64, rx_b: u64, rw_b: u64, y_end: u64), align 16
-                t0 = mem64[in_dr + DevRec.fb_va]
-                if t0 == 0 then
-                    goto .done
-                end
-                mem64[stack + frame.fb_va] = t0
-                t0 = mem64[in_dr + DevRec.cap_bytes]
-                mem64[stack + frame.fb_cap] = t0
-                t0:32 = mem32[in_dr + DevRec.aux1]          // fb_pitch
-                if t0 == 0 then
-                    goto .done
-                end
-                mem64[stack + frame.fb_pitch] = t0
-                t1:32 = mem32[in_dr + DevRec.aux0]          // fb_h
-                if t1 == 0 then
-                    goto .done
-                end
-
-                pages_va = mem64[in_bk + DispBacking.pages_pa_va]
-                mem64[stack + frame.dmg_p] = in_dmg
-                mem64[stack + frame.dmg_n] = in_dcnt
-
-                // max_h = min(req.height, fb_h)
-                a3:32 = mem32[in_req + devt.PresentReq.height]
-                if a3 >u t1 then
-                    a3 = t1
-                end
-                mem64[stack + frame.max_h] = a3
-
-                // req_stride & req_boff
-                a3:32 = mem32[in_req + devt.PresentReq.stride_bytes]
-                mem64[stack + frame.req_stride] = a3
-                t1 = mem64[in_req + devt.PresentReq.byte_offset]
-                mem64[stack + frame.req_boff] = t1
-
-                // max_w (in pixels) = min(req.width, fb_w, req_stride>>2, fb_pitch>>2)
-                t1:32 = mem32[in_req + devt.PresentReq.width]
-                a2 = a3
-                a2 >>= 2
-                if t1 >u a2 then
-                    t1 = a2
-                end
-                a2 = t0
-                a2 >>= 2
-                if t1 >u a2 then
-                    t1 = a2
-                end
-                a2:32 = mem32[in_dr + DevRec.block_bytes]   // fb_w
-                if a2 ~= 0 then
-                    if t1 >u a2 then
-                        t1 = a2
-                    end
-                end
-                if t1 == 0 then
-                    goto .done
-                end
-                mem64[stack + frame.max_w] = t1
-
-                // Loop over damage rects (or 1 full-frame rect if dmg_n == 0)
-                t0 = 0
-                mem64[stack + frame.ri] = t0
-            .rect_loop:
-                a0 = mem64[stack + frame.dmg_n]
-                if a0 == 0 then
-                    t0 = 0
-                    mem64[stack + frame.rx_b] = t0
-                    t1 = mem64[stack + frame.max_w]
-                    t1 <<= 2
-                    mem64[stack + frame.rw_b] = t1
-                    y = 0
-                    t1 = mem64[stack + frame.max_h]
-                    mem64[stack + frame.y_end] = t1
-                else
-                    t0 = mem64[stack + frame.ri]
-                    if t0 >=u a0 then
-                        goto .done_rects
-                    end
-                    t0 <<= 4                                // * RectU32.SIZE (16)
-                    t1 = mem64[stack + frame.dmg_p]
-                    t0 += t1
-                    a0:32 = mem32[t0 + devt.RectU32.x]
-                    a1:32 = mem32[t0 + devt.RectU32.y]
-                    a2:32 = mem32[t0 + devt.RectU32.w]
-                    a3:32 = mem32[t0 + devt.RectU32.h]
-                    t0 = mem64[stack + frame.max_w]
-                    if a0 >=u t0 then
-                        goto .next_rect
-                    end
-                    t1 = mem64[stack + frame.max_h]
-                    if a1 >=u t1 then
-                        goto .next_rect
-                    end
-                    if a2 == 0 then
-                        goto .next_rect
-                    end
-                    if a3 == 0 then
-                        goto .next_rect
-                    end
-                    t0 -= a0
-                    if a2 >u t0 then
-                        a2 := t0
-                    end
-                    t1 -= a1
-                    if a3 >u t1 then
-                        a3 := t1
-                    end
-                    // Align rx down to even pixel for fast 8-byte WC copies (expanding rw by 1 if needed)
-                    t0 = a0
-                    t0 &= 1
-                    if t0 ~= 0 then
-                        a0 -= 1
-                        a2 += 1
-                    end
-                    a0 <<= 2
-                    mem64[stack + frame.rx_b] = a0
-                    a2 <<= 2
-                    mem64[stack + frame.rw_b] = a2
-                    y := a1
-                    a1 += a3
-                    mem64[stack + frame.y_end] = a1
-                end
-
-                t0 = mem64[stack + frame.y_end]
-                while y <u t0 do
-                    // Bounds check: (y + 1) * fb_pitch <= fb_cap
-                    t0 = y
-                    t0 += 1
-                    t1 = mem64[stack + frame.fb_pitch]
-                    t0 *= t1
-                    t1 = mem64[stack + frame.fb_cap]
-                    if t0 >u t1 then
-                        break
-                    end
-
-                    // src_off = req.byte_offset + y * req.stride_bytes + rx_b
-                    src_off = y
-                    t0 = mem64[stack + frame.req_stride]
-                    src_off *= t0
-                    t0 = mem64[stack + frame.req_boff]
-                    src_off += t0
-                    t0 = mem64[stack + frame.rx_b]
-                    src_off += t0
-
-                    // dst_va = fb_va + y * fb_pitch + rx_b
-                    dst_va = y
-                    t1 = mem64[stack + frame.fb_pitch]
-                    dst_va *= t1
-                    t1 = mem64[stack + frame.fb_va]
-                    dst_va += t1
-                    dst_va += t0
-
-                    rem = mem64[stack + frame.rw_b]
-                    while rem ~= 0 do
-                        a0 = src_off
-                        a0 >>= typ.PAGE_SHIFT               // pg = src_off >> 12
-                        a1 = src_off
-                        a1 &= 4095                          // poff = src_off & 4095
-                        movi @a2, 4096
-                        a2 -= a1                            // 4096 - poff
-                        if rem <u a2 then
-                            a2 = rem
-                        end                                 // a2 = chunk
-
-                        // src_va = RUBY_HHDM_BASE + pages_pa_va[pg] + poff
-                        a1 = mem64[pages_va + a0 * 8]
-                        movi @t0, typ.RUBY_HHDM_BASE
-                        a1 += t0
-                        t0 = src_off
-                        t0 &= 4095
-                        a1 += t0                            // a1 = src_va
-                        a0 := dst_va
-                        t1 := a2                            // preserve chunk across smem.copy!
-                        invoke smem.copy
-
-                        src_off += t1
-                        dst_va += t1
-                        rem -= t1
-                    end
-
-                    y += 1
-                    t0 = mem64[stack + frame.y_end]
-                end
-
-            .next_rect:
-                t0 = mem64[stack + frame.dmg_n]
-                if t0 ~= 0 then
-                    t1 = mem64[stack + frame.ri]
-                    t1 += 1
-                    mem64[stack + frame.ri] = t1
-                    goto .rect_loop
-                end
-
-            .done_rects:
-                invoke mmio.wmb
-            .done:
-            end
-            ret
-        end
-
-    // disp_gpu_present_locked(arg0=dr, arg1=bk, arg2=preq_ptr, arg3=dmg_ptr, arg4=dmg_cnt, cpu) -> ret0=err
-    // Dynamic-mode multi-page VirtIO-GPU 2D backing attachment + per-rect TRANSFER_TO_HOST_2D + bounding-box RESOURCE_FLUSH.
-    align 4
-    contract disp_gpu_present_locked
-        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, cpu
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 464
-        stack_net 0
-    end
-    disp_gpu_present_locked:
-        do
-            let in_dr @ abi.arg0, in_bk @ abi.arg1, in_req @ abi.arg2, in_dmg @ abi.arg3, in_dcnt @ abi.arg4
-            let dr @ abi.s0, bk @ abi.s1, req @ abi.s2, gw @ abi.s3, gh @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(dmg_p: u64, dmg_n: u64, disp_w: u64, disp_h: u64, ri: u64, bx0: u64, by0: u64, bx1: u64, by1: u64), align 16
-                dr = in_dr
-                bk = in_bk
-                req = in_req
-                mem64[stack + frame.dmg_p] = in_dmg
-                mem64[stack + frame.dmg_n] = in_dcnt
-
-                t0:32 = mem32[dr + DevRec.block_bytes]
-                if t0 == 0 then
-                    t0 = 640
-                end
-                mem64[stack + frame.disp_w] = t0
-                t1:32 = mem32[dr + DevRec.aux0]
-                if t1 == 0 then
-                    t1 = 480
-                end
-                mem64[stack + frame.disp_h] = t1
-
-                // Partial damage on VirtIO-GPU requires resource-matching stride (req.stride_bytes == disp_w * 4)!
-                if in_dcnt ~= 0 then
-                    a0:32 = mem32[req + devt.PresentReq.stride_bytes]
-                    a1 = t0
-                    a1 <<= 2
-                    if a0 ~= a1 then
-                        r0 = err.ERR_INVAL
-                        goto .done
-                    end
-                end
-
-                // One-time GPU 2D init (or re-init after MODESET_COMMIT): reuse 256 KiB attach DMA buffer!
-                addr @t0, disp_gpu_inited
-                t1:32 = mem32[t0]
-                if t1:32 == 0 then
-                    addr @t0, disp_gpu_att_pa
-                    t1 = mem64[t0]
-                    if t1 == 0 then
-                        a0 = 6                                  // order-6 = 64 contiguous pages (256 KiB -> up to 16360 backing pages / 5K!)
-                        a1 = 0
-                        invoke pmm.pmm_alloc_order
-                        if r1 ~= err.OK then
-                            r0 := r1
-                            goto .done
-                        end
-                        addr @t0, disp_gpu_att_pa
-                        mem64[t0] = r0
-                        movi @t1, typ.RUBY_HHDM_BASE
-                        r0 += t1
-                        addr @t0, disp_gpu_att_va
-                        mem64[t0] = r0
-                    end
-
-                    // 1. RESOURCE_CREATE_2D (0x0101, res_id=1, fmt=2 B8G8R8X8_UNORM, disp_w x disp_h)
-                    a0 := dr
-                    a1 = 0x0101
-                    invoke virtio_gpu_prep_cmd
-                    t0 = 1
-                    mem32[r0 + 24] = t0:32                  // resource_id = 1
-                    t0 = 2
-                    mem32[r0 + 28] = t0:32                  // B8G8R8X8_UNORM
-                    t0 = mem64[stack + frame.disp_w]
-                    mem32[r0 + 32] = t0:32
-                    t0 = mem64[stack + frame.disp_h]
-                    mem32[r0 + 36] = t0:32
-                    a0 := dr
-                    a1 = 40
-                    a2 = 24
-                    a3 = 0
-                    invoke virtio_gpu_cmd_locked
-                    if r0 ~= err.OK then
-                        goto .done
-                    end
-
-                    addr @t0, disp_gpu_inited
-                    t1 = 1
-                    mem32[t0] = t1:32
-                end
-
-                // Re-attach backing only when backing_id changes
-                t0 = mem64[bk + DispBacking.backing_id]
-                addr @t1, disp_gpu_att_bid
-                t1 = mem64[t1]
-                if t0 ~= t1 then
-                    if t1 ~= 0 then
-                        // RESOURCE_DETACH_BACKING (0x0107, res_id=1)
-                        a0 := dr
-                        a1 = 0x0107
-                        invoke disp_gpu_res_cmd_locked
-                        t0 = 0
-                        addr @t1, disp_gpu_att_bid
-                        mem64[t1] = t0
-                        if r0 ~= err.OK then
-                            goto .done
-                        end
-                    end
-
-                    // RESOURCE_ATTACH_BACKING (0x0106) with all backing pages (up to DISP_MAX_PAGES)
-                    gw = mem64[bk + DispBacking.size_bytes]
-                    gw >>= typ.PAGE_SHIFT                   // npages
-                    movi @t0, devt.DISP_MAX_PAGES
-                    if gw >u t0 then
-                        r0 = err.ERR_RANGE
-                        goto .done
-                    end
-
-                    addr @t0, disp_gpu_att_va
-                    a0 = mem64[t0]
-                    a1 = 32
-                    invoke smem.zero
-                    addr @t0, disp_gpu_att_va
-                    a1 = mem64[t0]
-                    t0 = 0x0106
-                    mem32[a1 + 0] = t0:32
-                    t0 = 1
-                    mem32[a1 + 24] = t0:32                  // resource_id = 1
-                    mem32[a1 + 28] = gw:32                  // nr_entries = npages
-
-                    a1 += 32                                // ent = disp_gpu_att_va + 32
-                    gh = mem64[bk + DispBacking.pages_pa_va]
-                    a2 = 0
-                    while a2 <u gw do
-                        t0 = mem64[gh + a2 * 8]             // pages_pa[i]
-                        mem64[a1 + 0] = t0
-                        movi @t0, 4096
-                        mem32[a1 + 8] = t0:32               // length = 4096
-                        t0 = 0
-                        mem32[a1 + 12] = t0:32              // padding = 0
-                        a1 += 16
-                        a2 += 1
-                    end
-
-                    a1 = gw
-                    a1 <<= 4                                // npages * 16
-                    a1 += 32                                // 32 + npages * 16
-                    a0 := dr
-                    a2 = 24
-                    a3 = 1
-                    invoke virtio_gpu_cmd_locked
-                    if r0 ~= err.OK then
-                        goto .done
-                    end
-
-                    t0 = mem64[bk + DispBacking.backing_id]
-                    addr @t1, disp_gpu_att_bid
-                    mem64[t1] = t0
-
-                    // SET_SCANOUT (0x0103) AFTER RESOURCE_ATTACH_BACKING
-                    a0 := dr
-                    a1 = 0x0103
-                    a2 = 0
-                    a3 = mem64[stack + frame.disp_w]
-                    a3 <<= 32
-                    t0 = mem64[stack + frame.disp_h]
-                    a3 |= t0
-                    a4 = 0
-                    invoke disp_gpu_rect_cmd_locked
-                    if r0 ~= err.OK then
-                        goto .done
-                    end
-                end
-
-                // Compute copy_w = min(req.width, disp_w), copy_h = min(req.height, disp_h)
-                gw:32 = mem32[req + devt.PresentReq.width]
-                t0 = mem64[stack + frame.disp_w]
-                if gw >u t0 then
-                    gw := t0
-                end
-                gh:32 = mem32[req + devt.PresentReq.height]
-                t0 = mem64[stack + frame.disp_h]
-                if gh >u t0 then
-                    gh := t0
-                end
-
-                t0 = mem64[stack + frame.dmg_n]
-                if t0 == 0 then
-                    // Legacy full-frame TRANSFER_TO_HOST_2D + RESOURCE_FLUSH
-                    a0 := dr
-                    a1 = 0x0105
-                    a2 = 0
-                    a3 = gw
-                    a3 <<= 32
-                    a3 |= gh
-                    a4 = mem64[req + devt.PresentReq.byte_offset]
-                    invoke disp_gpu_rect_cmd_locked
-                    if r0 ~= err.OK then
-                        goto .done
-                    end
-
-                    a0 := dr
-                    a1 = 0x0104
-                    a2 = 0
-                    a3 = gw
-                    a3 <<= 32
-                    a3 |= gh
-                    a4 = 0
-                    invoke disp_gpu_rect_cmd_locked
-                    goto .done
-                end
-
-                // Per-rect TRANSFER_TO_HOST_2D + single bounding-box RESOURCE_FLUSH!
-                mem64[stack + frame.bx0] = gw
-                mem64[stack + frame.by0] = gh
-                t0 = 0
-                mem64[stack + frame.bx1] = t0
-                mem64[stack + frame.by1] = t0
-                mem64[stack + frame.ri] = t0
-
-            .gpu_dmg_loop:
-                t0 = mem64[stack + frame.ri]
-                t1 = mem64[stack + frame.dmg_n]
-                if t0 >=u t1 then
-                    goto .gpu_dmg_flush
-                end
-                t0 <<= 4
-                t1 = mem64[stack + frame.dmg_p]
-                t0 += t1
-                a0:32 = mem32[t0 + devt.RectU32.x]
-                a1:32 = mem32[t0 + devt.RectU32.y]
-                a2:32 = mem32[t0 + devt.RectU32.w]
-                a3:32 = mem32[t0 + devt.RectU32.h]
-                if a0 >=u gw then
-                    goto .gpu_dmg_next
-                end
-                if a1 >=u gh then
-                    goto .gpu_dmg_next
-                end
-                if a2 == 0 then
-                    goto .gpu_dmg_next
-                end
-                if a3 == 0 then
-                    goto .gpu_dmg_next
-                end
-                t0 = gw
-                t0 -= a0
-                if a2 >u t0 then
-                    a2 := t0
-                end
-                t1 = gh
-                t1 -= a1
-                if a3 >u t1 then
-                    a3 := t1
-                end
-
-                // Expand flush bounding box
-                t0 = mem64[stack + frame.bx0]
-                if a0 <u t0 then
-                    mem64[stack + frame.bx0] = a0
-                end
-                t0 = mem64[stack + frame.by0]
-                if a1 <u t0 then
-                    mem64[stack + frame.by0] = a1
-                end
-                t0 = a0
-                t0 += a2
-                t1 = mem64[stack + frame.bx1]
-                if t0 >u t1 then
-                    mem64[stack + frame.bx1] = t0
-                end
-                t0 = a1
-                t0 += a3
-                t1 = mem64[stack + frame.by1]
-                if t0 >u t1 then
-                    mem64[stack + frame.by1] = t0
-                end
-
-                // TRANSFER_TO_HOST_2D (0x0105): rect=(x,y,w,h), offset=boff+y*stride+x*4
-                t0:32 = mem32[req + devt.PresentReq.stride_bytes]
-                a4 = a1
-                a4 *= t0
-                t1 = a0
-                t1 <<= 2
-                a4 += t1
-                t0 = mem64[req + devt.PresentReq.byte_offset]
-                a4 += t0
-                a2 <<= 32
-                a3 |= a2                                    // (w<<32)|h
-                a2 = a0
-                a2 <<= 32
-                a2 |= a1                                    // (x<<32)|y
-                a0 := dr
-                a1 = 0x0105
-                invoke disp_gpu_rect_cmd_locked
-                if r0 ~= err.OK then
-                    goto .done
-                end
-
-            .gpu_dmg_next:
-                t0 = mem64[stack + frame.ri]
-                t0 += 1
-                mem64[stack + frame.ri] = t0
-                goto .gpu_dmg_loop
-
-            .gpu_dmg_flush:
-                a0 = mem64[stack + frame.bx0]
-                a2 = mem64[stack + frame.bx1]
-                a1 = mem64[stack + frame.by0]
-                a3 = mem64[stack + frame.by1]
-                if a2 <=u a0 then
-                    r0 = err.OK
-                    goto .done
-                end
-                if a3 <=u a1 then
-                    r0 = err.OK
-                    goto .done
-                end
-                a2 -= a0                                    // flush_w
-                a3 -= a1                                    // flush_h
-                a2 <<= 32
-                a3 |= a2                                    // (flush_w<<32)|flush_h
-                a2 = a0
-                a2 <<= 32
-                a2 |= a1                                    // (bx0<<32)|by0
-                a0 := dr
-                a1 = 0x0104
-                a4 = 0
-                invoke disp_gpu_rect_cmd_locked
-            .done:
-            end
-            ret
-        end
-
-    // disp_submit_present(arg0=pt_i, arg1=sidx, arg2=ent_ptr, cpu) -> ret0=err
-    // Validates PresentReq, rejects PRESENT_REQUIRE_DIRECT, reserves 2 CQ credits upfront,
-    // executes real GOP WC copy or VirtIO-GPU 2D transfer+flush, posts honest PORT_EV_PRESENT_FB + PORT_EV_BUF_RELEASE!
-    align 4
-    contract disp_submit_present
-        inputs    abi.arg0, abi.arg1, abi.arg2, cpu
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 1024
-        stack_net 0
-    end
-    disp_submit_present:
-        do
-            let in_pt @ abi.arg0, in_si @ abi.arg1, in_ep @ abi.arg2
-            let pt_i @ abi.s0, sidx @ abi.s1, uk @ abi.s2, saved @ abi.s3, pid @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
-            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(preq: u8[64], dmg_rects: u8[256], io_e: u64, dr_s: u64, bk_s: u64, dcnt_s: u64, dmg_va_s: u64), align 16
-                pt_i = in_pt
-                sidx = in_si
-                uk = mem64[in_ep + ipc.IoSubmitEntry.user_key]
-
-                // 1. Copy 64B PresentReq from user VA (carried in ent.buf_off!)
-                addr_stack @a0, frame.preq
-                a1 = mem64[in_ep + ipc.IoSubmitEntry.buf_off]
-                a2 = devt.PresentReq.SIZE
-                invoke uacc.copy_from_user
-                if r0 ~= err.OK then
-                    goto .done
-                end
-
-                // 2. Validate PresentReq honesty & geometry bounds
-                addr_stack @t0, frame.preq
-                t1:32 = mem32[t0 + devt.PresentReq.flags]
-                t1 &= devt.PRESENT_REQUIRE_DIRECT
-                if t1 ~= 0 then
-                    goto .unsup
-                end
-                t1:32 = mem32[t0 + devt.PresentReq.damage_count]
-                if t1:32 >u 16 then
-                    goto .inval
-                end
-                mem64[stack + frame.dcnt_s] = t1
-                a0 = 0
-                mem64[stack + frame.dmg_va_s] = a0
-                if t1 ~= 0 then
-                    a1 = mem64[t0 + devt.PresentReq.damage_ptr]
-                    if a1 == 0 then
-                        goto .inval
-                    end
-                    a2 = t1
-                    a2 <<= 4                            // dcnt * RectU32.SIZE (16)
-                    addr_stack @a0, frame.dmg_rects
-                    mem64[stack + frame.dmg_va_s] = a0
-                    invoke uacc.copy_from_user
-                    if r0 ~= err.OK then
-                        goto .done
-                    end
-                    addr_stack @t0, frame.preq
-                end
-                t1 = mem16[t0 + devt.PresentReq.format]
-                if t1 == 0 then
-                    goto .inval
-                end
-                if t1 >u 2 then
-                .unsup:
-                    r0 = err.ERR_UNSUPPORTED
-                    goto .done
-                end
-                a0:32 = mem32[t0 + devt.PresentReq.width]
-                a1:32 = mem32[t0 + devt.PresentReq.height]
-                a2:32 = mem32[t0 + devt.PresentReq.stride_bytes]
-                if a0:32 == 0 then
-                    goto .inval
-                end
-                if a1:32 == 0 then
-                    goto .inval
-                end
-                t1 = a0
-                t1 <<= 2                                // width * 4
-                if a2 <u t1 then
-                .inval:
-                    r0 = err.ERR_INVAL
-                    goto .done
-                end
-
-                // 3. Reserve TWO CQ credits upfront (PORT_EV_PRESENT_FB + PORT_EV_BUF_RELEASE -> ERR_AGAIN if < 2!)
-                pid = mem64[t0 + devt.PresentReq.present_id]
-                a0 := pt_i
-                a1 = 2
-                a2 := pid
-                invoke core.core_port_reserve_credits
-                if r1 ~= err.OK then
-                    r0 := r1
-                    goto .done
-                end
-                pid := r0
-
-                // 4. Execute GOP WC pixel copy or VirtIO-GPU 2D transfer+flush under dev_lock!
-                invoke dev_lock_take
-                saved := r0
-
-                a0 := sidx
-                invoke dev_resolve_session_locked
-                if r1 ~= err.OK then
-                    mem64[stack + frame.io_e] = r1
-                    goto .rel
-                end
-                mem64[stack + frame.dr_s] = r0
-
-                // Lookup imported backing_id
-                addr_stack @t0, frame.preq
-                a0 = mem64[t0 + devt.PresentReq.backing_id]
-                addr @t0, disp_backings
-                a1 = 0
-                t1 = 0
-                while a1 <u MAX_DISP_BACKINGS do
-                    a2:32 = mem32[t0 + DispBacking.in_use]
-                    if a2:32 ~= 0 then
-                        a2 = mem64[t0 + DispBacking.backing_id]
-                        if a2 == a0 then
-                            t1 := t0
-                            break
-                        end
-                    end
-                    t0 += DispBacking.SIZE
-                    a1 += 1
-                end
-                if t1 == 0 then
-                    t0 = err.ERR_INVAL
-                    mem64[stack + frame.io_e] = t0
-                    goto .rel
-                end
-                mem64[stack + frame.bk_s] = t1
-
-                // Check backing size >= byte_offset + height * stride_bytes
-                addr_stack @t0, frame.preq
-                a0:32 = mem32[t0 + devt.PresentReq.height]
-                a1:32 = mem32[t0 + devt.PresentReq.stride_bytes]
-                a0 *= a1
-                a1 = mem64[t0 + devt.PresentReq.byte_offset]
-                a0 += a1
-                a2 = mem64[t1 + DispBacking.size_bytes]
-                if a0 >u a2 then
-                    t0 = err.ERR_RANGE
-                    mem64[stack + frame.io_e] = t0
-                    goto .rel
-                end
-
-                // Backend A: UEFI GOP linear WC framebuffer, Backend B: VirtIO-GPU 2D
-                a0 = mem64[stack + frame.dr_s]
-                a1 = mem64[a0 + DevRec.fb_va]
-                if a1 ~= 0 then
-                    a1 = mem64[stack + frame.bk_s]
-                    addr_stack @a2, frame.preq
-                    a3 = mem64[stack + frame.dmg_va_s]
-                    a4 = mem64[stack + frame.dcnt_s]
-                    invoke disp_gop_blit_locked
-                    t0 = err.OK
-                    mem64[stack + frame.io_e] = t0
-                    goto .rel
-                end
-
-                a1 = mem64[a0 + DevRec.common_va]
-                if a1 ~= 0 then
-                    a1 = mem64[stack + frame.bk_s]
-                    addr_stack @a2, frame.preq
-                    a3 = mem64[stack + frame.dmg_va_s]
-                    a4 = mem64[stack + frame.dcnt_s]
-                    invoke disp_gpu_present_locked
-                    mem64[stack + frame.io_e] = r0
-                    goto .rel
-                end
-                t0 = err.OK
-                mem64[stack + frame.io_e] = t0
-
-            .rel:
-                a0 := saved
-                invoke dev_lock_release
-
-                // 5. Post Event 1: PORT_EV_PRESENT_FB (kind=6, honest PF_TIME_VALID=0, PF_SEQ_VALID=0!)
-                a0 := pt_i
-                a1 := uk
-                a2 := pid
-                a3 = mem64[stack + frame.io_e]
-                if a3 == err.OK then
-                    a4 = devt.PF_STATUS_LATCHED         // honest: latch_time=0, refresh_seq=0, flags=0!
-                else
-                    a4 = devt.PF_STATUS_FAILED
-                end
-                a5 = ipc.PORT_EV_PRESENT_FB
-                invoke port_post_completion_ev
-
-                // 6. Post Event 2: Terminal PORT_EV_BUF_RELEASE (kind=7) AFTER transfer/copy completes!
-                a0 := pt_i
-                a1 := uk
-                a2 := pid
-                a3 = mem64[stack + frame.io_e]
-                addr_stack @t0, frame.preq
-                a4 = mem64[t0 + devt.PresentReq.backing_id]
-                a5 = ipc.PORT_EV_BUF_RELEASE
-                invoke port_post_completion_ev
-                r0 = err.OK
-            .done:
-            end
-            ret
-        end
-
-    // ps2_io(arg0=op(0=flush, 1=out64, 2=out60, 3=in60), arg1=val) -> ret0=0/byte or 0xffffffff on err/arm64
-    align 4
-    contract ps2_io
-        inputs    abi.arg0, abi.arg1
-        outputs   abi.ret0
-        clobbers  abi.arg2, abi.arg3, abi.ret0, flags
-        stack_max 0
-        stack_net 0
-    end
-    ps2_io:
-        do
-            let op @ abi.arg0, val @ abi.arg1, r0 @ abi.ret0
-            if_arch x86
-                cmp @op:32, 0
-                je .flush
-                cmp @op:32, 3
-                je .read
-                mov ecx, 4096
-            .wibf:
-                in al, 0x64
-                test al, 2
-                jz .w_ok
-                dec ecx
-                jnz .wibf
-                jmp .fail
-            .w_ok:
-                mov eax, @val:32
-                cmp @op:32, 1
-                je .out64
-                out 0x60, al
-                xor eax, eax
-                ret
-            .out64:
-                out 0x64, al
-                xor eax, eax
-                ret
-            .read:
-                mov ecx, 4096
-            .robf:
-                in al, 0x64
-                test al, 1
-                jnz .r_ok
-                dec ecx
-                jnz .robf
-                jmp .fail
-            .r_ok:
-                xor eax, eax
-                in al, 0x60
-                ret
-            .flush:
-                xor eax, eax
-                in al, 0x64
-                cmp al, 0xff
-                je .fail
-                mov ecx, 32
-            .fl:
-                in al, 0x64
-                cmp al, 0xff
-                je .fail
-                test al, 1
-                jz .fl_ok
-                in al, 0x60
-                dec ecx
-                jnz .fl
-            .fl_ok:
-                xor eax, eax
-                ret
-            .fail:
-                mov eax, 0xffffffff
-            elseif_arch aarch64
-                mov x0, 0xffffffff
-            end
-            ret
-        end
-
-    // ps2_kbd_init() — Safe x86 PS/2 i8042 keyboard + AUX mouse probe & init (no-op on aarch64 or when i8042=off!)
-    align 4
-    contract ps2_kbd_init
-        inputs    none
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 96
-        stack_net 0
-    end
-    ps2_kbd_init:
-        do
-            let cfg @ abi.s0
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, align 16
-                a0 = 0
-                a1 = 0
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .done
-                end
-                a0 = 1
-                a1 = 0xa7                               // disable AUX mouse port during kbd init
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .done
-                end
-                a0 = 1
-                a1 = 0xae                               // enable keyboard port
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .done
-                end
-                a0 = 1
-                a1 = 0x20                               // read i8042 config byte
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .done
-                end
-                a0 = 3
-                a1 = 0
-                invoke ps2_io
-                movi @t1, 0xffffffff
-                if r0 == t1 then
-                    goto .done
-                end
-                cfg := r0
-                cfg &= 0xfc                             // clear IRQ12 for now
-                cfg |= 0x40                             // ensure Set-1 scancode translation (bit 6)
-                cfg |= 0x01                             // enable IRQ1 (bit 0)
-                a0 = 1
-                a1 = 0x60
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .done
-                end
-                a0 = 2
-                a1 := cfg
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .done
-                end
-                a0 = 0
-                a1 = 0
-                invoke ps2_io
-                addr @t0, ps2_present
-                t1 = 1
-                mem32[t0] = t1:32
-                // Route PS/2 Keyboard IRQ1 (GSI 1 -> VEC_PS2_KBD_X64 = 49) on x86_64 IOAPIC
-                invoke irq.irq_get_bsp_hw_id
-                a3 := r0
-                a0 = 1
-                a1 = tt.VEC_PS2_KBD_X64
-                a2 = 0
-                invoke irq.irq_route_ioapic
-                if r0 == err.OK then
-                    addr @t0, dev_irq_enabled
-                    t1 = 1
-                    mem32[t0] = t1:32
-                end
-                addr @a0, str_dev_ps2
-                invoke serial.write_cstr
-
-                // Best-effort PS/2 AUX mouse init (bounded timeouts so keyboard-only hardware never hangs)
-                a0 = 1
-                a1 = 0xa8                               // enable AUX mouse port
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .done
-                end
-                t0 = cfg
-                movi @t1, 0xdf
-                t0 &= t1                                // clear bit 5 (enable AUX clock)
-                t0 |= 0x02                              // enable IRQ12 (bit 1)
-                a0 = 1
-                a1 = 0x60
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .aux_disable
-                end
-                a0 = 2
-                a1 := t0
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .aux_disable
-                end
-                // Send 0xD4 (write to AUX) + 0xF4 (Enable Data Reporting) & await 0xFA ACK
-                a0 = 1
-                a1 = 0xd4
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .aux_disable
-                end
-                a0 = 2
-                a1 = 0xf4
-                invoke ps2_io
-                if r0 ~= 0 then
-                    goto .aux_disable
-                end
-                a0 = 3
-                a1 = 0
-                invoke ps2_io
-                if r0 == 0xfa then
-                    addr @t0, ps2_aux_present
-                    t1 = 1
-                    mem32[t0] = t1:32
-                    t1 = 0
-                    addr @t0, ps2_aux_idx
-                    mem32[t0] = t1:32
-                    addr @t0, ps2_aux_btn
-                    mem32[t0] = t1:32
-                    invoke irq.irq_get_bsp_hw_id
-                    a3 := r0
-                    a0 = 12
-                    a1 = tt.VEC_PS2_AUX_X64
-                    a2 = 0
-                    invoke irq.irq_route_ioapic
-                    if r0 == err.OK then
-                        addr @t0, dev_irq_enabled
-                        t1 = 1
-                        mem32[t0] = t1:32
-                    end
-                    a0 = 0
-                    a1 = 0
-                    invoke ps2_io
-                    addr @a0, str_dev_ps2_aux
-                    invoke serial.write_cstr
-                    goto .done
-                end
-            .aux_disable:
-                // Cleanly disable AUX port & IRQ12 on keyboard-only hardware
-                a0 = 1
-                a1 = 0xa7
-                invoke ps2_io
-                a0 = 1
-                a1 = 0x60
-                invoke ps2_io
-                if r0 == 0 then
-                    a0 = 2
-                    a1 := cfg
-                    invoke ps2_io
-                end
-                a0 = 0
-                a1 = 0
-                invoke ps2_io
-            .done:
-            end
-            ret
-        end
-
-    // input_recompute_mods_locked() — recomputes public in_mods from private in_mod_bits
-    align 4
-    contract input_recompute_mods_locked
-        inputs    none
-        outputs   none
-        clobbers  abi.arg0, abi.t0, abi.t1, flags
-        stack_max 0
-        stack_net 0
-    end
-    input_recompute_mods_locked:
-        do
-            let a0 @ abi.arg0, t0 @ abi.t0, t1 @ abi.t1
-            addr @t0, in_mod_bits
-            t0:32 = mem32[t0]
-            t1 = 0
-            // Shift (bits 0..1)
-            a0 = t0
-            a0 &= 0x03
-            if a0 ~= 0 then
-                t1 |= devt.MOD_SHIFT
-            end
-            // CapsLock (bit 8)
-            a0 = t0
-            a0 &= 0x100
-            if a0 ~= 0 then
-                t1 |= devt.MOD_CAPS
-            end
-            // Ctrl (bits 2..3)
-            a0 = t0
-            a0 &= 0x0c
-            if a0 ~= 0 then
-                t1 |= devt.MOD_CTRL
-            end
-            // Alt (bits 4..5)
-            a0 = t0
-            a0 &= 0x30
-            if a0 ~= 0 then
-                t1 |= devt.MOD_ALT
-            end
-            // Super (bits 6..7)
-            a0 = t0
-            a0 &= 0xc0
-            if a0 ~= 0 then
-                t1 |= devt.MOD_SUPER
-            end
-            addr @t0, in_mods
-            mem32[t0] = t1:32
-            ret
-        end
-
-    // input_ring_alloc_slot_locked(arg0=kind, arg1=flags, arg2=dev_id, arg3=code, arg4=max_used) -> ret0=slot_va or 0
-    // Allocates next InputEvent ring slot if occupancy < max_used, fills common header & zeroes a..d, advances head!
-    align 4
-    contract input_ring_alloc_slot_locked
-        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 0
-        stack_net 0
-    end
-    input_ring_alloc_slot_locked:
-        do
-            let knd @ abi.arg0, flg @ abi.arg1, did @ abi.arg2, cod @ abi.arg3, lim @ abi.arg4, head @ abi.arg5
-            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-
-            addr @t0, in_ring_head
-            head:32 = mem32[t0]
-            addr @t1, in_ring_tail
-            t1:32 = mem32[t1]
-            t0 = head
-            t0 -= t1
-            t0 &= IN_RING_MASK
-            if t0 >=u lim then
-                r0 = 0
-                ret
-            end
-
-            t0 = head
-            t1 = devt.InputEvent.SIZE
-            t0 *= t1
-            addr @t1, in_ring
-            t0 += t1
-
-            t1 = 0
-            mem64[t0 + devt.InputEvent.timestamp_ns] = t1
-            mem32[t0 + devt.InputEvent.a] = t1:32
-            mem32[t0 + devt.InputEvent.b] = t1:32
-            mem32[t0 + devt.InputEvent.c] = t1:32
-            mem32[t0 + devt.InputEvent.d] = t1:32
-            mem16[t0 + devt.InputEvent.kind] = knd
-            mem16[t0 + devt.InputEvent.flags] = flg
-            mem32[t0 + devt.InputEvent.device_id] = did:32
-            mem32[t0 + devt.InputEvent.code] = cod:32
-
-            addr @t1, in_seq
-            r0 = mem64[t1]
-            r0 += 1
-            mem64[t1] = r0
-            mem64[t0 + devt.InputEvent.seq] = r0
-            addr @t1, in_mods
-            r0:32 = mem32[t1]
-            mem32[t0 + devt.InputEvent.mods] = r0:32
-
-            head += 1
-            head &= IN_RING_MASK
-            addr @t1, in_ring_head
-            mem32[t1] = head:32
-            r0 := t0
-            ret
-        end
-
-    // input_enqueue_ovf_locked() — writes IN_OVERFLOW_RESET into reserved ring slot if room exists
-    align 4
-    contract input_enqueue_ovf_locked
-        inputs    none
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 16
-        stack_net 0
-    end
-    input_enqueue_ovf_locked:
-        do
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
-            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, align 16
-                a0 = devt.IN_OVERFLOW_RESET
-                a1 = 0
-                a2 = 0
-                addr @t0, in_btn_mask
-                a3:32 = mem32[t0]
-                a4 = IN_RING_CAP - 1
-                invoke input_ring_alloc_slot_locked
-                if r0 ~= 0 then
-                    addr @t1, in_epoch
-                    t0 = mem64[t1]
-                    mem32[r0 + devt.InputEvent.a] = t0:32
-                    t0 >>= 32
-                    mem32[r0 + devt.InputEvent.b] = t0:32
-                    addr @t1, in_dropped
-                    t0:32 = mem32[t1]
-                    mem32[r0 + devt.InputEvent.d] = t0:32
-                end
-            end
-            ret
-        end
-
-    // input_trigger_ovf_locked(arg0=inc_epoch) — latches pause/overflow state & posts IN_OVERFLOW_RESET
-    align 4
-    contract input_trigger_ovf_locked
-        inputs    abi.arg0
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 32
-        stack_net 0
-    end
-    input_trigger_ovf_locked:
-        do
-            let a0 @ abi.arg0, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, align 16
-                if a0 ~= 0 then
-                    addr @t0, in_epoch
-                    t1 = mem64[t0]
-                    t1 += 1
-                    mem64[t0] = t1
-                end
-                addr @t0, in_dropped
-                t1:32 = mem32[t0]
-                t1:32 += 1
-                mem32[t0] = t1:32
-                t1 = 1
-                addr @t0, in_paused
-                mem32[t0] = t1:32
-                addr @t0, in_ovf_pending
-                mem32[t0] = t1:32
-                invoke input_enqueue_ovf_locked
-            end
-            ret
-        end
-
-    // ptr_reset_frame_locked() — clears accumulated pointer state for next SYN_REPORT frame
-    align 4
-    contract ptr_reset_frame_locked
-        inputs    none
-        outputs   none
-        clobbers  abi.t0, abi.t1
-        stack_max 0
-        stack_net 0
-    end
-    ptr_reset_frame_locked:
-        do
-            let t0 @ abi.t0, t1 @ abi.t1
-            t0 = 0
-            addr @t1, ptr_dx
-            mem32[t1] = t0:32
-            addr @t1, ptr_dy
-            mem32[t1] = t0:32
-            addr @t1, ptr_has_abs
-            mem32[t1] = t0:32
-            addr @t1, ptr_has_rel
-            mem32[t1] = t0:32
-            addr @t1, ptr_wheel
-            mem32[t1] = t0:32
-            addr @t1, ptr_btn_cnt
-            mem32[t1] = t0:32
-            ret
-        end
-
-    // input_scale_abs(arg0=val, arg1=min, arg2=max) -> ret0=scaled 0..32767
-    align 4
-    contract input_scale_abs
-        inputs    abi.arg0, abi.arg1, abi.arg2
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 0
-        stack_net 0
-    end
-    input_scale_abs:
-        do
-            let val @ abi.arg0, lo @ abi.arg1, hi @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-            if val <u lo then
-                val := lo
-            end
-            if val >u hi then
-                val := hi
-            end
-            val -= lo
-            hi -= lo
-            if hi ~= 0 then
-                movi @t0, 32767
-                if hi ~= t0 then
-                    val *= t0
-                    if_arch x86
-                        mov @t1, @hi
-                        mov rax, @val
-                        xor edx, edx
-                        div @t1
-                        mov @val, rax
-                    elseif_arch aarch64
-                        udiv @val, @val, @hi
-                    end
-                end
-            end
-            r0 := val
-            ret
-        end
-
-    // input_post_hid_locked(arg0=src_id(0=virtio,1=ps2,2=xhci), arg1=hid_usage, arg2=val(0=up,1=down,2=rep))
-    align 4
-    contract input_post_hid_locked
-        inputs    abi.arg0, abi.arg1, abi.arg2
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 96
-        stack_net 0
-    end
-    input_post_hid_locked:
-        do
-            let in_src @ abi.arg0, in_hid @ abi.arg1, in_val @ abi.arg2
-            let src @ abi.s0, hid @ abi.s1, flg @ abi.s2, val_s @ abi.s3
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-
-            if in_hid == 0 then
-                ret
-            end
-
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
-                src = in_src
-                hid = in_hid
-                val_s = in_val
-                flg = 0
-
-                // Case 1: Modifier key (USB HID 0xE0..0xE7)
-                if hid >=u 0xe0 then
-                    if hid <=u 0xe7 then
-                        t1 = hid
-                        t1 -= 0xe0
-                        addr @t0, hid_mod_bit_tbl
-                        t0 = mem8[t0 + t1]
-                        addr @a0, in_mod_bits
-                        t1:32 = mem32[a0]
-                        a1 = t1
-                        a1 &= t0
-                        if val_s == 0 then
-                            if a1 == 0 then
-                                goto .done              // never emit UP for unpressed modifier
-                            end
-                            t1 -= t0
-                            mem32[a0] = t1:32
-                            flg = devt.KEY_UP
-                        else
-                            if a1 ~= 0 then
-                                flg = devt.KEY_REPEAT
-                            else
-                                t1 |= t0
-                                mem32[a0] = t1:32
-                                flg = devt.KEY_DOWN
-                            end
-                        end
-                        invoke input_recompute_mods_locked
-                        goto .enqueue
-                    end
-                    goto .done
-                end
-
-                if hid >=u 224 then
-                    goto .done
-                end
-
-                // Case 2: Regular key (USB HID usage 1..223) — track per-source + merged 224-bit bitmap!
-                t0 = hid
-                t0 >>= 5                                // word idx 0..6
-                t1 = hid
-                t1 &= 31
-                addr @a2, bit32_lut
-                a2:32 = mem32[a2 + t1 * 4]
-                if src == 0 then
-                    addr @a0, in_src_bm0
-                elseif src == 1 then
-                    addr @a0, in_src_bm1
-                else
-                    addr @a0, in_src_bm2
-                end
-                a1:32 = mem32[a0 + t0 * 4]
-                t1 = a1
-                t1 &= a2
-                if val_s == 0 then
-                    if t1 == 0 then
-                        goto .done                      // never emit UP for key not held on this source
-                    end
-                    a1 -= a2
-                    mem32[a0 + t0 * 4] = a1:32
-                    flg = devt.KEY_UP
-                else
-                    if t1 ~= 0 then
-                        flg = devt.KEY_REPEAT           // already held -> repeat (never re-toggle CapsLock!)
-                    else
-                        a1 |= a2
-                        mem32[a0 + t0 * 4] = a1:32
-                        flg = devt.KEY_DOWN
-                        if hid == 0x39 then             // CapsLock first press toggles MOD_CAPS!
-                            addr @a0, in_mod_bits
-                            t1:32 = mem32[a0]
-                            t1 ^= 0x100
-                            mem32[a0] = t1:32
-                            invoke input_recompute_mods_locked
-                        end
-                    end
-                end
-                // Recompute merged authoritative word in_key_bitmap[w] = in_src_bm0[w] | in_src_bm1[w] | in_src_bm2[w]
-                t0 = hid
-                t0 >>= 5
-                addr @a0, in_src_bm0
-                a1:32 = mem32[a0 + t0 * 4]
-                addr @a0, in_src_bm1
-                t1:32 = mem32[a0 + t0 * 4]
-                a1 |= t1
-                addr @a0, in_src_bm2
-                t1:32 = mem32[a0 + t0 * 4]
-                a1 |= t1
-                addr @a0, in_key_bitmap
-                mem32[a0 + t0 * 4] = a1:32
-
-            .enqueue:
-                // If ring is paused (overflow pending), keep updating authoritative state above & count dropped!
-                addr @t0, in_paused
-                t1:32 = mem32[t0]
-                if t1:32 ~= 0 then
-                    addr @t0, in_dropped
-                    t1:32 = mem32[t0]
-                    t1:32 += 1
-                    mem32[t0] = t1:32
-                    goto .done
-                end
-
-                a0 = devt.IN_KEY
-                a1 := flg
-                a2 = src
-                a2 += 1                                 // device_id: 1=virtio-kbd, 2=ps2, 3=xhci-kbd
-                a3 = devt.HID_PAGE_KEYBOARD
-                a3 <<= 16
-                a3 |= hid                               // canonical USB HID (page << 16) | usage!
-                a4 = IN_RING_CAP - 1
-                invoke input_ring_alloc_slot_locked
-                if r0 == 0 then
-                    a0 = 1                              // increment in_epoch on ring overflow
-                    invoke input_trigger_ovf_locked
-                end
-            .done:
-            end
-            ret
-        end
-
-    // input_post_evdev_locked(arg0=src_id(0=virtio,1=ps2), arg1=evdev_code, arg2=val(0=up,1=down,2=rep))
-    align 4
-    contract input_post_evdev_locked
-        inputs    abi.arg0, abi.arg1, abi.arg2
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 96
-        stack_net 0
-    end
-    input_post_evdev_locked:
-        do
-            let in_ev @ abi.arg1, t0 @ abi.t0, t1 @ abi.t1
-            if in_ev >=u 128 then
-                ret
-            end
-            addr @t0, evdev_to_hid_tbl
-            t1 = mem8[t0 + in_ev]
-            if t1 == 0 then
-                ret
-            end
-            in_ev := t1
-            tail_invoke input_post_hid_locked
-        end
-
-    // input_peek_ring_locked(arg0=dst_buf, arg1=max_cnt) -> ret0=copied_cnt (does NOT advance tail!)
-    align 4
-    contract input_peek_ring_locked
-        inputs    abi.arg0, abi.arg1
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 0
-        stack_net 0
-    end
-    input_peek_ring_locked:
-        do
-            let in_dst @ abi.arg0, maxc @ abi.arg1, head @ abi.arg2, tail @ abi.arg3, dst @ abi.arg4
-            let cnt @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-
-            dst := in_dst
-            addr @t0, in_ring_head
-            head:32 = mem32[t0]
-            addr @t0, in_ring_tail
-            tail:32 = mem32[t0]
-            cnt = 0
-            while cnt <u maxc do
-                if tail == head then
-                    break
-                end
-                t0 = tail
-                t1 = devt.InputEvent.SIZE
-                t0 *= t1
-                addr @t1, in_ring
-                t0 += t1
-                // Copy 48B (6 x u64)
-                t1 = mem64[t0 + 0]
-                mem64[dst + 0] = t1
-                t1 = mem64[t0 + 8]
-                mem64[dst + 8] = t1
-                t1 = mem64[t0 + 16]
-                mem64[dst + 16] = t1
-                t1 = mem64[t0 + 24]
-                mem64[dst + 24] = t1
-                t1 = mem64[t0 + 32]
-                mem64[dst + 32] = t1
-                t1 = mem64[t0 + 40]
-                mem64[dst + 40] = t1
-                dst += devt.InputEvent.SIZE
-                tail += 1
-                tail &= IN_RING_MASK
-                cnt += 1
-            end
-            ret
-        end
-
-    // input_advance_tail_locked(arg0=cnt) — advances in_ring_tail post-copyout (clamped to available)
-    align 4
-    contract input_advance_tail_locked
-        inputs    abi.arg0
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.t0, abi.t1, flags
-        stack_max 0
-        stack_net 0
-    end
-    input_advance_tail_locked:
-        do
-            let cnt @ abi.arg0, avail @ abi.arg1, t0 @ abi.t0, t1 @ abi.t1
-            addr @t0, in_ring_head
-            avail:32 = mem32[t0]
-            addr @t0, in_ring_tail
-            t1:32 = mem32[t0]
-            avail -= t1
-            avail &= IN_RING_MASK
-            if cnt >u avail then
-                cnt := avail
-            end
-            t1 += cnt
-            t1 &= IN_RING_MASK
-            mem32[t0] = t1:32
-            ret
-        end
-
-    // input_ack_snapshot_locked(arg0=ack_epoch) — resumes ring & purges synthetic injected bits post-copyout
-    align 4
-    contract input_ack_snapshot_locked
-        inputs    abi.arg0
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.t0, abi.t1, flags
-        stack_max 0
-        stack_net 0
-    end
-    input_ack_snapshot_locked:
-        do
-            let ack @ abi.arg0, i @ abi.arg1, a2 @ abi.arg2, t0 @ abi.t0, t1 @ abi.t1
-            addr @t0, in_epoch
-            t1 = mem64[t0]
-            if ack ~= t1 then
-                ret
-            end
-            t1 = 0
-            addr @t0, in_paused
-            mem32[t0] = t1:32
-            addr @t0, in_ovf_pending
-            mem32[t0] = t1:32
-            addr @t0, in_ring_head
-            mem32[t0] = t1:32
-            addr @t0, in_ring_tail
-            mem32[t0] = t1:32
-            // Rebuild authoritative bitmap strictly from live hardware source bitmaps (clears B1 injected bits!)
-            i = 0
-            while i <u 7 do
-                addr @t0, in_src_bm0
-                t1:32 = mem32[t0 + i * 4]
-                addr @t0, in_src_bm1
-                a2:32 = mem32[t0 + i * 4]
-                t1 |= a2
-                addr @t0, in_src_bm2
-                a2:32 = mem32[t0 + i * 4]
-                t1 |= a2
-                addr @t0, in_key_bitmap
-                mem32[t0 + i * 4] = t1:32
-                i += 1
-            end
-            ret
-        end
-
-    // input_post_ptr_sync_locked() — flushes accumulated pointer frame on SYN_REPORT:
-    // 1) Coalesced IN_POINTER_MOVE (move before button so clicks land at post-move coordinates!)
-    // 2) IN_POINTER_BTN edges updating authoritative in_btn_mask
-    // 3) IN_POINTER_WHEEL (if any)
-    align 4
-    contract input_post_ptr_sync_locked
-        inputs    none
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 96
-        stack_net 0
-    end
-    input_post_ptr_sync_locked:
-        do
-            let i @ abi.s0, cnt @ abi.s1
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, align 16
-                addr @t0, in_paused
-                t1:32 = mem32[t0]
-                if t1:32 ~= 0 then
-                    goto .clear
-                end
-
-                // 1. Pointer motion (absolute and/or relative) with in-place coalescing!
-                addr @t0, ptr_has_abs
-                a0:32 = mem32[t0]
-                addr @t0, ptr_has_rel
-                a1:32 = mem32[t0]
-                a0 |= a1
-                if a0 ~= 0 then
-                    addr @t0, in_ring_head
-                    a0:32 = mem32[t0]
-                    addr @t1, in_ring_tail
-                    a1:32 = mem32[t1]
-                    // Check if newest unread entry is already IN_POINTER_MOVE -> coalesce in-place!
-                    if a0:32 ~= a1:32 then
-                        a2 = a0
-                        a2 -= 1
-                        a2 &= IN_RING_MASK
-                        t0 = a2
-                        t1 = devt.InputEvent.SIZE
-                        t0 *= t1
-                        addr @t1, in_ring
-                        t0 += t1
-                        a3 = mem16[t0 + devt.InputEvent.kind]
-                        if a3 == devt.IN_POINTER_MOVE then
-                            addr @t1, ptr_dx
-                            a3:32 = mem32[t1]
-                            a2:32 = mem32[t0 + devt.InputEvent.a]
-                            a2:32 += a3:32
-                            mem32[t0 + devt.InputEvent.a] = a2:32
-                            addr @t1, ptr_dy
-                            a3:32 = mem32[t1]
-                            a2:32 = mem32[t0 + devt.InputEvent.b]
-                            a2:32 += a3:32
-                            mem32[t0 + devt.InputEvent.b] = a2:32
-                            addr @t1, ptr_has_abs
-                            a3:32 = mem32[t1]
-                            if a3:32 ~= 0 then
-                                addr @t1, ptr_abs_x
-                                a2:32 = mem32[t1]
-                                mem32[t0 + devt.InputEvent.c] = a2:32
-                                addr @t1, ptr_abs_y
-                                a2:32 = mem32[t1]
-                                mem32[t0 + devt.InputEvent.d] = a2:32
-                                a2 = mem16[t0 + devt.InputEvent.flags]
-                                a2 |= devt.PTR_F_ABS
-                                mem16[t0 + devt.InputEvent.flags] = a2
-                            end
-                            goto .do_btns
-                        end
-                    end
-
-                    // Otherwise enqueue new IN_POINTER_MOVE slot (reserve 1 slot for overflow sentinel!)
-                    a0 = devt.IN_POINTER_MOVE
-                    addr @t1, ptr_has_abs
-                    a1:32 = mem32[t1]
-                    if a1:32 ~= 0 then
-                        a1 = devt.PTR_F_ABS
-                    else
-                        a1 = 0
-                    end
-                    a2 = 3                                  // device_id 3 = pointer
-                    a3 = 0
-                    a4 = IN_RING_CAP - 2
-                    invoke input_ring_alloc_slot_locked
-                    if r0 == 0 then
-                        a0 = 0
-                        invoke input_trigger_ovf_locked
-                        goto .clear
-                    end
-                    addr @t1, ptr_dx
-                    a1:32 = mem32[t1]
-                    mem32[r0 + devt.InputEvent.a] = a1:32
-                    addr @t1, ptr_dy
-                    a1:32 = mem32[t1]
-                    mem32[r0 + devt.InputEvent.b] = a1:32
-                    addr @t1, ptr_abs_x
-                    a1:32 = mem32[t1]
-                    mem32[r0 + devt.InputEvent.c] = a1:32
-                    addr @t1, ptr_abs_y
-                    a1:32 = mem32[t1]
-                    mem32[r0 + devt.InputEvent.d] = a1:32
-                end
-
-            .do_btns:
-                addr @t0, ptr_btn_cnt
-                cnt:32 = mem32[t0]
-                i = 0
-                while i <u cnt do
-                    addr @t0, ptr_btn_code
-                    a3 = mem8[t0 + i]                       // 1=left, 2=right, 3=middle
-                    addr @t0, ptr_btn_down
-                    a1 = mem8[t0 + i]                       // 1=down, 0=up
-                    // Update authoritative in_btn_mask
-                    if a3 >=u 1 then
-                        if a3 <=u 3 then
-                            a2 = 1
-                            if a3 == 2 then
-                                a2 = 2
-                            elseif a3 == 3 then
-                                a2 = 4
-                            end
-                            addr @t0, in_btn_mask
-                            t1:32 = mem32[t0]
-                            if a1 ~= 0 then
-                                t1 |= a2
-                            else
-                                a2 = ~a2
-                                t1 &= a2
-                            end
-                            mem32[t0] = t1:32
-                        end
-                    end
-
-                    // Enqueue IN_POINTER_BTN
-                    a0 = devt.IN_POINTER_BTN
-                    if a1 ~= 0 then
-                        a1 = devt.KEY_DOWN
-                    else
-                        a1 = devt.KEY_UP
-                    end
-                    a2 = 3
-                    a4 = IN_RING_CAP - 2
-                    invoke input_ring_alloc_slot_locked
-                    if r0 == 0 then
-                        a0 = 0
-                        invoke input_trigger_ovf_locked
-                        goto .clear
-                    end
-                    addr @t1, ptr_abs_x
-                    a2:32 = mem32[t1]
-                    mem32[r0 + devt.InputEvent.a] = a2:32
-                    addr @t1, ptr_abs_y
-                    a2:32 = mem32[t1]
-                    mem32[r0 + devt.InputEvent.b] = a2:32
-                    addr @t1, in_btn_mask
-                    a2:32 = mem32[t1]
-                    mem32[r0 + devt.InputEvent.c] = a2:32
-                    i += 1
-                end
-
-                // 3. Wheel delta (if any)
-                addr @t0, ptr_wheel
-                cnt:32 = mem32[t0]
-                if cnt:32 ~= 0 then
-                    a0 = devt.IN_POINTER_WHEEL
-                    a1 = 0
-                    a2 = 3
-                    a3 = 0
-                    a4 = IN_RING_CAP - 2
-                    invoke input_ring_alloc_slot_locked
-                    if r0 ~= 0 then
-                        a1 = 0
-                        a1:32 -= cnt:32
-                        t1 = 120
-                        a1:32 *= t1:32
-                        mem32[r0 + devt.InputEvent.b] = a1:32
-                    end
-                end
-
-            .clear:
-                invoke ptr_reset_frame_locked
-            end
-            ret
-        end
-
-    // dev_poll_input_locked() — drains ALL probed VirtIO-Input devices + x86 PS/2 (kbd + AUX mouse) + xHCI USB HID under dev_lock
-    align 4
-    contract dev_poll_input_locked
-        inputs    none
-        outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 272
-        stack_net 0
-    end
-    dev_poll_input_locked:
-        do
-            let dr @ abi.s0, qva @ abi.s1, cnt @ abi.s2, aidx @ abi.s3, vslot @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
-                // 1. Drain ALL probed Modern VirtIO-Input devices (keyboard, tablet, mouse in any order!)
-                vslot = 0
-                while vslot <u MAX_VIN_DEVS do
-                    addr @t0, dev_vin_cnt
-                    t1:32 = mem32[t0]
-                    if vslot >=u t1 then
-                        break
-                    end
-                    addr @t0, dev_vin_devs
-                    t0:32 = mem32[t0 + vslot * 4]
-                    if t0:32 ~= 0 then
-                        invoke dev_slot
-                        dr := t0
-                        qva = mem64[dr + DevRec.vq + VirtqState.va]
-                        aidx:32 = mem32[dr + DevRec.vq + VirtqState.avail_idx]
-                        cnt = 0
-                        while cnt <u VIRTQ_SIZE do
-                            a0 := dr
-                            a1 = 0
-                            invoke virtio_vq_pop_used
-                            movi @t0, 0xffffffff
-                            if r0 == t0 then
-                                break
-                            end
-                            a3 := r1                        // ulen (copy r1 before writing a2=rdx!)
-                            a2 := r0                        // uid
-
-                            if a2 <u VIRTQ_SIZE then
-                                // Re-post descriptor a2 into avail.ring BEFORE invoking helper!
-                                t0 = aidx
-                                t0 &= (VIRTQ_SIZE - 1)
-                                t0 <<= 1
-                                t0 += VIRTQ_AVAIL_RING_OFF
-                                mem16[qva + t0] = a2
-                                aidx += 1
-                                aidx &= 0xffff
-                                if a3 >=u 8 then
-                                    // Non-coherent ARM64 DMA sync: invalidate 8B event slot before reading!
-                                    a0 = a2
-                                    a0 <<= 3
-                                    t1 = mem64[dr + DevRec.scratch_va]
-                                    a0 += t1
-                                    a1 = 8
-                                    a2 = 2
-                                    invoke mmio.dma_cache_sync
-                                    t0 = mem64[dr + DevRec.vq + VirtqState.va]
-                                    t1 = aidx
-                                    t1 -= 1
-                                    t1 &= (VIRTQ_SIZE - 1)
-                                    t1 <<= 1
-                                    t1 += VIRTQ_AVAIL_RING_OFF
-                                    t0 = mem16[t0 + t1]     // reload uid
-                                    t0 <<= 3
-                                    t1 = mem64[dr + DevRec.scratch_va]
-                                    t0 += t1                // &virtio_input_event { type: u16, code: u16, value: u32 }
-                                    a0 = mem16[t0 + 0]      // type
-                                    a1 = mem16[t0 + 2]      // code
-                                    a3:32 = mem32[t0 + 4]   // value
-                                    match a0
-                                    when EV_KEY then
-                                        if a1 <u 128 then
-                                            a0 = 0          // src 0 = VirtIO-Input keyboard
-                                            a2 := a3
-                                            invoke input_post_evdev_locked
-                                        elseif a1 >=u BTN_LEFT then
-                                            if a1 <=u BTN_MIDDLE then
-                                                addr @t0, ptr_btn_cnt
-                                                t1:32 = mem32[t0]
-                                                if t1 <u 4 then
-                                                    a1 -= BTN_LEFT
-                                                    a1 += 1         // 1=left, 2=right, 3=middle
-                                                    addr @a2, ptr_btn_code
-                                                    mem8[a2 + t1] = a1
-                                                    if a3:32 ~= 0 then
-                                                        a3 = 1
-                                                    else
-                                                        a3 = 0
-                                                    end
-                                                    addr @a2, ptr_btn_down
-                                                    mem8[a2 + t1] = a3
-                                                    t1 += 1
-                                                    mem32[t0] = t1:32
-                                                end
-                                            end
-                                        end
-                                    when EV_REL then
-                                        match a1
-                                        when REL_X then
-                                            addr @t0, ptr_dx
-                                            t1:32 = mem32[t0]
-                                            t1:32 += a3:32
-                                            mem32[t0] = t1:32
-                                            addr @t0, ptr_has_rel
-                                            t1 = 1
-                                            mem32[t0] = t1:32
-                                        when REL_Y then
-                                            addr @t0, ptr_dy
-                                            t1:32 = mem32[t0]
-                                            t1:32 += a3:32
-                                            mem32[t0] = t1:32
-                                            addr @t0, ptr_has_rel
-                                            t1 = 1
-                                            mem32[t0] = t1:32
-                                        when REL_WHEEL then
-                                            addr @t0, ptr_wheel
-                                            t1:32 = mem32[t0]
-                                            t1:32 += a3:32
-                                            mem32[t0] = t1:32
-                                        end
-                                    when EV_ABS then
-                                        if a1 == ABS_X then
-                                            a0 := a3
-                                            addr @t0, vin_abs_min_x
-                                            a1:32 = mem32[t0 + vslot * 4]
-                                            addr @t0, vin_abs_max_x
-                                            a2:32 = mem32[t0 + vslot * 4]
-                                            invoke input_scale_abs
-                                            addr @t0, ptr_abs_x
-                                            mem32[t0] = r0:32
-                                            addr @t0, ptr_has_abs
-                                            t1 = 1
-                                            mem32[t0] = t1:32
-                                        elseif a1 == ABS_Y then
-                                            a0 := a3
-                                            addr @t0, vin_abs_min_y
-                                            a1:32 = mem32[t0 + vslot * 4]
-                                            addr @t0, vin_abs_max_y
-                                            a2:32 = mem32[t0 + vslot * 4]
-                                            invoke input_scale_abs
-                                            addr @t0, ptr_abs_y
-                                            mem32[t0] = r0:32
-                                            addr @t0, ptr_has_abs
-                                            t1 = 1
-                                            mem32[t0] = t1:32
-                                        end
-                                    when EV_SYN then
-                                        if a1 == SYN_REPORT then
-                                            invoke input_post_ptr_sync_locked
-                                        elseif a1 == SYN_DROPPED then
-                                            invoke ptr_reset_frame_locked
-                                            a0 = 0
-                                            a1 = 1
-                                            invoke input_inject_sat_locked
-                                        end
-                                    end
-                                end
-                            end
-                            cnt += 1
-                        end
-                        if cnt ~= 0 then
-                            t0:32 = mem32[dr + DevRec.vq + VirtqState.avail_idx]
-                            a2 = aidx
-                            a2 -= t0
-                            a2 &= 0xffff
-                            a0 := dr
-                            a1 = 0
-                            invoke virtio_vq_commit_kick
-                        end
-                    end
-                    vslot += 1
-                end
-
-                // 2. Drain x86 PS/2 i8042 keyboard FIFO (bounded to 32 bytes per poll; no-op on aarch64!)
-                addr @t0, ps2_present
-                t0:32 = mem32[t0]
-                if t0:32 ~= 0 then
-                    cnt = 0
-                    while cnt <u 32 do
-                        a0 = 0
-                        a1 = 0
-                        if_arch x86
-                            xor eax, eax
-                            in al, 0x64
-                            mov @a0:32, eax
-                            cmp al, 0xff
-                            je .ps2_gone
-                            test al, 1
-                            jz .ps2_empty
-                            in al, 0x60
-                            mov @a1:32, eax
-                            jmp .ps2_got
-                        .ps2_gone:
-                            mov @a0:32, 0xff
-                            jmp .ps2_got
-                        .ps2_empty:
-                            xor @a0:32, @a0:32
-                        .ps2_got:
-                        elseif_arch aarch64
-                            nop
-                        end
-                        if a0 == 0xff then
-                            t1 = 0
-                            addr @t0, ps2_present
-                            mem32[t0] = t1:32
-                            break
-                        end
-                        if a0 == 0 then
-                            break
-                        end
-                        cnt += 1
-                        // Handle AUX (mouse) bytes (status bit 5) as 3-byte PS/2 mouse packets
-                        t0 = a0
-                        t0 &= 0x20
-                        if t0 ~= 0 then
-                            addr @t0, ps2_aux_present
-                            t0:32 = mem32[t0]
-                            if t0:32 == 0 then
-                                continue
-                            end
-                            addr @t0, ps2_aux_idx
-                            t1:32 = mem32[t0]
-                            if t1:32 == 0 then
-                                a2 = a1
-                                a2 &= 0x08              // bit 3 must be 1 on PS/2 packet byte 0
-                                if a2 == 0 then
-                                    continue
-                                end
-                                addr @a2, ps2_aux_pkt
-                                mem8[a2 + 0] = a1
-                                t1 = 1
-                                mem32[t0] = t1:32
-                                continue
-                            elseif t1:32 == 1 then
-                                addr @a2, ps2_aux_pkt
-                                mem8[a2 + 1] = a1
-                                t1 = 2
-                                mem32[t0] = t1:32
-                                continue
-                            else
-                                addr @a2, ps2_aux_pkt
-                                mem8[a2 + 2] = a1
-                                t1 = 0
-                                mem32[t0] = t1:32
-                                dr = mem8[a2 + 0]       // packet byte 0
-                                a3 = mem8[a2 + 2]       // raw dy
-                                a2 = mem8[a2 + 1]       // raw dx
-                                t0 = dr
-                                t0 &= 0xc0              // skip motion on X/Y overflow
-                                if t0 == 0 then
-                                    t0 = dr
-                                    t0 &= 0x10          // X sign bit
-                                    if t0 ~= 0 then
-                                        movi @t0, 0xffffff00
-                                        a2 |= t0
-                                    end
-                                    t0 = dr
-                                    t0 &= 0x20          // Y sign bit
-                                    if t0 ~= 0 then
-                                        movi @t0, 0xffffff00
-                                        a3 |= t0
-                                    end
-                                    // PS/2 Y axis is up-positive -> negate for screen down-positive
-                                    t0 = 0
-                                    t0:32 -= a3:32
-                                    a3:32 := t0:32
-                                    t0 = a2
-                                    t0 |= a3
-                                    if t0:32 ~= 0 then
-                                        addr @t0, ptr_dx
-                                        t1:32 = mem32[t0]
-                                        t1:32 += a2:32
-                                        mem32[t0] = t1:32
-                                        addr @t0, ptr_dy
-                                        t1:32 = mem32[t0]
-                                        t1:32 += a3:32
-                                        mem32[t0] = t1:32
-                                        addr @t0, ptr_has_rel
-                                        t1 = 1
-                                        mem32[t0] = t1:32
-                                    end
-                                end
-                                // Decode PS/2 buttons (bits 0..2: left, right, middle)
-                                a2 = dr
-                                a2 &= 7
-                                addr @t0, ps2_aux_btn
-                                a3:32 = mem32[t0]
-                                mem32[t0] = a2:32
-                                qva = a2
-                                qva ^= a3
-                                vslot = 0
-                                while vslot <u 3 do
-                                    addr @t0, bit32_lut
-                                    t0:32 = mem32[t0 + vslot * 4]
-                                    t1 = qva
-                                    t1 &= t0
-                                    if t1 ~= 0 then
-                                        addr @a0, ptr_btn_cnt
-                                        a1:32 = mem32[a0]
-                                        if a1 <u 4 then
-                                            a3 = vslot
-                                            a3 += 1
-                                            addr @t1, ptr_btn_code
-                                            mem8[t1 + a1] = a3
-                                            t1 = a2
-                                            t1 &= t0
-                                            if t1 ~= 0 then
-                                                t1 = 1
-                                            end
-                                            addr @a3, ptr_btn_down
-                                            mem8[a3 + a1] = t1
-                                            a1 += 1
-                                            mem32[a0] = a1:32
-                                        end
-                                    end
-                                    vslot += 1
-                                end
-                                invoke input_post_ptr_sync_locked
-                                continue
-                            end
-                        end
-                        // Swallow remaining bytes of 6-byte Pause (0xE1) sequence
-                        addr @t0, ps2_e1_rem
-                        t1:32 = mem32[t0]
-                        if t1:32 ~= 0 then
-                            t1:32 -= 1
-                            mem32[t0] = t1:32
-                            continue
-                        end
-                        match a1
-                        when 0xe1 then
-                            t1 = 5
-                            mem32[t0] = t1:32
-                            continue
-                        when 0xe0 then
-                            t1 = 1
-                            addr @t0, ps2_e0
-                            mem32[t0] = t1:32
-                            continue
-                        when 0x00, 0xfa, 0xfe, 0xaa, 0xff then
-                            continue
-                        end
-                        // Decode make/break
-                        a2 = 1                          // DOWN
-                        t0 = a1
-                        t0 &= 0x80
-                        if t0 ~= 0 then
-                            a2 = 0                      // UP
-                            a1 &= 0x7f
-                        end
-                        addr @t0, ps2_e0
-                        t1:32 = mem32[t0]
-                        if t1:32 ~= 0 then
-                            t1 = 0
-                            mem32[t0] = t1:32
-                            // Drop fake-shift sequences (E0 2A / E0 36) so Shift never sticks!
-                            if a1 <u 0x60 then
-                                addr @t0, ps2_e0_to_evdev_tbl
-                                t1 = mem8[t0 + a1]
-                                if t1 ~= 0 then
-                                    a0 = 1              // src 1 = PS/2 i8042
-                                    a1 := t1
-                                    invoke input_post_evdev_locked
-                                end
-                            end
-                        else
-                            if a1 >=u 1 then
-                                if a1 <=u 0x58 then
-                                    a0 = 1              // src 1 = PS/2 i8042
-                                    invoke input_post_evdev_locked
-                                end
-                            end
-                        end
-                    end
-                end
-
-                // 3. Drain bare-metal xHCI USB 3.0 HID Boot Keyboard & Boot Mouse reports (bounded to 16 per poll)
-                addr @t0, xhci_online
-                t0:32 = mem32[t0]
-                if t0:32 ~= 0 then
-                    addr @t0, hw_drivers_ptr
-                    t0 = mem64[t0]
-                    if t0 ~= 0 then
-                        dr = mem64[t0 + lt.HwDriversTable.xhci_poll_report]
-                        if dr ~= 0 then
-                            cnt = 0
-                            while cnt <u 16 do
-                                addr @a0, xhci_rep_buf
-                                t0 := dr
-                                invoke_ind @t0 // advise:contract lt.cb_hw_xhci_poll_fn
-                                if r0 == 0 then
-                                    break
-                                end
-                                if r0 == 1 then
-                                    // 8-byte USB HID Boot Keyboard report: byte0=mods, byte2..7=6 usages
-                                    addr @qva, xhci_rep_buf
-                                    t0 = mem8[qva + 2]
-                                    if t0 ~= 1 then         // ignore Phantom/RollOver (0x01)
-                                        // Diff modifier bits 0..7 -> HID 0xE0..0xE7
-                                        vslot = 0
-                                        while vslot <u 8 do
-                                            addr @t0, bit32_lut
-                                            t1:32 = mem32[t0 + vslot * 4]
-                                            a0 = mem8[qva + 0]
-                                            addr @a1, xhci_prev_kbd
-                                            a1 = mem8[a1 + 0]
-                                            a2 = a0
-                                            a2 ^= a1
-                                            a2 &= t1
-                                            if a2 ~= 0 then
-                                                a2 = a0
-                                                a2 &= t1
-                                                if a2 ~= 0 then
-                                                    a2 = 1
-                                                end
-                                                a0 = 2      // src 2 = xHCI USB HID
-                                                a1 = vslot
-                                                a1 += 0xe0
-                                                invoke input_post_hid_locked
-                                            end
-                                            vslot += 1
-                                        end
-                                        // Emit key-ups for usages present in prev[2..7] but absent from rep[2..7]
-                                        vslot = 2
-                                        while vslot <u 8 do
-                                            addr @t0, xhci_prev_kbd
-                                            a1 = mem8[t0 + vslot]
-                                            if a1 >=u 4 then
-                                                if a1 <u 224 then
-                                                    a3 = 0
-                                                    aidx = 2
-                                                    while aidx <u 8 do
-                                                        t1 = mem8[qva + aidx]
-                                                        if t1 == a1 then
-                                                            a3 = 1
-                                                            break
-                                                        end
-                                                        aidx += 1
-                                                    end
-                                                    if a3 == 0 then
-                                                        a0 = 2
-                                                        a2 = 0
-                                                        invoke input_post_hid_locked
-                                                    end
-                                                end
-                                            end
-                                            vslot += 1
-                                        end
-                                        // Emit key-downs for usages present in rep[2..7] but absent from prev[2..7]
-                                        vslot = 2
-                                        while vslot <u 8 do
-                                            a1 = mem8[qva + vslot]
-                                            if a1 >=u 4 then
-                                                if a1 <u 224 then
-                                                    addr @t0, xhci_prev_kbd
-                                                    a3 = 0
-                                                    aidx = 2
-                                                    while aidx <u 8 do
-                                                        t1 = mem8[t0 + aidx]
-                                                        if t1 == a1 then
-                                                            a3 = 1
-                                                            break
-                                                        end
-                                                        aidx += 1
-                                                    end
-                                                    if a3 == 0 then
-                                                        a0 = 2
-                                                        a2 = 1
-                                                        invoke input_post_hid_locked
-                                                    end
-                                                end
-                                            end
-                                            vslot += 1
-                                        end
-                                        t0 = mem64[qva]
-                                        addr @t1, xhci_prev_kbd
-                                        mem64[t1] = t0
-                                    end
-                                elseif r0 == 2 then
-                                    // 4-byte USB HID Boot Mouse report: byte0=btns, byte1=dx, byte2=dy, byte3=wheel
-                                    addr @qva, xhci_rep_buf
-                                    a1 = mem8[qva + 1]
-                                    if a1 >=u 128 then
-                                        movi @t0, 0xffffff00
-                                        a1 |= t0
-                                    end
-                                    a2 = mem8[qva + 2]
-                                    if a2 >=u 128 then
-                                        movi @t0, 0xffffff00
-                                        a2 |= t0
-                                    end
-                                    a3 = mem8[qva + 3]
-                                    if a3 >=u 128 then
-                                        movi @t0, 0xffffff00
-                                        a3 |= t0
-                                    end
-                                    t0 = a1
-                                    t0 |= a2
-                                    if t0:32 ~= 0 then
-                                        addr @t0, ptr_dx
-                                        t1:32 = mem32[t0]
-                                        t1:32 += a1:32
-                                        mem32[t0] = t1:32
-                                        addr @t0, ptr_dy
-                                        t1:32 = mem32[t0]
-                                        t1:32 += a2:32
-                                        mem32[t0] = t1:32
-                                        addr @t0, ptr_has_rel
-                                        t1 = 1
-                                        mem32[t0] = t1:32
-                                    end
-                                    if a3:32 ~= 0 then
-                                        addr @t0, ptr_wheel
-                                        t1:32 = mem32[t0]
-                                        t1:32 += a3:32
-                                        mem32[t0] = t1:32
-                                    end
-                                    // Diff mouse buttons (bits 0..2: left, right, middle)
-                                    a2 = mem8[qva + 0]
-                                    a2 &= 7
-                                    addr @t0, xhci_prev_btn
-                                    a3:32 = mem32[t0]
-                                    mem32[t0] = a2:32
-                                    aidx = a2
-                                    aidx ^= a3
-                                    vslot = 0
-                                    while vslot <u 3 do
-                                        addr @t0, bit32_lut
-                                        t0:32 = mem32[t0 + vslot * 4]
-                                        t1 = aidx
-                                        t1 &= t0
-                                        if t1 ~= 0 then
-                                            addr @a0, ptr_btn_cnt
-                                            a1:32 = mem32[a0]
-                                            if a1 <u 4 then
-                                                a3 = vslot
-                                                a3 += 1
-                                                addr @t1, ptr_btn_code
-                                                mem8[t1 + a1] = a3
-                                                t1 = a2
-                                                t1 &= t0
-                                                if t1 ~= 0 then
-                                                    t1 = 1
-                                                end
-                                                addr @a3, ptr_btn_down
-                                                mem8[a3 + a1] = t1
-                                                a1 += 1
-                                                mem32[a0] = a1:32
-                                            end
-                                        end
-                                        vslot += 1
-                                    end
-                                    invoke input_post_ptr_sync_locked
-                                end
-                                cnt += 1
-                            end
-                        end
-                    end
-                end
-            end
-            ret
-        end
-
-    // input_inject_sat_locked(arg0=hid_usage, arg1=dropped_cnt) -> ret0=new_epoch
-    align 4
-    contract input_inject_sat_locked
-        inputs    abi.arg0, abi.arg1
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 48
-        stack_net 0
-    end
-    input_inject_sat_locked:
-        do
-            let usage @ abi.arg0, dcnt @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-            // Set authoritative key-down bit in 224-bit key_bitmap_words[0..6] (0 lost key-ups!)
-            if usage <u 224 then
-                t0 = usage
-                t0 >>= 5                                // word idx 0..6
-                t1 = usage
-                t1 &= 31                                // bit idx
-                addr @a2, bit32_lut
-                a2:32 = mem32[a2 + t1 * 4]
-                addr @t1, in_key_bitmap
-                r0:32 = mem32[t1 + t0 * 4]
-                r0:32 |= a2:32
-                mem32[t1 + t0 * 4] = r0:32
-            end
-            addr @t0, in_epoch
-            r0 = mem64[t0]
-            r0 += 1
-            mem64[t0] = r0
-            addr @t0, in_dropped
-            t1:32 = mem32[t0]
-            t1:32 += dcnt:32
-            mem32[t0] = t1:32
-            t1 = 1
-            addr @t0, in_paused
-            mem32[t0] = t1:32
-            addr @t0, in_ovf_pending
-            mem32[t0] = t1:32
-            frame save abi.lr, align 16
-                invoke input_enqueue_ovf_locked
-                addr @t0, in_epoch
-                r0 = mem64[t0]
-            end
-            ret
-        end
-
-    // input_build_snapshot_locked(arg0=dst_48b, arg1=ack_epoch) -> ret0=epoch
-    // Peek-only builder; post-copyout ack is handled by input_ack_snapshot_locked!
-    align 4
-    contract input_build_snapshot_locked
-        inputs    abi.arg0, abi.arg1
-        outputs   abi.ret0
-        clobbers  abi.arg0, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 0
-        stack_net 0
-    end
-    input_build_snapshot_locked:
-        do
-            let dst @ abi.arg0, ack @ abi.arg1, i @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
-            addr @t0, in_epoch
-            t1 = mem64[t0]
-            mem64[dst + devt.InputOverflowSnapshot.epoch] = t1
-            addr @t0, in_dropped
-            t1:32 = mem32[t0]
-            mem32[dst + devt.InputOverflowSnapshot.dropped_count] = t1:32
-            addr @t0, in_btn_mask
-            t1:32 = mem32[t0]
-            mem32[dst + devt.InputOverflowSnapshot.btn_mask] = t1:32
-            addr @t0, in_mods
-            t1:32 = mem32[t0]
-            mem32[dst + devt.InputOverflowSnapshot.mods] = t1:32
-            i = 0
-            addr @t0, in_key_bitmap
-            dst += devt.InputOverflowSnapshot.key_bitmap_words
-            while i <u 7 do
-                t1:32 = mem32[t0 + i * 4]
-                mem32[dst + i * 4] = t1:32
-                i += 1
-            end
-            addr @t0, in_epoch
-            r0 = mem64[t0]
-            ret
-        end
-
-    // =========================================================================
     // Modern VirtIO-Net 1.x NetQueue (IO_OP_NET_TX on Q1, Async IO_OP_NET_RX on Q0)
     // =========================================================================
 
@@ -12259,7 +9254,7 @@ end
                     goto .tx_post_r0
                 end
                 mem64[stack + frame.dr_s] = r0
-                t1:32 = mem32[r0 + DevRec.kind]
+                t1:32 = mem32[r0 + lt.DevRec.kind]
                 if t1:32 ~= devt.DEV_KIND_NET then
                     r0 = err.ERR_UNSUPPORTED
                     goto .tx_post_r0
@@ -12344,7 +9339,7 @@ end
 
                 // ---- IO_OP_NET_TX: Dispatch to Intel e1000e or VirtIO-Net Q1 ----
                 t0 = mem64[stack + frame.dr_s]
-                t1:32 = mem32[t0 + DevRec.backend]
+                t1:32 = mem32[t0 + lt.DevRec.backend]
                 if t1:32 == NET_BACKEND_E1000E then
                     addr @t0, hw_drivers_ptr
                     t0 = mem64[t0]
@@ -12366,7 +9361,7 @@ end
                 end
 
                 // Zero 12-byte virtio_net_hdr at scratch_va[0..16) and clean to PoC for non-coherent ARM64 DMA
-                t1 = mem64[t0 + DevRec.scratch_va]
+                t1 = mem64[t0 + lt.DevRec.scratch_va]
                 a0 = 0
                 mem64[t1 + 0] = a0
                 mem64[t1 + 8] = a0
@@ -12377,9 +9372,9 @@ end
                 t0 = mem64[stack + frame.dr_s]
 
                 // desc[0]: 12B virtio_net_hdr, desc[1]: Ethernet frame in DmaBuf (Q1 = vq[1])
-                a0 = mem64[t0 + DevRec.vq + VirtqState.SIZE + VirtqState.va]
+                a0 = mem64[t0 + lt.DevRec.vq + lt.VirtqState.SIZE + lt.VirtqState.va]
                 a1 = 0
-                a2 = mem64[t0 + DevRec.scratch_pa]
+                a2 = mem64[t0 + lt.DevRec.scratch_pa]
                 a3 = 12
                 a4 = VIRTQ_DESC_F_NEXT
                 a5 = 1
@@ -12455,7 +9450,7 @@ end
 
                         // For Intel e1000e, dev_poll_all_body drains hardware RX ring into this slot!
                         a1 = mem64[stack + frame.dr_s]
-                        a2:32 = mem32[a1 + DevRec.backend]
+                        a2:32 = mem32[a1 + lt.DevRec.backend]
                         if a2:32 == NET_BACKEND_E1000E then
                             a0 = mem64[stack + frame.saved]
                             invoke dev_lock_release
@@ -12467,10 +9462,10 @@ end
                         a4 = a0
                         a4 <<= 4
                         t0 = mem64[stack + frame.dr_s]
-                        a2 = mem64[t0 + DevRec.scratch_pa]
+                        a2 = mem64[t0 + lt.DevRec.scratch_pa]
                         a2 += 0x100
                         a2 += a4
-                        a0 = mem64[t0 + DevRec.vq + VirtqState.va]
+                        a0 = mem64[t0 + lt.DevRec.vq + lt.VirtqState.va]
                         a1 := t1
                         a3 = 12
                         a4 = VIRTQ_DESC_F_NEXT | VIRTQ_DESC_F_WRITE

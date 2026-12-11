@@ -36,6 +36,8 @@ import "l3/smp_stress.asm" as smp_core
 import "l3/core.asm" as core_mod
 import "l4/initrd.asm" as initrd_mod
 import "l4/devices.asm" as devices_mod
+import "l4/display.asm" as display_mod
+import "l4/input.asm" as input_mod
 import "l4/nvme.asm" as nvme_mod
 import "l4/xhci.asm" as xhci_mod
 import "l4/e1000e.asm" as e1000e_mod
@@ -101,6 +103,8 @@ emit ktest_mod.text
 emit sys_mod.text
 emit initrd_mod.text
 emit devices_mod.text
+emit display_mod.text
+emit input_mod.text
 emit nvme_mod.text
 emit xhci_mod.text
 emit e1000e_mod.text
@@ -142,6 +146,8 @@ emit kmain_mod.rodata
 emit ktest_mod.rodata
 emit sys_mod.rodata
 emit devices_mod.rodata
+emit display_mod.rodata
+emit input_mod.rodata
 emit xhci_mod.rodata
 emit std_crc.rodata
 emit serial.rodata
@@ -176,6 +182,8 @@ emit smp_core.bss
 emit core_mod.bss
 emit initrd_mod.bss
 emit devices_mod.bss
+emit display_mod.bss
+emit input_mod.bss
 emit nvme_mod.bss
 emit xhci_mod.bss
 emit e1000e_mod.bss

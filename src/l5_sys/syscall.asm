@@ -13,6 +13,8 @@ import "l1/uaccess.asm" as uacc
 import "l1/rtc_rng.asm" as rtc_rng
 import "l3/core.asm" as core
 import "l4/devices.asm" as dev
+import "l4/display.asm" as disp
+import "l4/input.asm" as inp
 import "l4/nvme.asm" as nvme
 import "l4/xhci.asm" as xhci
 import "l4/e1000e.asm" as e1000e
@@ -43,10 +45,38 @@ hw_drivers_tbl:
     qword e1000e.e1000e_tx          // advise:callback lt.cb_hw_e1000e_tx_fn
     qword e1000e.e1000e_rx_pop      // advise:callback lt.cb_hw_e1000e_rx_fn
     qword e1000e.e1000e_handle_irq  // advise:callback lt.cb_hw_e1000e_irq_fn
+dev_bus_tbl:
+    qword dev.dev_lock_take              // advise:callback lt.cb_bus_lock_take_fn
+    qword dev.dev_lock_release           // advise:callback lt.cb_bus_lock_release_fn
+    qword dev.dev_resolve_session_locked // advise:callback lt.cb_bus_resolve_sess_fn
+    qword dev.port_post_completion_ev    // advise:callback lt.cb_bus_port_post_fn
+    qword dev.virtio_desc_set            // advise:callback lt.cb_bus_virtio_desc_fn
+    qword dev.virtio_vq_kick_and_wait    // advise:callback lt.cb_bus_virtio_kaw_fn
+    qword dev.virtio_vq_pop_used         // advise:callback lt.cb_bus_virtio_pop_fn
+    qword dev.virtio_vq_commit_kick      // advise:callback lt.cb_bus_virtio_kick_fn
+    qword xhci.xhci_poll_report          // advise:callback lt.cb_hw_xhci_poll_fn
+display_tbl:
+    qword disp.disp_gop_init             // advise:callback lt.cb_disp_gop_init_fn
+    qword disp.disp_gpu_probe_locked     // advise:callback lt.cb_disp_gpu_probe_fn
+    qword disp.disp_import_backing_locked // advise:callback lt.cb_disp_import_fn
+    qword disp.disp_modeset_locked       // advise:callback lt.cb_disp_modeset_fn
+    qword disp.disp_submit_present       // advise:callback lt.cb_disp_present_fn
+    qword disp.disp_teardown_proc_locked // advise:callback lt.cb_disp_teardown_fn
+    qword disp.disp_gpu_reset_state_locked // advise:callback lt.cb_disp_reset_fn
+input_tbl:
+    qword inp.input_ps2_init             // advise:callback lt.cb_in_ps2_init_fn
+    qword inp.input_virtio_classify      // advise:callback lt.cb_in_vclassify_fn
+    qword inp.input_virtio_register      // advise:callback lt.cb_in_vregister_fn
+    qword inp.input_poll_locked          // advise:callback lt.cb_in_poll_fn
+    qword inp.input_inject_sat_locked    // advise:callback lt.cb_in_sat_fn
+    qword inp.input_build_snapshot_locked // advise:callback lt.cb_in_snap_fn
+    qword inp.input_ack_snapshot_locked  // advise:callback lt.cb_in_ack_fn
+    qword inp.input_peek_ring_locked     // advise:callback lt.cb_in_peek_fn
+    qword inp.input_advance_tail_locked  // advise:callback lt.cb_in_adv_fn
 end
 
 region text
-    // syscall_install_callbacks() — register verified TrapCallbacks, DevCallbacks & HwDriversTable
+    // syscall_install_callbacks() — register verified TrapCallbacks, DevCallbacks, HwDriversTable, DisplayTable & InputTable
     align 4
     contract syscall_install_callbacks
         inputs    none
@@ -65,6 +95,14 @@ region text
                 invoke core.core_set_dev_callbacks
                 addr @a0, hw_drivers_tbl
                 invoke dev.dev_set_hw_drivers
+                addr @a0, dev_bus_tbl
+                invoke disp.disp_set_bus
+                addr @a0, dev_bus_tbl
+                invoke inp.input_set_bus
+                addr @a0, display_tbl
+                invoke dev.dev_set_display
+                addr @a0, input_tbl
+                invoke dev.dev_set_input
             end
             ret
         end
