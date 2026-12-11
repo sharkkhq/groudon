@@ -5,6 +5,7 @@ DEV_KIND_RNG                 = 3
 DEV_KIND_DISPLAY             = 4
 DEV_KIND_INPUT               = 5
 DEV_KIND_PCI_RAW             = 6
+DEV_KIND_TELEMETRY           = 7
 DEV_OP_MODESET_TEST             = 0x01
 DEV_OP_MODESET_COMMIT           = 0x02
 DEV_OP_PRESENT_IMPORT_BACKING   = 0x03
@@ -27,6 +28,9 @@ DEV_OP_DMABUF_IOVA           = 0x25         // arg0 = dmabuf_h, arg1 = page_inde
 DEV_OP_PCI_CLAIM_RAW         = 0x26         // detach kernel driver on BDF, quiesce/reset & claim exclusive raw ownership
 DEV_OP_PCI_MAP_BAR_RANGE     = 0x27         // arg0 = bar_idx | (flags << 8), arg1 = page-aligned offset, arg2 = page-aligned len -> (vmo_handle, OK)
 DEV_OP_DMABUF_GET_SG         = 0x28         // arg0 = dmabuf_h, arg1 = user_out_va, arg2 = max_entries -> (entry_count, OK)
+DEV_OP_TELEM_SYSTEM          = 0x30         // arg0 = user_buf_va, arg1 = cap -> (bytes_written, OK); requires RIGHT_INSPECT
+DEV_OP_TELEM_PROCS           = 0x31         // arg0 = user_buf_va, arg1 = max_procs -> (proc_count, OK); requires RIGHT_INSPECT
+DEV_OP_TELEM_CPUS            = 0x32         // arg0 = user_buf_va, arg1 = max_cpus -> (cpu_count_written, OK); requires RIGHT_INSPECT
 DEV_OP_FI_WEDGE              = 0x80         // arg: 0=off, 1=slow, 2=permanent (B5)
 // 0x81 retired (legacy in-kernel FI_GFS_CUT removed)
 DEV_OP_FI_INPUT_SAT          = 0x82         // arg: saturate input ring (B1)
@@ -171,3 +175,59 @@ struct DmaSgEntry, layout=c
     len:              u64                   // +0x08 contiguous byte length
 end
 assert DmaSgEntry.SIZE == 16
+
+// ---- Read-Only System Telemetry Wire Structs (DEV_KIND_TELEMETRY) ----
+TELEM_MAX_PROCS              = 64
+PROC_STAT_F_RUNNING          = 1 << 0       // at least one thread currently RUNNING or RUNNABLE
+
+struct CpuTelemetry, layout=c
+    busy_ns:          u64                   // +0x00 cumulative non-idle CPU time (ns)
+    switches:         u64                   // +0x08 cumulative context switches on this CPU
+    syscalls:         u64                   // +0x10 cumulative syscalls dispatched on this CPU
+    irqs:             u64                   // +0x18 cumulative hardware IRQs serviced on this CPU
+end
+assert CpuTelemetry.SIZE == 32
+
+struct SysTelemetry, layout=c
+    uptime_ns:        u64                   // +0x00 monotonic uptime (ns)
+    cpu_count:        u32                   // +0x08 online logical CPUs (dynamically queried via DEV_OP_TELEM_CPUS)
+    arch_id:          u32                   // +0x0C 1=x86_64, 2=aarch64
+    mem_total_pages:  u64                   // +0x10 usable physical 4 KiB frames
+    mem_free_pages:   u64                   // +0x18 buddy + per-CPU magazine free frames
+    mem_admiss_pages: u64                   // +0x20 admissible free frames (excl. kernel reserve)
+    mem_user_bytes:   u64                   // +0x28 summed JobObj.mem_committed across live jobs
+    mem_vmo_bytes:    u64                   // +0x30 summed VmObjRec.size_bytes across live VMOs
+    proc_count:       u32                   // +0x38 active PROC_ALIVE count
+    thread_count:     u32                   // +0x3C live non-idle threads
+    runnable_threads: u32                   // +0x40 RUNNING + RUNNABLE threads
+    blocked_threads:  u32                   // +0x44 BLOCKED threads
+    job_count:        u32                   // +0x48 active Jobs
+    vmo_count:        u32                   // +0x4C active VmObjs
+    handle_count:     u32                   // +0x50 open handles across all live Procs
+    iommu_flags:      u32                   // +0x54 PLAT_F_IOMMU_* bitmask
+    ctx_switches:     u64                   // +0x58 total kernel context switches (summed from per-CPU SeqLocks)
+    syscalls_total:   u64                   // +0x60 total syscalls dispatched (summed from per-CPU SeqLocks)
+    irqs_total:       u64                   // +0x68 total hardware IRQs serviced (summed from per-CPU SeqLocks)
+    blk_read_bytes:   u64                   // +0x70 total kernel block bytes read
+    blk_write_bytes:  u64                   // +0x78 total kernel block bytes written
+    blk_ops:          u64                   // +0x80 total kernel block I/O requests completed
+    net_rx_bytes:     u64                   // +0x88 total kernel NIC bytes received
+    net_tx_bytes:     u64                   // +0x90 total kernel NIC bytes transmitted
+    net_rx_pkts:      u64                   // +0x98 total kernel NIC packets received
+    net_tx_pkts:      u64                   // +0xA0 total kernel NIC packets transmitted
+end
+assert SysTelemetry.SIZE == 168
+
+struct ProcTelemetry, layout=c
+    pid:              u64                   // +0x00 ProcObj.id
+    job_id:           u64                   // +0x08 owning JobObj.id
+    cpu_ns:           u64                   // +0x10 summed ThreadObj.cpu_ns for this Proc
+    mem_bytes:        u64                   // +0x18 resident/mapped VMA bytes in VmSpace
+    job_mem_limit:    u64                   // +0x20 owning JobObj.mem_limit (0 = unlimited)
+    vma_count:        u32                   // +0x28 active VMA mappings in VmSpace
+    threads:          u32                   // +0x2C live threads in this Proc
+    handles:          u32                   // +0x30 occupied handle slots in this Proc
+    state_flags:      u32                   // +0x34 PROC_STAT_F_* | (ProcObj.state << 8)
+    name:             u8[32]                // +0x38 NUL-terminated ProcObj.name
+end
+assert ProcTelemetry.SIZE == 88

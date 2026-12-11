@@ -125,6 +125,7 @@ str_init_lua:   byte "startup.lua", 0
 str_clock_gex:  byte "clock.exe", 0
 str_kahlua_gex: byte "lua.exe", 0
 str_ray_gex:    byte "emerald.exe", 0
+str_shell_gex:  byte "shell.exe", 0
 msg_k_agent:    byte "[overseer] AI helper ready (no file or screen access)\n", 0
 msg_k_netd:     byte "[overseer] network ready\n", 0
 msg_k_ray:      byte "[overseer] desktop session ready\n", 0
@@ -149,7 +150,7 @@ end
 region bss, write, nobits, align=16
     quota_buf:  reserve u8[st.JobQuotaDesc.SIZE]
     desc_buf:   reserve u8[st.ProcSpawnDesc.SIZE]
-    grants_buf: reserve u8[8 * st.HandleGrant.SIZE]
+    grants_buf: reserve u8[12 * st.HandleGrant.SIZE]
     frec1_buf:  reserve u8[64]
     frec2_buf:  reserve u8[64]
     digit_buf:  reserve u8[8]
@@ -252,6 +253,7 @@ region bss, write, nobits, align=16
     k_rng_buf:      reserve u8[64]
     k_disp_dev_h:   reserve u64
     k_in_dev_h:     reserve u64
+    k_telem_dev_h:  reserve u64
     k_ray_img_h:    reserve u64
     k_ray_job_h:    reserve u64
     k_ray_proc_h:   reserve u64
@@ -5437,8 +5439,11 @@ _start:
                 t1 = 0
                 mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
                 mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
+                addr @t1, str_netd_gex
                 mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
+                t1 = 11
                 mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
+                t1 = 0
                 mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
 
                 a0 = sc.SYS_PROC_SPAWN
@@ -6338,8 +6343,11 @@ _start:
                 t1 = 0
                 mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
                 mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
+                addr @t1, str_clock_gex
                 mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
+                t1 = 9
                 mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
+                t1 = 0
                 mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
 
                 a0 = sc.SYS_PROC_SPAWN
@@ -7012,8 +7020,11 @@ _start:
                 t1 = 0
                 mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
                 mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
+                addr @t1, str_storage_gex
                 mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
+                t1 = 11
                 mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
+                t1 = 0
                 mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
 
                 a0 = sc.SYS_PROC_SPAWN
@@ -7213,8 +7224,11 @@ _start:
                 t1 = 0
                 mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
                 mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
+                addr @t1, str_clock_gex
                 mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
+                t1 = 9
                 mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
+                t1 = 0
                 mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
 
                 a0 = sc.SYS_PROC_SPAWN
@@ -8710,6 +8724,8 @@ _start:
                 mem64[t0] = t1
                 addr @t0, k_in_dev_h
                 mem64[t0] = t1
+                addr @t0, k_telem_dev_h
+                mem64[t0] = t1
                 addr @t0, k_ray_img_h
                 mem64[t0] = t1
                 addr @t0, k_ray_job_h
@@ -8849,6 +8865,16 @@ _start:
                 invoke usys.u_syscall5
                 if r1 == err.OK then
                     addr @t0, k_in_dev_h
+                    mem64[t0] = r0
+                end
+
+                // Open read-only system telemetry DEV_KIND_TELEMETRY ONCE (granted to emerald.exe as Slot 10!)
+                a0 = sc.SYS_DEV_OPEN
+                a1 = devt.DEV_KIND_TELEMETRY
+                a2 = 0
+                invoke usys.u_syscall5
+                if r1 == err.OK then
+                    addr @t0, k_telem_dev_h
                     mem64[t0] = r0
                 end
 
@@ -9258,8 +9284,11 @@ _start:
                     t1 = 0
                     mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
                     mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
+                    addr @t1, str_agent_gex
                     mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
+                    t1 = 9
                     mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
+                    t1 = 0
                     mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
 
                     a0 = sc.SYS_PROC_SPAWN
@@ -9505,6 +9534,21 @@ _start:
                             r_d += 1
                         end
 
+                        addr @a0, k_telem_dev_h
+                        t1 = mem64[a0]
+                        if t1 ~= 0 then
+                            t0 += st.HandleGrant.SIZE
+                            mem64[t0 + st.HandleGrant.src_handle] = t1
+                            t1 = 10
+                            mem32[t0 + st.HandleGrant.dst_slot] = t1:32
+                            movi @t1, typ.RIGHT_INSPECT | typ.RIGHT_DUP | typ.RIGHT_TRANSFER
+                            mem32[t0 + st.HandleGrant.rights_mask] = t1:32
+                            t1 = 0
+                            mem32[t0 + st.HandleGrant.flags] = t1:32
+                            mem32[t0 + st.HandleGrant.pad] = t1:32
+                            r_d += 1
+                        end
+
                         addr @t0, desc_buf
                         addr @t1, grants_buf
                         mem64[t0 + st.ProcSpawnDesc.grants_ptr] = t1
@@ -9517,8 +9561,11 @@ _start:
                         t1 = 0
                         mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
                         mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
+                        addr @t1, str_ray_gex
                         mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
+                        t1 = 11
                         mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
+                        t1 = 0
                         mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
 
                         a0 = sc.SYS_PROC_SPAWN
@@ -9759,8 +9806,11 @@ _start:
                 t1 = 0
                 mem64[t0 + st.ProcSpawnDesc.bootstrap_vmo] = t1
                 mem64[t0 + st.ProcSpawnDesc.exception_port] = t1
+                addr @t1, str_shell_gex
                 mem64[t0 + st.ProcSpawnDesc.name_ptr] = t1
+                t1 = 9
                 mem32[t0 + st.ProcSpawnDesc.name_len] = t1:32
+                t1 = 0
                 mem32[t0 + st.ProcSpawnDesc.pad] = t1:32
 
                 a0 = sc.SYS_PROC_SPAWN

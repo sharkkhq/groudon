@@ -13,7 +13,9 @@ import "l0/lock_types.asm" as lt
 import "l0/sys_types.asm" as st
 import "l0/ipc_types.asm" as ipc
 import "l0/dev_types.asm" as devt
+import "l0/platform_types.asm" as pt
 import "l1/mmio.asm" as mmio
+import "l1/platform.asm" as plat
 import "l1/cpu.asm" as cpu_hal
 import "l1/traps.asm" as traps
 import "l1/timer.asm" as timer
@@ -29,6 +31,7 @@ import "l2/syspage.asm" as sysp
 import "l2/port_ring_math.asm" as rmath
 
 if_arch x86
+    CORE_ARCH_ID      = 1
     CORE_EXE_ARCH     = gex_abi.EXE_ARCH_X64
     CORE_TLB_VEC      = tt.VEC_TLB_SHOOTDOWN_X64
     CORE_RESCHED_VEC  = tt.VEC_RESCHED_X64
@@ -37,6 +40,7 @@ if_arch x86
     CORE_HUGE_MASK    = 0x80
     CORE_HUGE_VAL     = 0x80
 elseif_arch aarch64
+    CORE_ARCH_ID      = 2
     CORE_EXE_ARCH     = gex_abi.EXE_ARCH_ARM64
     CORE_TLB_VEC      = tt.SGI_TLB_SHOOTDOWN_A64
     CORE_RESCHED_VEC  = tt.SGI_RESCHED_A64
@@ -98,7 +102,20 @@ struct PortRingState, layout=c
 end
 assert PortRingState.SIZE == 64
 
-region bss, nobits, align=16
+// Cache-line-padded per-CPU lock-free SeqLock telemetry (64B, zero false sharing)
+struct CpuTelemLine, layout=c
+    seq:      u32                           // +0x00 odd = writer active, even = consistent snapshot
+    _pad0:    u32                           // +0x04
+    busy_ns:  u64                           // +0x08
+    switches: u64                           // +0x10
+    syscalls: u64                           // +0x18
+    irqs:     u64                           // +0x20
+    _pad1:    u8[24]                        // +0x28 full 64B cache line (zero false sharing!)
+end
+assert CpuTelemLine.SIZE == 64
+assert CpuTelemLine.seq == 0
+
+region bss, nobits, align=64
     core_lock:          reserve u8[lt.SpinLock.SIZE]
     ipc_lock:           reserve u8[lt.SpinLock.SIZE]
     futex_lock:         reserve u8[lt.SpinLock.SIZE]
@@ -129,6 +146,8 @@ region bss, nobits, align=16
     cpu_cur_tid:        reserve u32[CORE_MAX_CPUS]
     cpu_last_ts:        reserve u64[CORE_MAX_CPUS]
     cpu_sched_irq:      reserve u64[CORE_MAX_CPUS]
+    align 64
+    cpu_telem:          reserve u8[CORE_MAX_CPUS * CpuTelemLine.SIZE]
 
     jobs_pool:          reserve u8[st.MAX_JOBS * st.JobObj.SIZE]
     procs_pool:         reserve u8[st.MAX_PROCS * st.ProcObj.SIZE]
@@ -2731,6 +2750,32 @@ end
                             t0 = mem64[a0 + st.ThreadObj.cpu_ns]
                             t0 += a1
                             mem64[a0 + st.ThreadObj.cpu_ns] = t0
+                            addr @t0, cpu_idle_tid
+                            t0:32 = mem32[t0 + cid * 4]
+                            if prev_tid:32 ~= t0:32 then
+                                if cid <u CORE_MAX_CPUS then
+                                    addr @a2, cpu_telem
+                                    t0 = cid
+                                    t0 <<= 6                    // * CpuTelemLine.SIZE (64)
+                                    a2 += t0
+                                    a3:32 = mem32[a2 + CpuTelemLine.seq]
+                                    a3:32 += 1
+                                    mem32[a2 + CpuTelemLine.seq] = a3:32
+                                    if_arch aarch64
+                                        dmb ishst
+                                    elseif_arch x86
+                                    end
+                                    t1 = mem64[a2 + CpuTelemLine.busy_ns]
+                                    t1 += a1
+                                    mem64[a2 + CpuTelemLine.busy_ns] = t1
+                                    a3:32 += 1
+                                    if_arch aarch64
+                                        stlr @a3:32, [@a2]
+                                    elseif_arch x86
+                                        mov dword [@a2], @a3:32
+                                    end
+                                end
+                            end
                             t0 = mem64[a0 + st.ThreadObj.vruntime]
                             t0 += a1
                             mem64[a0 + st.ThreadObj.vruntime] = t0
@@ -2996,6 +3041,30 @@ end
                     a0 = mem64[stack + frame.saved_irq]
                     invoke core_sched_finish_switch
                     goto .done
+                end
+
+                // Record real per-CPU context switch count via lock-free SeqLock (IRQs masked under sched_lock)
+                if cid <u CORE_MAX_CPUS then
+                    addr @a0, cpu_telem
+                    t0 = cid
+                    t0 <<= 6                            // * CpuTelemLine.SIZE (64)
+                    a0 += t0
+                    a1:32 = mem32[a0 + CpuTelemLine.seq]
+                    a1:32 += 1
+                    mem32[a0 + CpuTelemLine.seq] = a1:32
+                    if_arch aarch64
+                        dmb ishst
+                    elseif_arch x86
+                    end
+                    t1 = mem64[a0 + CpuTelemLine.switches]
+                    t1 += 1
+                    mem64[a0 + CpuTelemLine.switches] = t1
+                    a1:32 += 1
+                    if_arch aarch64
+                        stlr @a1:32, [@a0]
+                    elseif_arch x86
+                        mov dword [@a0], @a1:32
+                    end
                 end
 
                 // 4. Mark prev off-CPU and next on-CPU under sched_lock (held across sched_switch_ctx!)
@@ -4379,6 +4448,33 @@ end
                 mem32[t0 + st.ProcObj.pad0] = a1:32     // exec_reaped = 0
                 a1 = 2                                  // 1 alive ref + 1 self Slot 0 handle!
                 mem32[t0 + st.ProcObj.ref_count] = a1:32
+
+                // Zero diagnostic ProcObj.name (prevents stale slot reuse) and label PID 1 "overseer"
+                a0 := t0
+                a0 += st.ProcObj.name
+                a1 = 40
+                invoke smem.zero
+                if pidx == 1 then
+                    t0 = pidx
+                    invoke proc_slot
+                    a0 := t0
+                    a0 += st.ProcObj.name
+                    a1 = 0x6f                           // 'o'
+                    mem8[a0 + 0] = a1
+                    a1 = 0x76                           // 'v'
+                    mem8[a0 + 1] = a1
+                    a1 = 0x65                           // 'e'
+                    mem8[a0 + 2] = a1
+                    a1 = 0x72                           // 'r'
+                    mem8[a0 + 3] = a1
+                    a1 = 0x73                           // 's'
+                    mem8[a0 + 4] = a1
+                    a1 = 0x65                           // 'e'
+                    mem8[a0 + 5] = a1
+                    mem8[a0 + 6] = a1                   // 'e'
+                    a1 = 0x72                           // 'r'
+                    mem8[a0 + 7] = a1
+                end
 
                 // Account self-handle refs for Slot 1 (VmSpace +1) and ProcObj + Slot 2 (Job +2)!
                 t0 = sidx
@@ -5853,7 +5949,7 @@ end
         inputs    abi.arg0, abi.arg1, abi.arg2, cpu
         outputs   abi.ret0, abi.ret1
         clobbers  abi.volatile_gp, flags
-        stack_max 1536
+        stack_max 1600
         stack_net 0
     end
     core_sys_proc_spawn:
@@ -5863,7 +5959,7 @@ end
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(jh_s: u64, vh_s: u64, desc_va: u64, gbuf_va: u64, gbuf_len: u64, gbuf_ord: u64, out_h: u64, grants_n: u64, err_s: u64, grants_pa: u64, s_irq: u64, desc: u8[st.ProcSpawnDesc.SIZE]), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(jh_s: u64, vh_s: u64, desc_va: u64, gbuf_va: u64, gbuf_len: u64, gbuf_ord: u64, out_h: u64, grants_n: u64, err_s: u64, grants_pa: u64, s_irq: u64, desc: u8[st.ProcSpawnDesc.SIZE], pname: u8[40]), align 16
                 mem64[stack + frame.jh_s] = in_jh
                 mem64[stack + frame.vh_s] = in_vh
                 mem64[stack + frame.desc_va] = in_desc
@@ -5896,6 +5992,33 @@ end
                     goto .done
                 end
                 mem64[stack + frame.grants_n] = t1
+                // Snapshot optional diagnostic process name from ProcSpawnDesc before taking core_lock
+                addr_stack @a0, frame.pname
+                a1 = 40
+                invoke smem.zero
+                addr_stack @t0, frame.desc
+                a1 = mem64[t0 + st.ProcSpawnDesc.name_ptr]
+                a2:32 = mem32[t0 + st.ProcSpawnDesc.name_len]
+                if a2:32 >u 64 then
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    goto .done
+                end
+                if a1 ~= 0 then
+                    if a2:32 ~= 0 then
+                        if a2:32 >u 39 then
+                            a2 = 39
+                        end
+                        addr_stack @a0, frame.pname
+                        invoke uacc.copy_from_user
+                        if r0 ~= err.OK then
+                            r1 := r0
+                            r0 = 0
+                            goto .done
+                        end
+                    end
+                end
+                t1 = mem64[stack + frame.grants_n]
                 if t1 ~= 0 then
                     a0 = 0
                     a1 = 0
@@ -6211,6 +6334,15 @@ end
                     a5 += 1
                     t1 = mem64[stack + frame.grants_n]
                 end
+
+                // Copy snapshotted diagnostic process name into child ProcObj.name
+                t0 = child_p
+                invoke proc_slot
+                a0 := t0
+                a0 += st.ProcObj.name
+                addr_stack @a1, frame.pname
+                a2 = 40
+                invoke smem.copy
 
                 // Publish child runnable ONLY AFTER all HandleGrant[] entries are installed (under sched_lock(7)!)
                 addr_stack @t0, frame.desc
@@ -11182,6 +11314,636 @@ end
             addr @t0, jobs_pool
             r0 += t0
             r0 = mem64[r0 + st.JobObj.cpu_ns_total]
+            ret
+        end
+
+    // ---- Read-Only System, Per-CPU & Process Telemetry Helpers (DEV_KIND_TELEMETRY) ----
+
+    // core_note_syscall(cpu) — lock-free per-CPU SeqLock increment of current CPU's syscall counter.
+    // Saves/masks local IRQs around the SeqLock update so same-CPU IRQs cannot nest in the odd-seq window
+    // and cross-CPU migration cannot happen between reading cpu_id and updating cpu_telem[cid].
+    align 4
+    contract core_note_syscall
+        inputs    cpu
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.t0, abi.t1, flags
+        stack_max 8
+        stack_net 0
+    end
+    core_note_syscall:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, saved @ abi.arg2, t0 @ abi.t0, t1 @ abi.t1
+
+            if_arch x86
+                pushfq
+                pop @saved
+                cli
+            elseif_arch aarch64
+                mrs @saved, daif
+                msr daifset, 2
+            end
+
+            t0:32 = mem32[cpu + tt.CpuLocal.cpu_id]
+            if t0 <u CORE_MAX_CPUS then
+                addr @a0, cpu_telem
+                t0 <<= 6                                // * CpuTelemLine.SIZE (64)
+                a0 += t0
+
+                a1:32 = mem32[a0 + CpuTelemLine.seq]
+                a1:32 += 1
+                mem32[a0 + CpuTelemLine.seq] = a1:32
+                if_arch aarch64
+                    dmb ishst
+                elseif_arch x86
+                end
+                t1 = mem64[a0 + CpuTelemLine.syscalls]
+                t1 += 1
+                mem64[a0 + CpuTelemLine.syscalls] = t1
+                a1:32 += 1
+                if_arch aarch64
+                    stlr @a1:32, [@a0]
+                elseif_arch x86
+                    mov dword [@a0], @a1:32
+                end
+            end
+
+            if_arch x86
+                test @saved, (1 << 9)                   // RFLAGS.IF
+                jz .sc_keep_masked
+                sti
+            .sc_keep_masked:
+            elseif_arch aarch64
+                msr daif, @saved
+            end
+            ret
+        end
+
+    // core_note_irq(cpu) — lock-free per-CPU SeqLock increment of current CPU's hardware IRQ counter.
+    // Runs in hardware IRQ context with local IRQs already masked (IF=0 / DAIF.I=1).
+    align 4
+    contract core_note_irq
+        inputs    cpu
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    core_note_irq:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, t0 @ abi.t0, t1 @ abi.t1
+            t0:32 = mem32[cpu + tt.CpuLocal.cpu_id]
+            if t0 >=u CORE_MAX_CPUS then
+                ret
+            end
+            addr @a0, cpu_telem
+            t0 <<= 6                                    // * CpuTelemLine.SIZE (64)
+            a0 += t0
+
+            a1:32 = mem32[a0 + CpuTelemLine.seq]
+            a1:32 += 1
+            mem32[a0 + CpuTelemLine.seq] = a1:32
+            if_arch aarch64
+                dmb ishst
+            elseif_arch x86
+            end
+            t1 = mem64[a0 + CpuTelemLine.irqs]
+            t1 += 1
+            mem64[a0 + CpuTelemLine.irqs] = t1
+            a1:32 += 1
+            if_arch aarch64
+                stlr @a1:32, [@a0]
+            elseif_arch x86
+                mov dword [@a0], @a1:32
+            end
+            ret
+        end
+
+    // core_read_cpu_telem_snapshot(arg0=cid, arg1=out_cpu_telem_va)
+    // Lock-free SeqLock snapshot reader for cpu_telem[cid] -> 32B CpuTelemetry at out_cpu_telem_va.
+    // Bounded to 64 retries (falling back to the last read) so it can never livelock.
+    align 4
+    contract core_read_cpu_telem_snapshot
+        inputs    abi.arg0, abi.arg1
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    core_read_cpu_telem_snapshot:
+        do
+            let line @ abi.arg0, out @ abi.arg1, seq1 @ abi.arg2, seq2 @ abi.arg3, retries @ abi.arg4
+            let t0 @ abi.t0, t1 @ abi.t1
+
+            if line >=u CORE_MAX_CPUS then
+                t0 = 0
+                mem64[out + devt.CpuTelemetry.busy_ns] = t0
+                mem64[out + devt.CpuTelemetry.switches] = t0
+                mem64[out + devt.CpuTelemetry.syscalls] = t0
+                mem64[out + devt.CpuTelemetry.irqs] = t0
+                ret
+            end
+
+            t0 := line
+            t0 <<= 6                                    // * CpuTelemLine.SIZE (64)
+            addr @line, cpu_telem
+            line += t0
+
+            retries = 64
+        .retry:
+            if_arch aarch64
+                ldar @seq1:32, [@line]
+            elseif_arch x86
+                mov @seq1:32, dword [@line]
+            end
+            t0 = seq1
+            t0 &= 1
+            if t0 ~= 0 then
+                if retries >u 1 then
+                    retries -= 1
+                    if_arch x86
+                        pause
+                    elseif_arch aarch64
+                        yield
+                    end
+                    goto .retry
+                end
+            end
+
+            t0 = mem64[line + CpuTelemLine.busy_ns]
+            t1 = mem64[line + CpuTelemLine.switches]
+            mem64[out + devt.CpuTelemetry.busy_ns] = t0
+            mem64[out + devt.CpuTelemetry.switches] = t1
+            t0 = mem64[line + CpuTelemLine.syscalls]
+            t1 = mem64[line + CpuTelemLine.irqs]
+            mem64[out + devt.CpuTelemetry.syscalls] = t0
+            mem64[out + devt.CpuTelemetry.irqs] = t1
+
+            if_arch aarch64
+                dmb ishld
+            elseif_arch x86
+            end
+            seq2:32 = mem32[line + CpuTelemLine.seq]
+
+            t0 = seq1
+            t0 &= 1
+            if t0 == 0 then
+                if seq1:32 == seq2:32 then
+                    ret
+                end
+            end
+
+            retries -= 1
+            if retries ~= 0 then
+                if_arch x86
+                    pause
+                elseif_arch aarch64
+                    yield
+                end
+                goto .retry
+            end
+            ret
+        end
+
+    // core_fill_sys_telemetry(arg0=out_va, cpu) -> ret0=err
+    // Populates kernel-side fields of a 168-byte SysTelemetry struct at kernel buffer `out_va`.
+    align 4
+    contract core_fill_sys_telemetry
+        inputs    abi.arg0, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 256
+        stack_net 0
+    end
+    core_fill_sys_telemetry:
+        do
+            let in_out @ abi.arg0
+            let out @ abi.s0, i @ abi.s1, c1 @ abi.s2, c2 @ abi.s3, saved @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            if in_out == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(cpu_tmp: u8[32], ncpus: u64), align 16
+                out = in_out
+                a0 := out
+                movi @a1, devt.SysTelemetry.SIZE
+                invoke smem.zero
+
+                invoke timer.timer_now_ns
+                mem64[out + devt.SysTelemetry.uptime_ns] = r0
+
+                addr @t0, core_online_cpus
+                t1 = mem64[t0]
+                if t1 == 0 then
+                    t1 = 1
+                end
+                if t1 >u CORE_MAX_CPUS then
+                    t1 = CORE_MAX_CPUS
+                end
+                mem32[out + devt.SysTelemetry.cpu_count] = t1:32
+                mem64[stack + frame.ncpus] = t1
+
+                t0 = CORE_ARCH_ID
+                mem32[out + devt.SysTelemetry.arch_id] = t0:32
+
+                invoke pmm.pmm_get_total_pages
+                mem64[out + devt.SysTelemetry.mem_total_pages] = r0
+
+                invoke pmm.pmm_stats
+                mem64[out + devt.SysTelemetry.mem_free_pages] = r0
+                mem64[out + devt.SysTelemetry.mem_admiss_pages] = r1
+
+                invoke plat.plat_get_info
+                t0:32 = mem32[r0 + pt.PlatformInfo.iommu_flags]
+                mem32[out + devt.SysTelemetry.iommu_flags] = t0:32
+
+                // Snapshot live kernel object pools under core_lock (rank LOCK_RANK_JOB)
+                invoke core_lock_take
+                saved := r0
+
+                // 1. Live Jobs & committed user memory
+                i = 0
+                c1 = 0
+                c2 = 0
+                while i <u st.MAX_JOBS do
+                    t0 = i
+                    invoke job_slot
+                    t1:32 = mem32[t0 + st.JobObj.in_use]
+                    if t1:32 == 1 then
+                        c1 += 1
+                        t1 = mem64[t0 + st.JobObj.mem_committed]
+                        c2 += t1
+                    end
+                    i += 1
+                end
+                mem32[out + devt.SysTelemetry.job_count] = c1:32
+                mem64[out + devt.SysTelemetry.mem_user_bytes] = c2
+
+                // 2. Live VmObjs & summed VMO bytes
+                i = 0
+                c1 = 0
+                c2 = 0
+                while i <u st.MAX_VMOBJS do
+                    t0 = i
+                    invoke vmo_slot
+                    t1:32 = mem32[t0 + st.VmObjRec.in_use]
+                    if t1:32 ~= 0 then
+                        c1 += 1
+                        t1 = mem64[t0 + st.VmObjRec.size_bytes]
+                        c2 += t1
+                    end
+                    i += 1
+                end
+                mem32[out + devt.SysTelemetry.vmo_count] = c1:32
+                mem64[out + devt.SysTelemetry.mem_vmo_bytes] = c2
+
+                // 3. Active Procs & occupied handle slots
+                i = 0
+                c1 = 0
+                c2 = 0
+                while i <u st.MAX_PROCS do
+                    t0 = i
+                    invoke proc_slot
+                    t1:32 = mem32[t0 + st.ProcObj.state]
+                    if t1:32 == st.PROC_ALIVE then
+                        c1 += 1
+                        a2 = 0
+                        while a2 <u st.MAX_HANDLES_PER_PROC do
+                            a0 := i
+                            a1 := a2
+                            invoke handle_slot_ptr
+                            t1 = mem16[r0 + st.HandleEntry.obj_kind]
+                            if t1 ~= 0 then
+                                c2 += 1
+                            end
+                            a2 += 1
+                        end
+                    end
+                    i += 1
+                end
+                mem32[out + devt.SysTelemetry.proc_count] = c1:32
+                mem32[out + devt.SysTelemetry.handle_count] = c2:32
+
+                // 4. Live non-idle user Threads (total, runnable/running, blocked)
+                i = 0
+                c1 = 0
+                c2 = 0
+                a2 = 0
+                while i <u st.MAX_THREADS do
+                    t0 = i
+                    invoke thread_slot
+                    t1:32 = mem32[t0 + st.ThreadObj.in_use]
+                    if t1:32 ~= 0 then
+                        t1:32 = mem32[t0 + st.ThreadObj.is_user]
+                        if t1:32 ~= 0 then
+                            t1:32 = mem32[t0 + st.ThreadObj.state]
+                            if t1:32 ~= st.THREAD_DEAD then
+                                if t1:32 ~= st.THREAD_UNUSED then
+                                    c1 += 1
+                                    if t1:32 == st.THREAD_RUNNING then
+                                        c2 += 1
+                                    elseif t1:32 == st.THREAD_RUNNABLE then
+                                        c2 += 1
+                                    elseif t1:32 == st.THREAD_BLOCKED then
+                                        a2 += 1
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    i += 1
+                end
+                mem32[out + devt.SysTelemetry.thread_count] = c1:32
+                mem32[out + devt.SysTelemetry.runnable_threads] = c2:32
+                mem32[out + devt.SysTelemetry.blocked_threads] = a2:32
+
+                a0 := saved
+                invoke core_lock_release
+
+                // 5. Sum per-CPU switches, syscalls & IRQs from lock-free SeqLock snapshots (ZERO locks!)
+                i = 0
+                c1 = 0                                  // ctx_switches
+                c2 = 0                                  // syscalls_total
+                saved = 0                               // irqs_total
+                while i <u CORE_MAX_CPUS do
+                    t0 = mem64[stack + frame.ncpus]
+                    if i >=u t0 then
+                        break
+                    end
+                    a0 := i
+                    addr_stack @a1, frame.cpu_tmp
+                    invoke core_read_cpu_telem_snapshot
+                    addr_stack @t0, frame.cpu_tmp
+                    t1 = mem64[t0 + devt.CpuTelemetry.switches]
+                    c1 += t1
+                    t1 = mem64[t0 + devt.CpuTelemetry.syscalls]
+                    c2 += t1
+                    t1 = mem64[t0 + devt.CpuTelemetry.irqs]
+                    saved += t1
+                    i += 1
+                end
+                mem64[out + devt.SysTelemetry.ctx_switches] = c1
+                mem64[out + devt.SysTelemetry.syscalls_total] = c2
+                mem64[out + devt.SysTelemetry.irqs_total] = saved
+
+                r0 = err.OK
+            end
+            ret
+        end
+
+    // core_fill_cpu_telemetry(arg0=out_va, arg1=max_cpus, cpu) -> ret0=count
+    // Populates up to min(core_online_cpus, max_cpus, CORE_MAX_CPUS) CpuTelemetry (32 B) structs
+    // into kernel buffer `out_va` via lock-free SeqLock snapshots (ZERO locks!).
+    align 4
+    contract core_fill_cpu_telemetry
+        inputs    abi.arg0, abi.arg1, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 64
+        stack_net 0
+    end
+    core_fill_cpu_telemetry:
+        do
+            let in_out @ abi.arg0, in_max @ abi.arg1
+            let out @ abi.s0, n @ abi.s1, cid @ abi.s2
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            if in_out == 0 then
+                r0 = 0
+                ret
+            end
+            if in_max == 0 then
+                r0 = 0
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
+                out = in_out
+                n = in_max
+
+                addr @t0, core_online_cpus
+                t1 = mem64[t0]
+                if t1 == 0 then
+                    t1 = 1
+                end
+                if t1 >u CORE_MAX_CPUS then
+                    t1 = CORE_MAX_CPUS
+                end
+                if n >u t1 then
+                    n := t1
+                end
+
+                cid = 0
+                while cid <u n do
+                    a0 := cid
+                    t0 := cid
+                    t0 <<= 5                            // * CpuTelemetry.SIZE (32)
+                    a1 := out
+                    a1 += t0
+                    invoke core_read_cpu_telem_snapshot
+                    cid += 1
+                end
+
+                r0 := n
+            end
+            ret
+        end
+
+    // core_fill_proc_telemetry(arg0=out_va, arg1=max_procs, cpu) -> ret0=count
+    // Populates up to min(max_procs, TELEM_MAX_PROCS) ProcTelemetry (88 B) structs into kernel buffer `out_va`.
+    align 4
+    contract core_fill_proc_telemetry
+        inputs    abi.arg0, abi.arg1, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 192
+        stack_net 0
+    end
+    core_fill_proc_telemetry:
+        do
+            let in_out @ abi.arg0, in_max @ abi.arg1
+            let out @ abi.s0, max_p @ abi.s1, pidx @ abi.s2, cnt @ abi.s3, dst @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            if in_out == 0 then
+                r0 = 0
+                ret
+            end
+            if in_max == 0 then
+                r0 = 0
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(saved: u64, job_mem: u64, sp_i: u64, vma_n: u64), align 16
+                out = in_out
+                max_p = in_max
+                if max_p >u devt.TELEM_MAX_PROCS then
+                    max_p = devt.TELEM_MAX_PROCS
+                end
+
+                invoke core_lock_take
+                mem64[stack + frame.saved] = r0
+
+                pidx = 0
+                cnt = 0
+                while pidx <u st.MAX_PROCS do
+                    if cnt >=u max_p then
+                        break
+                    end
+                    t0 = pidx
+                    invoke proc_slot
+                    t1:32 = mem32[t0 + st.ProcObj.state]
+                    if t1:32 ~= st.PROC_ALIVE then
+                        pidx += 1
+                        continue
+                    end
+
+                    // Compute dst = out + cnt * ProcTelemetry.SIZE and zero it
+                    dst = cnt
+                    movi @t1, devt.ProcTelemetry.SIZE
+                    dst *= t1
+                    dst += out
+                    a0 := dst
+                    a1 = devt.ProcTelemetry.SIZE
+                    invoke smem.zero
+
+                    t0 = pidx
+                    invoke proc_slot
+                    a0 = mem64[t0 + st.ProcObj.id]
+                    mem64[dst + devt.ProcTelemetry.pid] = a0
+                    a0:32 = mem32[t0 + st.ProcObj.live_threads]
+                    mem32[dst + devt.ProcTelemetry.threads] = a0:32
+                    a1:32 = mem32[t0 + st.ProcObj.vmspace_idx]
+                    mem64[stack + frame.sp_i] = a1
+                    a2:32 = mem32[t0 + st.ProcObj.job_idx]
+
+                    t1 = 0
+                    mem64[stack + frame.job_mem] = t1
+                    if a2:32 <u st.MAX_JOBS then
+                        t0 := a2
+                        invoke job_slot
+                        a0 = mem64[t0 + st.JobObj.id]
+                        mem64[dst + devt.ProcTelemetry.job_id] = a0
+                        a0 = mem64[t0 + st.JobObj.mem_limit]
+                        mem64[dst + devt.ProcTelemetry.job_mem_limit] = a0
+                        a0 = mem64[t0 + st.JobObj.mem_committed]
+                        mem64[stack + frame.job_mem] = a0
+                    end
+
+                    // Sum ThreadObj.cpu_ns and check whether any live thread is RUNNING/RUNNABLE
+                    a1 = 0
+                    a2 = 0
+                    a3 = 0
+                    while a1 <u st.MAX_THREADS do
+                        t0 := a1
+                        invoke thread_slot
+                        t1:32 = mem32[t0 + st.ThreadObj.in_use]
+                        if t1:32 ~= 0 then
+                            t1:32 = mem32[t0 + st.ThreadObj.is_user]
+                            if t1:32 ~= 0 then
+                                t1:32 = mem32[t0 + st.ThreadObj.proc_idx]
+                                if t1:32 == pidx:32 then
+                                    t1 = mem64[t0 + st.ThreadObj.cpu_ns]
+                                    a2 += t1
+                                    t1:32 = mem32[t0 + st.ThreadObj.state]
+                                    if t1:32 == st.THREAD_RUNNING then
+                                        a3 = devt.PROC_STAT_F_RUNNING
+                                    elseif t1:32 == st.THREAD_RUNNABLE then
+                                        a3 = devt.PROC_STAT_F_RUNNING
+                                    end
+                                end
+                            end
+                        end
+                        a1 += 1
+                    end
+                    mem64[dst + devt.ProcTelemetry.cpu_ns] = a2
+                    t0 = st.PROC_ALIVE
+                    t0 <<= 8
+                    t0 |= a3
+                    mem32[dst + devt.ProcTelemetry.state_flags] = t0:32
+
+                    // Sum mapped VMA bytes across VmSpace (falling back to Job.mem_committed if 0)
+                    a2 = 0
+                    a3 = 0
+                    a1 = mem64[stack + frame.sp_i]
+                    if a1 <u st.MAX_VMSPACES then
+                        t0 := a1
+                        invoke space_slot
+                        a3:32 = mem32[t0 + st.VmSpaceRec.vma_count]
+                        if a3 >u st.MAX_VMAS_PER_SPACE then
+                            a3 = st.MAX_VMAS_PER_SPACE
+                        end
+                        mem64[stack + frame.vma_n] = a3
+                        a4 = 0
+                        while a4 <u a3 do
+                            a0 = mem64[stack + frame.sp_i]
+                            a1 := a4
+                            invoke vma_ptr
+                            t0:32 = mem32[r0 + st.VmaNode.vmo_idx]
+                            movi @t1, 0xffffffff
+                            if t0:32 ~= t1:32 then
+                                t0 = mem64[r0 + st.VmaNode.usable_start]
+                                t1 = mem64[r0 + st.VmaNode.usable_end]
+                                if t1 >u t0 then
+                                    t1 -= t0
+                                    a2 += t1
+                                end
+                            end
+                            a4 += 1
+                            a3 = mem64[stack + frame.vma_n]
+                        end
+                    end
+                    if a2 == 0 then
+                        a2 = mem64[stack + frame.job_mem]
+                    end
+                    mem32[dst + devt.ProcTelemetry.vma_count] = a3:32
+                    mem64[dst + devt.ProcTelemetry.mem_bytes] = a2
+
+                    // Count occupied HandleEntry slots in this process
+                    a2 = 0
+                    a3 = 0
+                    while a3 <u st.MAX_HANDLES_PER_PROC do
+                        a0 := pidx
+                        a1 := a3
+                        invoke handle_slot_ptr
+                        t1 = mem16[r0 + st.HandleEntry.obj_kind]
+                        if t1 ~= 0 then
+                            a2 += 1
+                        end
+                        a3 += 1
+                    end
+                    mem32[dst + devt.ProcTelemetry.handles] = a2:32
+
+                    // Copy up to 31 bytes of ProcObj.name + NUL terminator
+                    t0 = pidx
+                    invoke proc_slot
+                    a1 := t0
+                    a1 += st.ProcObj.name
+                    a0 := dst
+                    a0 += devt.ProcTelemetry.name
+                    a2 = 0
+                    while a2 <u 31 do
+                        t0 = mem8[a1 + a2]
+                        if t0 == 0 then
+                            break
+                        end
+                        mem8[a0 + a2] = t0
+                        a2 += 1
+                    end
+                    t0 = 0
+                    mem8[a0 + a2] = t0
+
+                    cnt += 1
+                    pidx += 1
+                end
+
+                a0 = mem64[stack + frame.saved]
+                invoke core_lock_release
+                r0 := cnt
+            end
             ret
         end
 

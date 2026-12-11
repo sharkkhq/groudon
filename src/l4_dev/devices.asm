@@ -211,6 +211,7 @@ region bss, nobits, align=64
     dev_net_idx:       reserve u32
     dev_disp_idx:      reserve u32
     dev_in_idx:        reserve u32
+    dev_telem_idx:     reserve u32
     dev_input_active:  reserve u32          // 1 when VirtIO-Input or PS/2 input source is active
     in_lease_sidx:     reserve u32          // session idx holding active DEV_KIND_INPUT lease (0 if none)
     disp_lease_sidx:   reserve u32          // session idx holding active DEV_KIND_DISPLAY lease (0 if none)
@@ -242,6 +243,14 @@ region bss, nobits, align=64
     xhci_bdf:          reserve u32          // PCI BDF of kernel-owned bare-metal xHCI controller
     xhci_irq_vec:      reserve u32          // routed x86_64 MSI vector of kernel-owned xHCI controller (0 if none)
     hw_pad:            reserve u32
+    // Real inline block/network I/O telemetry counters (protected by dev_lock)
+    telem_blk_read_bytes:  reserve u64
+    telem_blk_write_bytes: reserve u64
+    telem_blk_ops:         reserve u64
+    telem_net_rx_bytes:    reserve u64
+    telem_net_tx_bytes:    reserve u64
+    telem_net_rx_pkts:     reserve u64
+    telem_net_tx_pkts:     reserve u64
 end
 
 region text
@@ -3802,6 +3811,14 @@ region text
                     end
                 end
 
+                // Always register canonical Read-Only System Telemetry Device (DEV_KIND_TELEMETRY)
+                a0 = devt.DEV_KIND_TELEMETRY
+                invoke dev_alloc_static_slot
+                if r0 ~= 0 then
+                    addr @t0, dev_telem_idx
+                    mem32[t0] = r0:32
+                end
+
                 // Probe & initialize x86 PS/2 i8042 keyboard & AUX mouse safely via InputTable (no-op on aarch64!)
                 addr @t0, input_drv_ptr
                 t0 = mem64[t0]
@@ -4315,6 +4332,15 @@ region text
                             t1 += a1
                             t0 = mem8[t1 + 16]
                             if t0 == 0 then
+                                t1 = mem64[a0 + 0x10]
+                                addr @a2, telem_blk_read_bytes
+                                a3 = mem64[a2]
+                                a3 += t1
+                                mem64[a2] = a3
+                                addr @a2, telem_blk_ops
+                                a3 = mem64[a2]
+                                a3 += 1
+                                mem64[a2] = a3
                                 t1 = err.OK
                             else
                                 t1 = err.ERR_IO
@@ -4470,6 +4496,17 @@ region text
                     a1 <<= 5
                     a1 += bat
                     mem64[a1 + 0x18] = r0
+                    if r0 == err.OK then
+                        t1 = mem64[a1 + 0x10]
+                        addr @a2, telem_blk_read_bytes
+                        a3 = mem64[a2]
+                        a3 += t1
+                        mem64[a2] = a3
+                        addr @a2, telem_blk_ops
+                        a3 = mem64[a2]
+                        a3 += 1
+                        mem64[a2] = a3
+                    end
                 .next_i:
                     i += 1
                 end
@@ -5280,6 +5317,14 @@ region text
                                 goto .net_dev_next
                             end
                             ulen := r0
+                            addr @t0, telem_net_rx_bytes
+                            t1 = mem64[t0]
+                            t1 += ulen
+                            mem64[t0] = t1
+                            addr @t0, telem_net_rx_pkts
+                            t1 = mem64[t0]
+                            t1 += 1
+                            mem64[t0] = t1
                             t0 = uid
                             movi @t1, NetRxSlot.SIZE
                             t0 *= t1
@@ -5386,6 +5431,14 @@ region text
                                     else
                                         a4 = 0
                                     end
+                                    addr @t0, telem_net_rx_bytes
+                                    t1 = mem64[t0]
+                                    t1 += a4
+                                    mem64[t0] = t1
+                                    addr @t0, telem_net_rx_pkts
+                                    t1 = mem64[t0]
+                                    t1 += 1
+                                    mem64[t0] = t1
                                     a5 = ipc.PORT_EV_COMPLETE
                                     invoke port_post_completion_ev
                                 end
@@ -5569,6 +5622,7 @@ region text
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
                 vec = in_vec
                 woke = 0
+                invoke core.core_note_irq               // lock-free per-CPU SeqLock IRQ counter (pinned cpu reg)
 
                 // 2. Deassert level-triggered VirtIO INTx ISR status registers before EOI (lock-free MMIO read)
                 //    and capture VirtIO-GPU config-change events (INTx ISR bit 1 or MSI-X/MSI events_read bit 0)
@@ -6303,6 +6357,9 @@ region text
                     when devt.DEV_KIND_INPUT then
                         addr @t0, dev_in_idx
                         a0:32 = mem32[t0]
+                    when devt.DEV_KIND_TELEMETRY then
+                        addr @t0, dev_telem_idx
+                        a0:32 = mem32[t0]
                     end
                 else
                     // Scan devs_pool[1..MAX_DEV_SLOTS-1] for 0-based ordinal-th active device matching dk
@@ -6788,6 +6845,12 @@ end
                     a2 = typ.RIGHT_INSPECT
                 elseif op == devt.DEV_OP_DISPLAY_EDID then
                     a2 = typ.RIGHT_INSPECT
+                elseif op == devt.DEV_OP_TELEM_SYSTEM then
+                    a2 = typ.RIGHT_INSPECT
+                elseif op == devt.DEV_OP_TELEM_PROCS then
+                    a2 = typ.RIGHT_INSPECT
+                elseif op == devt.DEV_OP_TELEM_CPUS then
+                    a2 = typ.RIGHT_INSPECT
                 elseif op == devt.DEV_OP_DMABUF_IOVA then
                     movi @a2, typ.RIGHT_DMA
                 elseif op == devt.DEV_OP_DMABUF_GET_SG then
@@ -6908,6 +6971,8 @@ end
                     a1 = devt.DEV_KIND_BLK
                 when devt.DEV_OP_PCI_CFG_READ, devt.DEV_OP_PCI_CFG_WRITE, devt.DEV_OP_PCI_BAR_INFO, devt.DEV_OP_PCI_MAP_BAR, devt.DEV_OP_PCI_MAP_BAR_RANGE, devt.DEV_OP_PCI_IRQ_ACK, devt.DEV_OP_DMABUF_IOVA, devt.DEV_OP_PCI_CLAIM_RAW then
                     a1 = devt.DEV_KIND_PCI_RAW
+                when devt.DEV_OP_TELEM_SYSTEM, devt.DEV_OP_TELEM_PROCS, devt.DEV_OP_TELEM_CPUS then
+                    a1 = devt.DEV_KIND_TELEMETRY
                 end
                 if a1 ~= 0 then
                     if a0 ~= a1 then
@@ -7521,6 +7586,78 @@ end
                     invoke pci_raw_claim_locked
                     mem64[stack + frame.res_v] = r0
                     mem64[stack + frame.res_e] = r1
+                when devt.DEV_OP_TELEM_SYSTEM then
+                    // ca0 = user_buf_va, ca1 = cap >= SysTelemetry.SIZE (168)
+                    if ca0 == 0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                        goto .rel
+                    end
+                    movi @t0, devt.SysTelemetry.SIZE
+                    if ca1 <u t0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                        goto .rel
+                    end
+                    // Snapshot blk/net counters under dev_lock into frame.tmp[512..567] (disjoint from SysTelemetry 0..167!)
+                    addr_stack @a0, frame.tmp
+                    a0 += 512
+                    addr @t0, telem_blk_read_bytes
+                    t1 = mem64[t0]
+                    mem64[a0 + 0] = t1
+                    addr @t0, telem_blk_write_bytes
+                    t1 = mem64[t0]
+                    mem64[a0 + 8] = t1
+                    addr @t0, telem_blk_ops
+                    t1 = mem64[t0]
+                    mem64[a0 + 16] = t1
+                    addr @t0, telem_net_rx_bytes
+                    t1 = mem64[t0]
+                    mem64[a0 + 24] = t1
+                    addr @t0, telem_net_tx_bytes
+                    t1 = mem64[t0]
+                    mem64[a0 + 32] = t1
+                    addr @t0, telem_net_rx_pkts
+                    t1 = mem64[t0]
+                    mem64[a0 + 40] = t1
+                    addr @t0, telem_net_tx_pkts
+                    t1 = mem64[t0]
+                    mem64[a0 + 48] = t1
+                    movi @t0, devt.SysTelemetry.SIZE
+                    mem64[stack + frame.res_v] = t0
+                    goto .rel_ok
+                when devt.DEV_OP_TELEM_PROCS then
+                    // ca0 = user_buf_va, ca1 = max_procs (1..TELEM_MAX_PROCS)
+                    if ca0 == 0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                        goto .rel
+                    end
+                    if ca1 == 0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                        goto .rel
+                    end
+                    if ca1 >u devt.TELEM_MAX_PROCS then
+                        ca1 = devt.TELEM_MAX_PROCS
+                    end
+                    goto .rel_ok
+                when devt.DEV_OP_TELEM_CPUS then
+                    // ca0 = user_buf_va, ca1 = max_cpus (clamped to 128 so max_cpus * 32 <= 4096)
+                    if ca0 == 0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                        goto .rel
+                    end
+                    if ca1 == 0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                        goto .rel
+                    end
+                    if ca1 >u 128 then
+                        ca1 = 128
+                    end
+                    goto .rel_ok
                 end
                 goto .rel
 
@@ -7638,6 +7775,108 @@ end
                         end
                         a0 := saved
                         invoke dev_lock_release
+                    end
+                when devt.DEV_OP_TELEM_SYSTEM then
+                    // dev_lock is released -> safe to take core_lock(1) inside core_fill_sys_telemetry!
+                    addr_stack @a0, frame.tmp
+                    invoke core.core_fill_sys_telemetry
+                    if r0 ~= err.OK then
+                        goto .copy_err
+                    end
+                    addr_stack @a0, frame.tmp
+                    a1 := a0
+                    a1 += 512
+                    t0 = mem64[a1 + 0]
+                    mem64[a0 + devt.SysTelemetry.blk_read_bytes] = t0
+                    t0 = mem64[a1 + 8]
+                    mem64[a0 + devt.SysTelemetry.blk_write_bytes] = t0
+                    t0 = mem64[a1 + 16]
+                    mem64[a0 + devt.SysTelemetry.blk_ops] = t0
+                    t0 = mem64[a1 + 24]
+                    mem64[a0 + devt.SysTelemetry.net_rx_bytes] = t0
+                    t0 = mem64[a1 + 32]
+                    mem64[a0 + devt.SysTelemetry.net_tx_bytes] = t0
+                    t0 = mem64[a1 + 40]
+                    mem64[a0 + devt.SysTelemetry.net_rx_pkts] = t0
+                    t0 = mem64[a1 + 48]
+                    mem64[a0 + devt.SysTelemetry.net_tx_pkts] = t0
+                    a1 := a0
+                    a0 := ca0
+                    movi @a2, devt.SysTelemetry.SIZE
+                    invoke uacc.copy_to_user
+                    if r0 ~= err.OK then
+                        goto .copy_err
+                    end
+                when devt.DEV_OP_TELEM_PROCS then
+                    // Allocate private 8 KiB (order-1) staging buffer so concurrent readers never race and
+                    // no spinlock is ever held across uacc.copy_to_user! (64 * 88 B = 5632 B <= 8192 B)
+                    a0 = 1
+                    a1 = 0
+                    invoke pmm.pmm_alloc_order
+                    if r1 ~= err.OK then
+                        r0 := r1
+                        goto .copy_err
+                    end
+                    mem64[stack + frame.aux_s] = r0
+                    movi @t0, typ.RUBY_HHDM_BASE
+                    a0 := r0
+                    a0 += t0
+                    a1 := ca1
+                    invoke core.core_fill_proc_telemetry
+                    mem64[stack + frame.res_v] = r0
+                    saved = err.OK
+                    if r0 ~= 0 then
+                        a2 := r0
+                        movi @t0, devt.ProcTelemetry.SIZE
+                        a2 *= t0
+                        a1 = mem64[stack + frame.aux_s]
+                        movi @t0, typ.RUBY_HHDM_BASE
+                        a1 += t0
+                        a0 := ca0
+                        invoke uacc.copy_to_user
+                        saved := r0
+                    end
+                    a0 = mem64[stack + frame.aux_s]
+                    a1 = 1
+                    invoke pmm.pmm_free_order
+                    if saved ~= err.OK then
+                        r0 := saved
+                        goto .copy_err
+                    end
+                when devt.DEV_OP_TELEM_CPUS then
+                    // Allocate private 4 KiB (order-0) staging page (up to 128 CPUs * 32 B = 4096 B);
+                    // zero kernel stack bloat and NO spinlock held across core_fill_cpu_telemetry or copy_to_user!
+                    a0 = 0
+                    a1 = 0
+                    invoke pmm.pmm_alloc_order
+                    if r1 ~= err.OK then
+                        r0 := r1
+                        goto .copy_err
+                    end
+                    mem64[stack + frame.aux_s] = r0
+                    movi @t0, typ.RUBY_HHDM_BASE
+                    a0 := r0
+                    a0 += t0
+                    a1 := ca1
+                    invoke core.core_fill_cpu_telemetry
+                    mem64[stack + frame.res_v] = r0
+                    saved = err.OK
+                    if r0 ~= 0 then
+                        a2 := r0
+                        a2 <<= 5                        // * CpuTelemetry.SIZE (32)
+                        a1 = mem64[stack + frame.aux_s]
+                        movi @t0, typ.RUBY_HHDM_BASE
+                        a1 += t0
+                        a0 := ca0
+                        invoke uacc.copy_to_user
+                        saved := r0
+                    end
+                    a0 = mem64[stack + frame.aux_s]
+                    a1 = 0
+                    invoke pmm.pmm_free_order
+                    if saved ~= err.OK then
+                        r0 := saved
+                        goto .copy_err
                     end
                 end
                 r0 = mem64[stack + frame.res_v]
@@ -8364,7 +8603,23 @@ end
                         // If WRITE + BLOCK_F_FUA succeeded, follow with synchronous FLUSH!
                         if r0 == err.OK then
                             addr_stack @t0, frame.ent
+                            a1 = mem64[t0 + ipc.IoSubmitEntry.len]
                             t1 = mem16[t0 + ipc.IoSubmitEntry.opcode]
+                            addr @a2, telem_blk_ops
+                            a3 = mem64[a2]
+                            a3 += 1
+                            mem64[a2] = a3
+                            if t1 == ipc.IO_OP_READ then
+                                addr @a2, telem_blk_read_bytes
+                                a3 = mem64[a2]
+                                a3 += a1
+                                mem64[a2] = a3
+                            else
+                                addr @a2, telem_blk_write_bytes
+                                a3 = mem64[a2]
+                                a3 += a1
+                                mem64[a2] = a3
+                            end
                             if t1 == ipc.IO_OP_WRITE then
                                 t1 = mem16[t0 + ipc.IoSubmitEntry.flags]
                                 t1 &= devt.BLOCK_F_FUA
@@ -11020,6 +11275,17 @@ end
 
             .tx_post_r0:
                 mem64[stack + frame.io_e] = r0
+                if r0 == err.OK then
+                    a1 = mem64[stack + frame.flen]
+                    addr @t0, telem_net_tx_bytes
+                    t1 = mem64[t0]
+                    t1 += a1
+                    mem64[t0] = t1
+                    addr @t0, telem_net_tx_pkts
+                    t1 = mem64[t0]
+                    t1 += 1
+                    mem64[t0] = t1
+                end
                 a0 = mem64[stack + frame.saved]
                 invoke dev_lock_release
 

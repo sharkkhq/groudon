@@ -236,6 +236,7 @@ end
             frame save abi.lr, abi.s0, abi.s1, align 16
                 num = in_num
                 tf = in_tf
+                invoke core.core_note_syscall           // lock-free per-CPU SeqLock syscall counter (pinned cpu reg)
 
                 // Extract 6 syscall wire arguments from architecture TrapFrame
                 if_arch x86
