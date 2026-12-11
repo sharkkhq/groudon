@@ -1893,6 +1893,10 @@ region text
                 a2 &= a3
                 a2 |= flg
                 mem64[t0 + t1 * 8] = a2
+                if_arch aarch64
+                    dsb ishst
+                elseif_arch x86
+                end
                 r0 = err.OK
             .u_rel:
                 pa := r0
