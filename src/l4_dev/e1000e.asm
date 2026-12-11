@@ -9,15 +9,17 @@ import "l1/mmio.asm" as mmio
 import "l1/timer.asm" as timer
 import "l2/pmm.asm" as pmm
 
-// ---- Intel 82574L / e1000e MMIO Register Offsets ----
+// ---- Intel 82574L / 82583V / PCH e1000e MMIO Register Offsets ----
 E1000_REG_CTRL          = 0x0000
 E1000_REG_STATUS        = 0x0008
+E1000_REG_EECD          = 0x0010
 E1000_REG_EERD          = 0x0014
 E1000_REG_CTRL_EXT      = 0x0018
 E1000_REG_ICR           = 0x00c0
+E1000_REG_ITR           = 0x00c4
 E1000_REG_IMS           = 0x00d0
 E1000_REG_IMC           = 0x00d8
-E1000_REG_IVAR          = 0x00e4
+E1000_REG_IVAR          = 0x00e4            // 82574L/82583V ONLY (FEXTNVM7 on PCH!)
 E1000_REG_RCTL          = 0x0100
 E1000_REG_TCTL          = 0x0400
 E1000_REG_TIPG          = 0x0410
@@ -31,24 +33,38 @@ E1000_REG_TDBAH         = 0x3804
 E1000_REG_TDLEN         = 0x3808
 E1000_REG_TDH           = 0x3810
 E1000_REG_TDT           = 0x3818
+E1000_REG_RXCSUM        = 0x5000
 E1000_REG_MTA           = 0x5200
 E1000_REG_RAL0          = 0x5400
 E1000_REG_RAH0          = 0x5404
 
 // ---- Register Bit Definitions ----
+E1000_CTRL_GIO_DIS      = 1 << 2            // GIO Master Disable (drain PCIe DMA before RST)
 E1000_CTRL_LRST         = 1 << 3
 E1000_CTRL_SLU          = 1 << 6
 E1000_CTRL_ILOS         = 1 << 7
 E1000_CTRL_RST          = 1 << 26
 E1000_CTRL_PHY_RST      = 1 << 31
-E1000_CTRL_CLR_MASK     = (1 << 3) | (1 << 7) | (1 << 31)
-E1000_CTRL_KEEP_MASK    = 0x7fffff77        // ~E1000_CTRL_CLR_MASK & 0xffffffff
+E1000_CTRL_CLR_MASK     = (1 << 2) | (1 << 3) | (1 << 7) | (1 << 31)
+E1000_CTRL_KEEP_MASK    = 0x7fffff73        // ~E1000_CTRL_CLR_MASK & 0xffffffff
 E1000_CTRL_EXT_NO_IAME  = 0xf7ffffff        // clear bit 27 (IAME = 0)
+E1000_CTRL_EXT_DRV_LOAD = 1 << 28           // signal Intel ME/AMT that OS driver owns NIC
 
+E1000_STATUS_FD         = 1 << 0
 E1000_STATUS_LU         = 1 << 1
+E1000_STATUS_GIO_EN     = 1 << 19           // GIO Master Enable Status (0 = drained)
+
+E1000_EECD_AUTO_RD      = 1 << 9            // NVM auto-read complete
+E1000_EECD_FLASH_DET    = 1 << 19           // ICH/PCH Flash NVM detected (0 on 82574L/82583V)
+E1000_EECD_SEC1VAL      = 1 << 22           // ICH/PCH Flash Sector 1 valid (0 on 82574L/82583V)
+E1000_EECD_PCH_MASK     = (1 << 19) | (1 << 22)
 
 E1000_EERD_START        = 1 << 0
 E1000_EERD_DONE         = 1 << 1
+
+// Interrupt moderation (~128 us: 500 * 256 ns) and RX IP/TCP/UDP checksum offload
+E1000_ITR_INIT          = 500
+E1000_RXCSUM_INIT       = (1 << 8) | (1 << 9)   // IPOFLD | TUOFLD
 
 // 82574L IVAR (+0x00E4): RxQ0->vec0 valid (0x08), TxQ0->vec0 valid (0x08<<8), Other->vec0 valid (0x08<<16)
 E1000_IVAR_INIT         = 0x00080808
@@ -60,7 +76,8 @@ E1000_IMS_RXT0          = 1 << 7
 E1000_IMS_RXQ0          = 1 << 20
 E1000_IMS_TXQ0          = 1 << 22
 E1000_IMS_OTHER         = 1 << 24
-E1000_IMS_ENABLE_MASK   = (1 << 24) | (1 << 22) | (1 << 20) | (1 << 7) | (1 << 4) | (1 << 2) | (1 << 0)
+E1000_IMS_PCH_MASK      = (1 << 7) | (1 << 4) | (1 << 2) | (1 << 0)
+E1000_IMS_82574_MASK    = (1 << 24) | (1 << 22) | (1 << 20) | (1 << 7) | (1 << 4) | (1 << 2) | (1 << 0)
 
 E1000_RCTL_EN           = 1 << 1
 E1000_RCTL_BAM          = 1 << 15
@@ -70,8 +87,9 @@ E1000_RCTL_INIT         = (1 << 1) | (1 << 15) | (1 << 26)
 E1000_TCTL_EN           = 1 << 1
 E1000_TCTL_PSP          = 1 << 3
 E1000_TCTL_CT           = 0x0f << 4
-E1000_TCTL_COLD         = 0x40 << 12
-E1000_TCTL_INIT         = (1 << 1) | (1 << 3) | (0x0f << 4) | (0x40 << 12)
+E1000_TCTL_COLD_FD      = 0x3f << 12
+E1000_TCTL_COLD_HD      = 0x1ff << 12
+E1000_TCTL_BASE         = (1 << 1) | (1 << 3) | (0x0f << 4)
 E1000_TIPG_INIT         = 0x0060200a
 
 E1000_RAH_AV            = 1 << 31
@@ -131,6 +149,7 @@ region bss, nobits, align=64
     e1000_rx_cur:       reserve u32
     e1000_tx_tail:      reserve u32
     e1000_online:       reserve u32
+    e1000_is_82574:     reserve u32
     e1000_mac:          reserve u8[8]
 end
 
@@ -211,20 +230,53 @@ region text
                 addr @t0, e1000_bar0_va
                 mem64[t0] = bar
 
-                // 1. Mask all interrupts & clear pending ICR
+                // 1. Mask all interrupts, disable RX/TX, and drain PCIe GIO master DMA
                 a0 = bar
                 a0 += E1000_REG_IMC
                 movi @a1, 0xffffffff
                 invoke mmio.mmio_write32
                 a0 = bar
+                a0 += E1000_REG_RCTL
+                a1 = 0
+                invoke mmio.mmio_write32
+                a0 = bar
+                a0 += E1000_REG_TCTL
+                a1 = 0
+                invoke mmio.mmio_write32
+                a0 = bar
                 a0 += E1000_REG_ICR
                 invoke mmio.mmio_read32
+
+                // GIO Master Disable handshake: set CTRL.GIO_MASTER_DISABLE & poll STATUS.GIO_EN == 0 (max 100 ms)
+                a0 = bar
+                a0 += E1000_REG_CTRL
+                invoke mmio.mmio_read32
+                a1 := r0
+                a1 |= E1000_CTRL_GIO_DIS
+                a0 = bar
+                a0 += E1000_REG_CTRL
+                invoke mmio.mmio_write32
+
+                i = 100
+                while i ~= 0 do
+                    a0 = bar
+                    a0 += E1000_REG_STATUS
+                    invoke mmio.mmio_read32
+                    movi @t0, E1000_STATUS_GIO_EN
+                    r0 &= t0
+                    if r0 == 0 then
+                        break
+                    end
+                    a0 = 1000
+                    invoke timer.timer_busy_wait_us
+                    i -= 1
+                end
 
                 // 2. Software reset (CTRL_RST), wait 1 ms, poll CTRL_RST == 0
                 a0 = bar
                 a0 += E1000_REG_CTRL
                 invoke mmio.mmio_read32
-                a1 = r0
+                a1 := r0
                 movi @t0, E1000_CTRL_RST
                 a1 |= t0
                 a0 = bar
@@ -253,6 +305,42 @@ region text
                     goto .done
                 end
 
+                // Wait for NVM auto-read completion (EECD.AUTO_RD, bounded 20 ms) before reading RAL0/RAH0
+                i = 20
+                while i ~= 0 do
+                    a0 = bar
+                    a0 += E1000_REG_EECD
+                    invoke mmio.mmio_read32
+                    movi @t0, E1000_EECD_AUTO_RD
+                    r0 &= t0
+                    if r0 ~= 0 then
+                        break
+                    end
+                    a0 = 1000
+                    invoke timer.timer_busy_wait_us
+                    i -= 1
+                end
+
+                // Classify 82574L/82583V vs Intel PCH (82577/82579/I217/I218/I219) without touching FEXTNVM7:
+                // On PCH, EECD has FLASH_DETECTED(19)/SEC1VAL(22) set and 0x00E4 is NVM-loaded FEXTNVM7;
+                // on 82574L/82583V, EECD bits 31:16 are reserved 0 and IVAR(0x00E4) resets to 0 after CTRL.RST.
+                t1 = 0
+                a0 = bar
+                a0 += E1000_REG_EECD
+                invoke mmio.mmio_read32
+                movi @t0, E1000_EECD_PCH_MASK
+                r0 &= t0
+                if r0 == 0 then
+                    a0 = bar
+                    a0 += E1000_REG_IVAR
+                    invoke mmio.mmio_read32
+                    if r0 == 0 then
+                        t1 = 1
+                    end
+                end
+                addr @t0, e1000_is_82574
+                mem32[t0] = t1:32
+
                 // Re-mask interrupts & clear ICR after reset
                 a0 = bar
                 a0 += E1000_REG_IMC
@@ -262,7 +350,7 @@ region text
                 a0 += E1000_REG_ICR
                 invoke mmio.mmio_read32
 
-                // 3. Set Link Up (CTRL_SLU) & clear LRST / ILOS / PHY_RST
+                // 3. Set Link Up (CTRL_SLU) & clear GIO_DIS / LRST / ILOS / PHY_RST
                 a0 = bar
                 a0 += E1000_REG_CTRL
                 invoke mmio.mmio_read32
@@ -274,7 +362,7 @@ region text
                 a0 += E1000_REG_CTRL
                 invoke mmio.mmio_write32
 
-                // 4. Probe 6-byte MAC address: try RAL0/RAH0 first, fallback to EERD words 0..2
+                // 4. Probe 6-byte MAC address: try RAL0/RAH0 first, fallback to EERD words 0..2 (82574L/82583V ONLY)
                 movi @a0, E1000_REG_RAL0
                 a0 += bar
                 invoke mmio.mmio_read32
@@ -297,6 +385,14 @@ region text
                     if pa ~= t1 then
                         goto .mac_from_rar
                     end
+                end
+
+                // Never touch EERD (+0x0014) on PCH I217/I218/I219 where no SPI EEPROM exists
+                addr @t0, e1000_is_82574
+                t1:32 = mem32[t0]
+                if t1:32 == 0 then
+                    r0 = err.ERR_IO
+                    goto .done
                 end
 
                 // Fallback: read EEPROM words 0, 1, 2 via EERD and write back RAL0 / RAH0 | AV
@@ -495,6 +591,12 @@ region text
                 a1 = 0
                 invoke mmio.mmio_write32
 
+                // Enable RX IP/TCP/UDP checksum offload (RXCSUM +0x5000)
+                movi @a0, E1000_REG_RXCSUM
+                a0 += bar
+                movi @a1, E1000_RXCSUM_INIT
+                invoke mmio.mmio_write32
+
                 a0 = bar
                 a0 += E1000_REG_RCTL
                 movi @a1, E1000_RCTL_INIT
@@ -505,7 +607,7 @@ region text
                 a1 = E1000_NRX - 1
                 invoke mmio.mmio_write32
 
-                // 10. Program TX ring registers (TDBAL/H, TDLEN, TDH=0, TDT=0, TIPG, TCTL)
+                // 10. Program TX ring registers (TDBAL/H, TDLEN, TDH=0, TDT=0, TIPG, duplex-aware TCTL)
                 addr @t0, e1000_tx_ring_pa
                 pa = mem64[t0]
                 movi @a0, E1000_REG_TDBAL
@@ -535,9 +637,21 @@ region text
                 a0 += E1000_REG_TIPG
                 movi @a1, E1000_TIPG_INIT
                 invoke mmio.mmio_write32
+
+                a0 = bar
+                a0 += E1000_REG_STATUS
+                invoke mmio.mmio_read32
+                r0 &= E1000_STATUS_FD
+                movi @a1, E1000_TCTL_BASE
+                if r0 ~= 0 then
+                    movi @t0, E1000_TCTL_COLD_FD
+                    a1 |= t0
+                else
+                    movi @t0, E1000_TCTL_COLD_HD
+                    a1 |= t0
+                end
                 a0 = bar
                 a0 += E1000_REG_TCTL
-                movi @a1, E1000_TCTL_INIT
                 invoke mmio.mmio_write32
 
                 // Reset software ring cursors
@@ -547,28 +661,46 @@ region text
                 addr @t0, e1000_tx_tail
                 mem32[t0] = t1:32
 
-                // 11. Program 82574L MSI-X IVAR (+0x00E4), ensure CTRL_EXT.IAME=0, clear ICR & enable IMS
+                // 11. Set CTRL_EXT.DRV_LOAD & IAME=0, program ITR (~128 us), gate IVAR (+0x00E4) to 82574L/82583V ONLY
                 a0 = bar
                 a0 += E1000_REG_CTRL_EXT
                 invoke mmio.mmio_read32
                 movi @t0, E1000_CTRL_EXT_NO_IAME
                 r0 &= t0
+                movi @t0, E1000_CTRL_EXT_DRV_LOAD
+                r0 |= t0
                 a1 := r0
                 a0 = bar
                 a0 += E1000_REG_CTRL_EXT
                 invoke mmio.mmio_write32
 
                 a0 = bar
-                a0 += E1000_REG_IVAR
-                movi @a1, E1000_IVAR_INIT
+                a0 += E1000_REG_ITR
+                movi @a1, E1000_ITR_INIT
                 invoke mmio.mmio_write32
+
+                addr @t0, e1000_is_82574
+                t1:32 = mem32[t0]
+                if t1:32 ~= 0 then
+                    a0 = bar
+                    a0 += E1000_REG_IVAR
+                    movi @a1, E1000_IVAR_INIT
+                    invoke mmio.mmio_write32
+                end
 
                 a0 = bar
                 a0 += E1000_REG_ICR
                 invoke mmio.mmio_read32
+
+                addr @t0, e1000_is_82574
+                t1:32 = mem32[t0]
+                if t1:32 ~= 0 then
+                    movi @a1, E1000_IMS_82574_MASK
+                else
+                    movi @a1, E1000_IMS_PCH_MASK
+                end
                 a0 = bar
                 a0 += E1000_REG_IMS
-                movi @a1, E1000_IMS_ENABLE_MASK
                 invoke mmio.mmio_write32
 
                 // Mark NIC online

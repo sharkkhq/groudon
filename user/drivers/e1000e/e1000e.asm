@@ -26,23 +26,25 @@ export _start
 
 // ---- Intel e1000e PCI IDs & MMIO Register Offsets ----
 PCI_VENDOR_INTEL        = 0x8086
-E1000_DEV_82574L        = 0x10d3
-E1000_DEV_82577LM       = 0x10ea
-E1000_DEV_I217LM        = 0x153a
-E1000_DEV_I219LM2       = 0x15b7
-E1000_DEV_I219V2        = 0x15b8
+E1000_DEV_UNSUPPORTED   = 0
+E1000_DEV_CLASS_82574   = 1                     // 82574L / 82583V (IVAR at 0x00E4, SPI EERD, PHYADD=1)
+E1000_DEV_CLASS_PCH     = 2                     // 82577/82579/I217/I218/I219 (FEXTNVM7 at 0x00E4, no EERD, PHYADD=2)
 
 E1000_REG_CTRL          = 0x0000
 E1000_REG_STATUS        = 0x0008
+E1000_REG_EECD          = 0x0010
 E1000_REG_EERD          = 0x0014
 E1000_REG_CTRL_EXT      = 0x0018
+E1000_REG_MDIC          = 0x0020
 E1000_REG_ICR           = 0x00c0
+E1000_REG_ITR           = 0x00c4
 E1000_REG_IMS           = 0x00d0
 E1000_REG_IMC           = 0x00d8
-E1000_REG_IVAR          = 0x00e4
+E1000_REG_IVAR          = 0x00e4                // 82574L/82583V ONLY (FEXTNVM7 on PCH!)
 E1000_REG_RCTL          = 0x0100
 E1000_REG_TCTL          = 0x0400
 E1000_REG_TIPG          = 0x0410
+E1000_REG_EXTCNF_CTRL   = 0x0f00
 E1000_REG_RDBAL         = 0x2800
 E1000_REG_RDBAH         = 0x2804
 E1000_REG_RDLEN         = 0x2808
@@ -53,21 +55,45 @@ E1000_REG_TDBAH         = 0x3804
 E1000_REG_TDLEN         = 0x3808
 E1000_REG_TDH           = 0x3810
 E1000_REG_TDT           = 0x3818
+E1000_REG_RXCSUM        = 0x5000
 E1000_REG_MTA           = 0x5200
 E1000_REG_RAL0          = 0x5400
 E1000_REG_RAH0          = 0x5404
 
 // ---- Register Bitfields ----
+E1000_CTRL_GIO_DIS      = 1 << 2                // GIO Master Disable (drain PCIe DMA before RST)
 E1000_CTRL_SLU          = 1 << 6
 E1000_CTRL_RST          = 1 << 26
-E1000_CTRL_KEEP_MASK    = 0x7fffff77            // clear LRST(3), ILOS(7), PHY_RST(31)
+E1000_CTRL_KEEP_MASK    = 0x7fffff73            // clear GIO_DIS(2), LRST(3), ILOS(7), PHY_RST(31)
+E1000_STATUS_FD         = 1 << 0                // Full Duplex
+E1000_STATUS_LU         = 1 << 1                // Link Up
+E1000_STATUS_GIO_EN     = 1 << 19               // GIO Master Enable Status (0 = drained)
+E1000_EECD_AUTO_RD      = 1 << 9                // NVM Auto-Read Done
 E1000_CTRL_EXT_NO_IAME  = 0xf7ffffff            // clear IAME(27)
+E1000_CTRL_EXT_DRV_LOAD = 1 << 28               // OS driver loaded (Intel ME/AMT coexistence)
+E1000_CTRL_EXT_NO_DRVL  = 0xefffffff            // clear DRV_LOAD(28)
+E1000_EXTCNF_SWFLAG     = 1 << 5                // SW semaphore for ME/AMT reset & PHY MDIO
+E1000_EXTCNF_NO_SWFLAG  = 0xffffffdf            // clear SWFLAG(5)
+E1000_MDIC_OP_WRITE     = 1 << 26
+E1000_MDIC_OP_READ      = 2 << 26
+E1000_MDIC_READY        = 1 << 28
+E1000_MDIC_ERROR        = 1 << 30
+E1000_PHY_REG_BMCR      = 0
+E1000_BMCR_NO_PDOWN     = 0xf7ff                // clear PDOWN(11)
+E1000_BMCR_AN_RESTART   = 0x1200                // AN_EN(12) | RESTART_AN(9)
 E1000_EERD_START        = 1 << 0
 E1000_EERD_DONE         = 1 << 1
-E1000_IVAR_INIT         = 0x00080808            // RxQ0/TxQ0/Other -> vec 0 valid
-E1000_IMS_ENABLE_MASK   = (1 << 24) | (1 << 22) | (1 << 20) | (1 << 7) | (1 << 4) | (1 << 2) | (1 << 0)
+E1000_ICR_LSC           = 1 << 2                // Link Status Change
+E1000_ITR_INIT          = 500                   // ~128 us interrupt moderation (500 * 256 ns)
+E1000_RXCSUM_INIT       = (1 << 8) | (1 << 9)   // IPOFLD | TUOFLD
+E1000_IVAR_INIT         = 0x00080808            // RxQ0/TxQ0/Other -> vec 0 valid (82574L/82583V ONLY)
+E1000_IMS_PCH_MASK      = (1 << 7) | (1 << 4) | (1 << 2) | (1 << 0)
+E1000_IMS_82574_MASK    = (1 << 24) | (1 << 22) | (1 << 20) | (1 << 7) | (1 << 4) | (1 << 2) | (1 << 0)
 E1000_RCTL_INIT         = (1 << 1) | (1 << 15) | (1 << 26)              // EN | BAM | SECRC
-E1000_TCTL_INIT         = (1 << 1) | (1 << 3) | (0x0f << 4) | (0x40 << 12) // EN | PSP | CT | COLD
+E1000_TCTL_COLD_MASK    = 0xffc00fff            // clear COLD[21:12]
+E1000_TCTL_COLD_FD      = 0x3f << 12            // Full-duplex collision distance
+E1000_TCTL_COLD_HD      = 0x1ff << 12           // Half-duplex collision distance
+E1000_TCTL_INIT         = (1 << 1) | (1 << 3) | (0x0f << 4) | (0x3f << 12) // EN | PSP | CT | COLD_FD
 E1000_TIPG_INIT         = 0x0060200a
 E1000_RAH_AV            = 1 << 31
 
@@ -142,11 +168,24 @@ region bss, write, nobits, align=16
     g_tx_iova:      reserve u64[E1000_NTX]
     g_rx_cur:       reserve u32
     g_tx_tail:      reserve u32
+    g_dev_id:       reserve u32
+    g_is_82574:     reserve u32
+    g_link_up:      reserve u32
+    g_pad_link:     reserve u32
+    g_tx_hangs:     reserve u64
     g_ev:           reserve u8[ipc.PortEvent.SIZE]
     g_req_buf:      reserve u8[NET_MSG_MAX]
     g_resp_buf:     reserve u8[NET_MSG_MAX]
     g_ho_msg:       reserve u8[handover.HandoverControlMsg.SIZE]
     g_ho_h:         reserve u64[8]
+end
+
+contract e1000_classify_dev_id
+    inputs    abi.arg0
+    outputs   abi.ret0
+    clobbers  abi.ret0, abi.t0, flags
+    stack_max 0
+    stack_net 0
 end
 
 contract e1000_sleep_ns
@@ -173,6 +212,54 @@ contract e1000_wr32
     stack_net 0
 end
 
+contract e1000_swflag_acquire
+    inputs    none
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 192
+    stack_net 0
+end
+
+contract e1000_swflag_release
+    inputs    abi.arg0
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.ret0, abi.t0, flags
+    stack_max 48
+    stack_net 0
+end
+
+contract e1000_gio_master_disable
+    inputs    none
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 192
+    stack_net 0
+end
+
+contract e1000_mdic_read
+    inputs    abi.arg0
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 256
+    stack_net 0
+end
+
+contract e1000_mdic_write
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 256
+    stack_net 0
+end
+
+contract e1000_update_link
+    inputs    none
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 48
+    stack_net 0
+end
+
 contract e1000_eerd_read
     inputs    abi.arg0
     outputs   abi.ret0, abi.ret1
@@ -185,7 +272,7 @@ contract e1000_ack_irq
     inputs    none
     outputs   none
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
-    stack_max 64
+    stack_max 128
     stack_net 0
 end
 
@@ -193,7 +280,7 @@ contract e1000_hw_quiesce
     inputs    none
     outputs   none
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
-    stack_max 192
+    stack_max 256
     stack_net 0
 end
 
@@ -201,7 +288,7 @@ contract e1000_hw_init
     inputs    none
     outputs   abi.ret0
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
-    stack_max 448
+    stack_max 576
     stack_net 0
 end
 
@@ -233,7 +320,7 @@ contract e1000_tx_frame
     inputs    abi.arg0, abi.arg1
     outputs   abi.ret0
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
-    stack_max 320
+    stack_max 768
     stack_net 0
 end
 
@@ -241,7 +328,7 @@ contract e1000_rx_poll
     inputs    abi.arg0
     outputs   abi.ret0, abi.ret1
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
-    stack_max 256
+    stack_max 320
     stack_net 0
 end
 
@@ -249,7 +336,7 @@ contract e1000_handle_client
     inputs    none
     outputs   abi.ret0
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
-    stack_max 576
+    stack_max 960
     stack_net 0
 end
 
@@ -257,7 +344,7 @@ contract e1000_handle_handover
     inputs    none
     outputs   abi.ret0
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
-    stack_max 832
+    stack_max 1024
     stack_net 0
 end
 
@@ -265,7 +352,7 @@ contract e1000_wait_activate
     inputs    none
     outputs   abi.ret0
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
-    stack_max 832
+    stack_max 1024
     stack_net 0
 end
 
@@ -273,7 +360,7 @@ contract _start
     inputs    abi.arg0
     outputs   none
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
-    stack_max 960
+    stack_max 1280
     stack_net 0
 end
 
@@ -282,6 +369,160 @@ region rodata, alloc, align=8
 end
 
 region text, exec, align=16
+
+    // e1000_classify_dev_id(arg0=dev_id) -> ret0 (0=unsupported, 1=82574L/82583V, 2=PCH 82577/82579/I217/I218/I219)
+    align 4
+    e1000_classify_dev_id:
+        do
+            let dev @ abi.arg0, r0 @ abi.ret0, t0 @ abi.t0
+
+            // 82574L / 82574LA / 82583V (discrete PCIe with IVAR at 0x00E4, SPI EERD, PHYADD=1)
+            movi @t0, 0x10d3
+            if dev == t0 then
+                goto .cls_82574
+            end
+            movi @t0, 0x10f6
+            if dev == t0 then
+                goto .cls_82574
+            end
+            movi @t0, 0x150c
+            if dev == t0 then
+                goto .cls_82574
+            end
+
+            // 82577LM / 82579LM / 82579V
+            movi @t0, 0x10ea
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x1502
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x1503
+            if dev == t0 then
+                goto .cls_pch
+            end
+
+            // I217-LM / I217-V
+            movi @t0, 0x153a
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x153b
+            if dev == t0 then
+                goto .cls_pch
+            end
+
+            // I218 (0x1559, 0x155A, 0x15A0..0x15A3)
+            movi @t0, 0x1559
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x155a
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x15a0
+            if dev >=u t0 then
+                movi @t0, 0x15a3
+                if dev <=u t0 then
+                    goto .cls_pch
+                end
+            end
+
+            // I219 gens 1-24: 0x156F, 0x1570, 0x15B7..0x15BE, 0x15D6..0x15D8, 0x15E3
+            movi @t0, 0x156f
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x1570
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x15b7
+            if dev >=u t0 then
+                movi @t0, 0x15be
+                if dev <=u t0 then
+                    goto .cls_pch
+                end
+            end
+            movi @t0, 0x15d6
+            if dev >=u t0 then
+                movi @t0, 0x15d8
+                if dev <=u t0 then
+                    goto .cls_pch
+                end
+            end
+            movi @t0, 0x15e3
+            if dev == t0 then
+                goto .cls_pch
+            end
+
+            // I219 Comet/Ice/Tiger/Alder/Raptor/Meteor/Arrow Lake:
+            // 0x0D4C..0x0D4F, 0x0D53, 0x0D55, 0x15F4, 0x15F5, 0x15F9..0x15FC,
+            // 0x1A1C..0x1A1F, 0x0DC5..0x0DC8, 0x550A..0x550D
+            movi @t0, 0x0d4c
+            if dev >=u t0 then
+                movi @t0, 0x0d4f
+                if dev <=u t0 then
+                    goto .cls_pch
+                end
+            end
+            movi @t0, 0x0d53
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x0d55
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x15f4
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x15f5
+            if dev == t0 then
+                goto .cls_pch
+            end
+            movi @t0, 0x15f9
+            if dev >=u t0 then
+                movi @t0, 0x15fc
+                if dev <=u t0 then
+                    goto .cls_pch
+                end
+            end
+            movi @t0, 0x1a1c
+            if dev >=u t0 then
+                movi @t0, 0x1a1f
+                if dev <=u t0 then
+                    goto .cls_pch
+                end
+            end
+            movi @t0, 0x0dc5
+            if dev >=u t0 then
+                movi @t0, 0x0dc8
+                if dev <=u t0 then
+                    goto .cls_pch
+                end
+            end
+            movi @t0, 0x550a
+            if dev >=u t0 then
+                movi @t0, 0x550d
+                if dev <=u t0 then
+                    goto .cls_pch
+                end
+            end
+
+            r0 = E1000_DEV_UNSUPPORTED
+            ret
+        .cls_82574:
+            r0 = E1000_DEV_CLASS_82574
+            ret
+        .cls_pch:
+            r0 = E1000_DEV_CLASS_PCH
+            ret
+        end
 
     // e1000_sleep_ns(arg0=delta_ns) — tickless 0%-CPU bounded sleep on unbound g_sleep_port
     align 4
@@ -345,6 +586,289 @@ region text, exec, align=16
             ret
         end
 
+    // e1000_swflag_acquire() -> ret0 (1 if EXTCNF_CTRL.SWFLAG acquired, 0 on graceful timeout/unimplemented)
+    align 4
+    e1000_swflag_acquire:
+        do
+            let tries @ abi.s0
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, align 16
+                tries = 20
+                while tries ~= 0 do
+                    movi @a0, E1000_REG_EXTCNF_CTRL
+                    invoke e1000_rd32
+                    movi @t1, 0xffffffff
+                    if r0 == t1 then
+                        r0 = 0
+                        goto .done
+                    end
+                    t0 := r0
+                    t0 &= E1000_EXTCNF_SWFLAG
+                    if t0 == 0 then
+                        a1 := r0
+                        a1 |= E1000_EXTCNF_SWFLAG
+                        movi @a0, E1000_REG_EXTCNF_CTRL
+                        invoke e1000_wr32
+
+                        movi @a0, E1000_REG_EXTCNF_CTRL
+                        invoke e1000_rd32
+                        r0 &= E1000_EXTCNF_SWFLAG
+                        if r0 ~= 0 then
+                            r0 = 1
+                            goto .done
+                        end
+                    end
+                    movi @a0, E1000_SLEEP_STEP_NS
+                    invoke e1000_sleep_ns
+                    tries -= 1
+                end
+                r0 = 0
+            .done:
+            end
+            ret
+        end
+
+    // e1000_swflag_release(arg0=held) — releases EXTCNF_CTRL.SWFLAG if previously acquired
+    align 4
+    e1000_swflag_release:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0
+
+            frame save abi.lr, align 16
+                if a0 == 0 then
+                    goto .done
+                end
+                movi @a0, E1000_REG_EXTCNF_CTRL
+                invoke e1000_rd32
+                movi @t0, E1000_EXTCNF_NO_SWFLAG
+                a1 := r0
+                a1 &= t0
+                movi @a0, E1000_REG_EXTCNF_CTRL
+                invoke e1000_wr32
+            .done:
+            end
+            ret
+        end
+
+    // e1000_gio_master_disable() — drains PCIe DMA via CTRL.GIO_MASTER_DISABLE & STATUS.GIO_EN == 0 (max 100 ms)
+    align 4
+    e1000_gio_master_disable:
+        do
+            let i_s @ abi.s0
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0
+
+            frame save abi.lr, abi.s0, align 16
+                a0 = E1000_REG_CTRL
+                invoke e1000_rd32
+                a1 := r0
+                a1 |= E1000_CTRL_GIO_DIS
+                a0 = E1000_REG_CTRL
+                invoke e1000_wr32
+
+                i_s = 100
+                while i_s ~= 0 do
+                    a0 = E1000_REG_STATUS
+                    invoke e1000_rd32
+                    movi @t0, E1000_STATUS_GIO_EN
+                    r0 &= t0
+                    if r0 == 0 then
+                        break
+                    end
+                    movi @a0, E1000_SLEEP_STEP_NS
+                    invoke e1000_sleep_ns
+                    i_s -= 1
+                end
+            end
+            ret
+        end
+
+    // e1000_mdic_read(arg0=reg_addr) -> (ret0=u16_data, ret1=err)
+    // Bounded PHY MDIO read (PHYADD=1 on 82574L/82583V, PHYADD=2 on PCH I217/I218/I219) under SWFLAG.
+    align 4
+    e1000_mdic_read:
+        do
+            let reg_s @ abi.s0, sw_s @ abi.s1, polls @ abi.s2
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
+                reg_s := a0
+                reg_s &= 0x1f
+                invoke e1000_swflag_acquire
+                sw_s := r0
+
+                addr @t0, g_is_82574
+                t1:32 = mem32[t0]
+                if t1:32 ~= 0 then
+                    t0 = 1
+                else
+                    t0 = 2
+                end
+                t0 <<= 21
+                a1 := reg_s
+                a1 <<= 16
+                a1 |= t0
+                movi @t1, E1000_MDIC_OP_READ
+                a1 |= t1
+                a0 = E1000_REG_MDIC
+                invoke e1000_wr32
+
+                polls = 0
+                while polls <u 192 do
+                    a0 = E1000_REG_MDIC
+                    invoke e1000_rd32
+                    t0 := r0
+                    movi @t1, E1000_MDIC_READY
+                    t0 &= t1
+                    if t0 ~= 0 then
+                        reg_s := r0
+                        a0 := sw_s
+                        invoke e1000_swflag_release
+                        t0 := reg_s
+                        movi @t1, E1000_MDIC_ERROR
+                        t0 &= t1
+                        if t0 ~= 0 then
+                            r0 = 0
+                            r1 = err.ERR_IO
+                            goto .done
+                        end
+                        r0 := reg_s
+                        r0 &= 0xffff
+                        r1 = err.OK
+                        goto .done
+                    end
+                    polls += 1
+                    if polls <=u 128 then
+                        if_arch x86
+                            pause
+                        elseif_arch aarch64
+                            yield
+                        end
+                    else
+                        movi @a0, E1000_SLEEP_STEP_NS
+                        invoke e1000_sleep_ns
+                    end
+                end
+
+                a0 := sw_s
+                invoke e1000_swflag_release
+                r0 = 0
+                r1 = err.ERR_TIMED_OUT
+            .done:
+            end
+            ret
+        end
+
+    // e1000_mdic_write(arg0=reg_addr, arg1=val16) -> ret0=err
+    // Bounded PHY MDIO write (PHYADD=1 on 82574L/82583V, PHYADD=2 on PCH I217/I218/I219) under SWFLAG.
+    align 4
+    e1000_mdic_write:
+        do
+            let reg_s @ abi.s0, val_s @ abi.s1, sw_s @ abi.s2, polls @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                reg_s := a0
+                reg_s &= 0x1f
+                val_s := a1
+                val_s &= 0xffff
+                invoke e1000_swflag_acquire
+                sw_s := r0
+
+                addr @t0, g_is_82574
+                t1:32 = mem32[t0]
+                if t1:32 ~= 0 then
+                    t0 = 1
+                else
+                    t0 = 2
+                end
+                t0 <<= 21
+                a1 := reg_s
+                a1 <<= 16
+                a1 |= t0
+                a1 |= val_s
+                movi @t1, E1000_MDIC_OP_WRITE
+                a1 |= t1
+                a0 = E1000_REG_MDIC
+                invoke e1000_wr32
+
+                polls = 0
+                while polls <u 192 do
+                    a0 = E1000_REG_MDIC
+                    invoke e1000_rd32
+                    t0 := r0
+                    movi @t1, E1000_MDIC_READY
+                    t0 &= t1
+                    if t0 ~= 0 then
+                        reg_s := r0
+                        a0 := sw_s
+                        invoke e1000_swflag_release
+                        t0 := reg_s
+                        movi @t1, E1000_MDIC_ERROR
+                        t0 &= t1
+                        if t0 ~= 0 then
+                            r0 = err.ERR_IO
+                            goto .done
+                        end
+                        r0 = err.OK
+                        goto .done
+                    end
+                    polls += 1
+                    if polls <=u 128 then
+                        if_arch x86
+                            pause
+                        elseif_arch aarch64
+                            yield
+                        end
+                    else
+                        movi @a0, E1000_SLEEP_STEP_NS
+                        invoke e1000_sleep_ns
+                    end
+                end
+
+                a0 := sw_s
+                invoke e1000_swflag_release
+                r0 = err.ERR_TIMED_OUT
+            .done:
+            end
+            ret
+        end
+
+    // e1000_update_link() — refreshes cached g_link_up from STATUS and adjusts TCTL.COLD (FD 0x3F vs HD 0x1FF)
+    align 4
+    e1000_update_link:
+        do
+            let fd_s @ abi.s0
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, align 16
+                a0 = E1000_REG_STATUS
+                invoke e1000_rd32
+                fd_s := r0
+                fd_s &= E1000_STATUS_FD
+                r0 >>= 1
+                r0 &= 1
+                addr @t0, g_link_up
+                mem32[t0] = r0:32
+
+                a0 = E1000_REG_TCTL
+                invoke e1000_rd32
+                movi @t0, E1000_TCTL_COLD_MASK
+                a1 := r0
+                a1 &= t0
+                if fd_s ~= 0 then
+                    movi @t1, E1000_TCTL_COLD_FD
+                    a1 |= t1
+                else
+                    movi @t1, E1000_TCTL_COLD_HD
+                    a1 |= t1
+                end
+                a0 = E1000_REG_TCTL
+                invoke e1000_wr32
+            end
+            ret
+        end
+
     // e1000_eerd_read(arg0=word_addr) -> (ret0=u16, ret1=err)
     align 4
     e1000_eerd_read:
@@ -380,17 +904,21 @@ region text, exec, align=16
             ret
         end
 
-    // e1000_ack_irq() — reads ICR to clear hardware IRQ causes & acks kernel IRQ mask
+    // e1000_ack_irq() — reads ICR, handles LSC link/duplex updates, and acks kernel IRQ mask
     align 4
     e1000_ack_irq:
         do
-            let a0 @ abi.arg0, t0 @ abi.t0
+            let a0 @ abi.arg0, r0 @ abi.ret0, t0 @ abi.t0
             frame save abi.lr, align 16
                 addr @t0, g_bar0_va
                 t0 = mem64[t0]
                 if t0 ~= 0 then
                     a0 = E1000_REG_ICR
                     invoke e1000_rd32
+                    r0 &= E1000_ICR_LSC
+                    if r0 ~= 0 then
+                        invoke e1000_update_link
+                    end
                 end
                 movi @a0, drv.H_DRV_PCI
                 invoke drv.pci_irq_ack
@@ -398,14 +926,14 @@ region text, exec, align=16
             ret
         end
 
-    // e1000_hw_quiesce() — disables RCTL/TCTL, masks IMC, and performs CTRL.RST quiesce
+    // e1000_hw_quiesce() — disables RCTL/TCTL, drains GIO DMA, resets CTRL.RST under SWFLAG, clears DRV_LOAD
     align 4
     e1000_hw_quiesce:
         do
-            let i_s @ abi.s0
+            let i_s @ abi.s0, sw_s @ abi.s1
             let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0
 
-            frame save abi.lr, abi.s0, align 16
+            frame save abi.lr, abi.s0, abi.s1, align 16
                 addr @t0, g_bar0_va
                 t0 = mem64[t0]
                 if t0 == 0 then
@@ -426,6 +954,21 @@ region text, exec, align=16
 
                 a0 = E1000_REG_ICR
                 invoke e1000_rd32
+
+                // Clear CTRL_EXT.DRV_LOAD so Intel ME/AMT sees clean OS release
+                a0 = E1000_REG_CTRL_EXT
+                invoke e1000_rd32
+                movi @t0, E1000_CTRL_EXT_NO_DRVL
+                a1 := r0
+                a1 &= t0
+                a0 = E1000_REG_CTRL_EXT
+                invoke e1000_wr32
+
+                // Drain PCIe DMA via GIO_MASTER_DISABLE before reset
+                invoke e1000_gio_master_disable
+
+                invoke e1000_swflag_acquire
+                sw_s := r0
 
                 a0 = E1000_REG_CTRL
                 invoke e1000_rd32
@@ -452,6 +995,31 @@ region text, exec, align=16
                     i_s -= 1
                 end
 
+                i_s = 20
+                while i_s ~= 0 do
+                    a0 = E1000_REG_EECD
+                    invoke e1000_rd32
+                    movi @t0, E1000_EECD_AUTO_RD
+                    r0 &= t0
+                    if r0 ~= 0 then
+                        break
+                    end
+                    movi @a0, E1000_SLEEP_STEP_NS
+                    invoke e1000_sleep_ns
+                    i_s -= 1
+                end
+
+                a0 := sw_s
+                invoke e1000_swflag_release
+
+                a0 = E1000_REG_CTRL_EXT
+                invoke e1000_rd32
+                movi @t0, E1000_CTRL_EXT_NO_DRVL
+                a1 := r0
+                a1 &= t0
+                a0 = E1000_REG_CTRL_EXT
+                invoke e1000_wr32
+
                 a0 = E1000_REG_IMC
                 movi @a1, 0xffffffff
                 invoke e1000_wr32
@@ -466,12 +1034,12 @@ region text, exec, align=16
     align 4
     e1000_hw_init:
         do
-            let i_s @ abi.s0, mac_lo @ abi.s1, mac_hi @ abi.s2, rva @ abi.s3
+            let i_s @ abi.s0, mac_lo @ abi.s1, mac_hi @ abi.s2, rva @ abi.s3, sw_s @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, locals(w1_s: u64, w2_s: u64, tmp_iova: u64), align 16
-                // 1. Validate Intel e1000e PCI vendor/device ID & claim raw PCIe ownership
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(w1_s: u64, w2_s: u64, tmp_iova: u64), align 16
+                // 1. Validate Intel e1000e PCI vendor/device ID (~52 IDs: 82574L/82583V + PCH 82577/82579/I217/I218/I219)
                 movi @a0, drv.H_DRV_PCI
                 a1 = 0x00
                 invoke drv.pci_cfg_read32
@@ -486,31 +1054,22 @@ region text, exec, align=16
                     r0 = err.ERR_UNSUPPORTED
                     goto .done
                 end
-                t0 := r0
-                t0 >>= 16
-                t0 &= 0xffff
-                movi @t1, E1000_DEV_82574L
-                if t0 == t1 then
-                    goto .dev_ok
-                end
-                movi @t1, E1000_DEV_82577LM
-                if t0 == t1 then
-                    goto .dev_ok
-                end
-                movi @t1, E1000_DEV_I217LM
-                if t0 == t1 then
-                    goto .dev_ok
-                end
-                movi @t1, E1000_DEV_I219LM2
-                if t0 == t1 then
-                    goto .dev_ok
-                end
-                movi @t1, E1000_DEV_I219V2
-                if t0 ~= t1 then
+                a0 := r0
+                a0 >>= 16
+                a0 &= 0xffff
+                addr @t0, g_dev_id
+                mem32[t0] = a0:32
+                invoke e1000_classify_dev_id
+                if r0 == E1000_DEV_UNSUPPORTED then
                     r0 = err.ERR_UNSUPPORTED
                     goto .done
                 end
-            .dev_ok:
+                t1 = 0
+                if r0 == E1000_DEV_CLASS_82574 then
+                    t1 = 1
+                end
+                addr @t0, g_is_82574
+                mem32[t0] = t1:32
 
                 movi @a0, drv.H_DRV_PCI
                 invoke drv.pci_claim_raw
@@ -559,12 +1118,23 @@ region text, exec, align=16
                     goto .done
                 end
 
-                // 4. Mask interrupts, reset CTRL.RST, poll reset complete, re-mask IMC
+                // 4. Mask interrupts, disable RX/TX, drain GIO master DMA, acquire SWFLAG, reset CTRL.RST, await EECD.AUTO_RD
                 a0 = E1000_REG_IMC
                 movi @a1, 0xffffffff
                 invoke e1000_wr32
+                a0 = E1000_REG_RCTL
+                a1 = 0
+                invoke e1000_wr32
+                a0 = E1000_REG_TCTL
+                a1 = 0
+                invoke e1000_wr32
                 a0 = E1000_REG_ICR
                 invoke e1000_rd32
+
+                invoke e1000_gio_master_disable
+
+                invoke e1000_swflag_acquire
+                sw_s := r0
 
                 a0 = E1000_REG_CTRL
                 invoke e1000_rd32
@@ -591,9 +1161,29 @@ region text, exec, align=16
                     i_s -= 1
                 end
                 if i_s == 0 then
+                    a0 := sw_s
+                    invoke e1000_swflag_release
                     r0 = err.ERR_TIMED_OUT
                     goto .done
                 end
+
+                // Wait for NVM auto-read (EECD.AUTO_RD) before reading RAL0/RAH0
+                i_s = 20
+                while i_s ~= 0 do
+                    a0 = E1000_REG_EECD
+                    invoke e1000_rd32
+                    movi @t0, E1000_EECD_AUTO_RD
+                    r0 &= t0
+                    if r0 ~= 0 then
+                        break
+                    end
+                    movi @a0, E1000_SLEEP_STEP_NS
+                    invoke e1000_sleep_ns
+                    i_s -= 1
+                end
+
+                a0 := sw_s
+                invoke e1000_swflag_release
 
                 a0 = E1000_REG_IMC
                 movi @a1, 0xffffffff
@@ -601,7 +1191,7 @@ region text, exec, align=16
                 a0 = E1000_REG_ICR
                 invoke e1000_rd32
 
-                // 5. Set Link Up (CTRL.SLU) & clear LRST / ILOS / PHY_RST
+                // 5. Set Link Up (CTRL.SLU) & clear GIO_DIS / LRST / ILOS / PHY_RST; wake PHY via MDIO if link down
                 a0 = E1000_REG_CTRL
                 invoke e1000_rd32
                 movi @t0, E1000_CTRL_KEEP_MASK
@@ -611,7 +1201,24 @@ region text, exec, align=16
                 a0 = E1000_REG_CTRL
                 invoke e1000_wr32
 
-                // 6. Read 6-byte hardware MAC from RAL0/RAH0 (with EERD fallback)
+                a0 = E1000_REG_STATUS
+                invoke e1000_rd32
+                r0 &= E1000_STATUS_LU
+                if r0 == 0 then
+                    a0 = E1000_PHY_REG_BMCR
+                    invoke e1000_mdic_read
+                    if r1 == err.OK then
+                        a1 := r0
+                        movi @t0, E1000_BMCR_NO_PDOWN
+                        a1 &= t0
+                        movi @t0, E1000_BMCR_AN_RESTART
+                        a1 |= t0
+                        a0 = E1000_PHY_REG_BMCR
+                        invoke e1000_mdic_write
+                    end
+                end
+
+                // 6. Read 6-byte hardware MAC from RAL0/RAH0 (EERD fallback ONLY on 82574L/82583V!)
                 movi @a0, E1000_REG_RAL0
                 invoke e1000_rd32
                 mac_lo := r0
@@ -631,6 +1238,14 @@ region text, exec, align=16
                     if mac_hi ~= t1 then
                         goto .mac_ready
                     end
+                end
+
+                // Never touch EERD (+0x0014) on PCH I217/I218/I219 where no SPI EEPROM exists
+                addr @t0, g_is_82574
+                t1:32 = mem32[t0]
+                if t1:32 == 0 then
+                    r0 = err.ERR_IO
+                    goto .done
                 end
 
                 a0 = 0
@@ -854,7 +1469,11 @@ region text, exec, align=16
                 a3 = devt.DMA_SYNC_FOR_DEV
                 invoke drv.dmabuf_sync
 
-                // 9. Program RX ring registers (RDBAL/H, RDLEN, RDH=0, RDT=0 -> RCTL -> RDT=31)
+                // 9. Enable RXCSUM (IPOFLD | TUOFLD) & program RX ring registers (RDBAL/H, RDLEN, RDH=0, RDT=0 -> RCTL -> RDT=31)
+                movi @a0, E1000_REG_RXCSUM
+                movi @a1, E1000_RXCSUM_INIT
+                invoke e1000_wr32
+
                 addr @t0, g_rxr_iova
                 rva = mem64[t0]
                 movi @a0, E1000_REG_RDBAL
@@ -882,7 +1501,7 @@ region text, exec, align=16
                 a1 = E1000_NRX - 1
                 invoke e1000_wr32
 
-                // 10. Program TX ring registers (TDBAL/H, TDLEN, TDH=0, TDT=0, TIPG, TCTL)
+                // 10. Program TX ring registers (TDBAL/H, TDLEN, TDH=0, TDT=0, TIPG, TCTL) & sync link/duplex COLD
                 addr @t0, g_txr_iova
                 rva = mem64[t0]
                 movi @a0, E1000_REG_TDBAL
@@ -909,6 +1528,7 @@ region text, exec, align=16
                 a0 = E1000_REG_TCTL
                 movi @a1, E1000_TCTL_INIT
                 invoke e1000_wr32
+                invoke e1000_update_link
 
                 t0 = 0
                 addr @t1, g_rx_cur
@@ -916,23 +1536,40 @@ region text, exec, align=16
                 addr @t1, g_tx_tail
                 mem32[t1] = t0:32
 
-                // 11. Program 82574L IVAR & CTRL_EXT (IAME=0), clear ICR, enable IMS, ack IRQ
+                // 11. Set CTRL_EXT (IAME=0 | DRV_LOAD=1), program ITR (~128 us), gate IVAR (+0x00E4) to 82574L/82583V ONLY
                 a0 = E1000_REG_CTRL_EXT
                 invoke e1000_rd32
                 movi @t0, E1000_CTRL_EXT_NO_IAME
                 r0 &= t0
+                movi @t0, E1000_CTRL_EXT_DRV_LOAD
+                r0 |= t0
                 a1 := r0
                 a0 = E1000_REG_CTRL_EXT
                 invoke e1000_wr32
 
-                a0 = E1000_REG_IVAR
-                movi @a1, E1000_IVAR_INIT
+                a0 = E1000_REG_ITR
+                movi @a1, E1000_ITR_INIT
                 invoke e1000_wr32
+
+                addr @t0, g_is_82574
+                t1:32 = mem32[t0]
+                if t1:32 ~= 0 then
+                    a0 = E1000_REG_IVAR
+                    movi @a1, E1000_IVAR_INIT
+                    invoke e1000_wr32
+                end
 
                 a0 = E1000_REG_ICR
                 invoke e1000_rd32
+
+                addr @t0, g_is_82574
+                t1:32 = mem32[t0]
+                if t1:32 ~= 0 then
+                    movi @a1, E1000_IMS_82574_MASK
+                else
+                    movi @a1, E1000_IMS_PCH_MASK
+                end
                 a0 = E1000_REG_IMS
-                movi @a1, E1000_IMS_ENABLE_MASK
                 invoke e1000_wr32
 
                 invoke e1000_ack_irq
@@ -1158,12 +1795,24 @@ region text, exec, align=16
                         t0 -= t0_s
                         movi @t1, E1000_TX_TIMEOUT_NS
                         if t0 >=u t1 then
-                            r0 = err.ERR_TIMED_OUT
-                            goto .done
+                            goto .tx_timeout
                         end
                         movi @a0, E1000_SLEEP_STEP_NS
                         invoke e1000_sleep_ns
                     end
+                end
+            .tx_timeout:
+                // TX hang recovery: if link is still up, count hang & cleanly soft-reset + re-init rings
+                a0 = E1000_REG_STATUS
+                invoke e1000_rd32
+                r0 &= E1000_STATUS_LU
+                if r0 ~= 0 then
+                    addr @t0, g_tx_hangs
+                    t1 = mem64[t0]
+                    t1 += 1
+                    mem64[t0] = t1
+                    invoke e1000_hw_quiesce
+                    invoke e1000_hw_init
                 end
                 r0 = err.ERR_TIMED_OUT
             .done:
@@ -1352,11 +2001,13 @@ region text, exec, align=16
                 a0 = mem64[t1]
                 mem32[t0 + drv.DrvNetResp.reserved] = a0:32
 
-                // Live hardware link status from STATUS.LU (bit 1)
+                // Live hardware link status from STATUS.LU (bit 1) & refresh cached g_link_up
                 a0 = E1000_REG_STATUS
                 invoke e1000_rd32
                 r0 >>= 1
                 r0 &= 1
+                addr @t0, g_link_up
+                mem32[t0] = r0:32
                 addr @t0, g_resp_buf
                 mem16[t0 + drv.DrvNetResp.link_up] = r0
 
@@ -1492,7 +2143,8 @@ region text, exec, align=16
                 a2 = mem64[t0]
                 addr @t0, g_mac
                 a3 = mem64[t0]
-                a4 = 0
+                addr @t0, g_tx_hangs
+                a4 = mem64[t0]
                 invoke drv.handover_seal_blob
                 if r1 ~= err.OK then
                     a2 := r1
@@ -1674,6 +2326,9 @@ region text, exec, align=16
                     mem64[t1] = a0
                     a0 = mem64[t0 + drv.DriverHandoverPayload.requests_served]
                     addr @t1, g_reqs
+                    mem64[t1] = a0
+                    a0 = mem64[t0 + drv.DriverHandoverPayload.aux1]
+                    addr @t1, g_tx_hangs
                     mem64[t1] = a0
                 else
                     addr @t1, g_epoch
