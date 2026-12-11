@@ -35,7 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "ci"))
-from host_env import find_kyogre, qemu_cmd, temp_dir  # noqa: E402
+from host_env import find_kyogre, qemu_accel_cpu_flags, qemu_cmd, temp_dir  # noqa: E402
 
 DRIVERS: tuple[tuple[str, str], ...] = (
     ("nvme.exe", "user/drivers/nvme/nvme.asm"),
@@ -172,7 +172,7 @@ def run_arch_suite(arch: str, work_dir: Path, kyogre: Path) -> None:
     else:
         cmd = qemu_cmd("aarch64") + [
             "-M", "virt,gic-version=3",
-            "-cpu", "max",
+            *qemu_accel_cpu_flags("aarch64"),
             "-smp", "4",
             "-m", "1024M",
             "-kernel", str(kernel_img),
@@ -256,7 +256,7 @@ def main() -> int:
     if args.arch in ("x86_64", "both"):
         arches.append("x86_64")
     if args.arch in ("aarch64", "both"):
-        if shutil.which("qemu-system-aarch64") and (ROOT / "build" / "Image").is_file():
+        if shutil.which(qemu_cmd("aarch64")[0]) and (ROOT / "build" / "Image").is_file():
             arches.append("aarch64")
         elif args.arch == "aarch64":
             raise FileNotFoundError("qemu-system-aarch64 or build/Image not available")

@@ -258,6 +258,12 @@ define BUILD_HOST_BIN
 	@chmod +x $@
 endef
 
+define BUILD_HOST_TEST
+	$(KYOGRE) build --target $(HOST_ABI) -I . -o $(1) $(2)
+	@if [ "$(HOST_ABI)" = "darwin_a64" ]; then codesign -s - -f -i $(notdir $(1)) $(1) >/dev/null 2>&1; fi
+	@chmod +x $(1)
+endef
+
 user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(PACK_X64) $(PACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(UPDATE_X64) $(UPDATE_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(DRV_RNG_X64) $(DRV_RNG_ARM64) $(DRV_BLK_X64) $(DRV_BLK_ARM64) $(DRV_NET_X64) $(DRV_NET_ARM64) $(DRV_NVME_X64) $(DRV_NVME_ARM64) $(DRV_E1000E_X64) $(DRV_E1000E_ARM64) $(DRV_XHCI_X64) $(DRV_XHCI_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
 
 # ---- Userspace Hydro -> Portable Kyogre .asm Modules ----
@@ -702,7 +708,7 @@ test-m0-neg: kernel | $(BUILD_DIR)
 test-m1: check direct
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --append=--ktest=m1 --expect "[KTEST-RESULT] PASS passed=7 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --append=--ktest=m1 --expect "[KTEST-RESULT] PASS passed=7 failed=0"; \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --append=--ktest=m1 --expect "[KTEST-RESULT] PASS passed=7 failed=0"; \
 		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu cortex-a72 --append=--ktest=m1 --expect "[KTEST-RESULT] PASS passed=7 failed=0"; \
 	else \
 		echo "[WARN] $(QEMU_ARM64) not installed on host; aarch64 G0/G1/G3/G5 static & EXE1/Image proofs PASSED (runtime skipped)"; \
@@ -743,7 +749,7 @@ test-hw-stress: check direct uefi
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --uefi --ovmf-code $(OVMF_CODE) --ovmf-vars $(OVMF_VARS) \
 		--esp $(ESP_X64) --smp 4 --mem 6G --timeout 30 --expect "[KTEST-RESULT] PASS passed=8 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 4 --mem 6G --timeout 30 \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --smp 4 --mem 6G --timeout 30 \
 			--append=--ktest=m3 --expect "[KTEST-RESULT] PASS passed=12 failed=0"; \
 		if [ -f "$(AAVMF_CODE)" ]; then \
 			rm -rf $(ESP_ARM64) && mkdir -p $(ESP_ARM64)/EFI/BOOT; \
@@ -762,7 +768,7 @@ test-sec: check direct
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 4 --mem 256M --timeout 15 \
 		--append=--ktest=sec --expect "[KTEST-RESULT] PASS passed=8 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 4 --mem 256M --timeout 15 \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --smp 4 --mem 256M --timeout 15 \
 			--append=--ktest=sec --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
 	fi
 
@@ -771,7 +777,7 @@ test-update-kernel: check direct
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 2 --mem 256M --rng --timeout 15 \
 		--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=14 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 2 --mem 256M --rng --timeout 15 \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --smp 2 --mem 256M --rng --timeout 15 \
 			--append=--ktest=update --expect "[KTEST-RESULT] PASS passed=14 failed=0"; \
 	fi
 
@@ -780,7 +786,7 @@ test-k3: check direct
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 4 --mem 256M --rng --timeout 15 \
 		--append=--ktest=k3 --expect "[KTEST-RESULT] PASS passed=8 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 4 --mem 256M --rng --timeout 15 \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --smp 4 --mem 256M --rng --timeout 15 \
 			--append=--ktest=k3 --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
 	fi
 
@@ -792,7 +798,7 @@ test-k4-baremetal: check direct
 		--append=--ktest=k4 --expect "[KTEST-RESULT] PASS passed=8 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
 		rm -f $(BUILD_DIR)/k4_nvme.img && truncate -s 4M $(BUILD_DIR)/k4_nvme.img && \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) \
 			--nvme $(BUILD_DIR)/k4_nvme.img --xhci --e1000e --smp 4 --mem 256M --timeout 25 \
 			--append=--ktest=k4 --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
 	else \
@@ -804,7 +810,7 @@ test-m3: check direct
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 4 --mem 256M --timeout 15 \
 		--append=--ktest=m3 --expect "[KTEST-RESULT] PASS passed=12 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 4 --mem 256M --timeout 15 \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --smp 4 --mem 256M --timeout 15 \
 			--append=--ktest=m3 --expect "[KTEST-RESULT] PASS passed=12 failed=0"; \
 		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu cortex-a72 --smp 4 --mem 256M --timeout 15 \
 			--append=--ktest=m3 --expect "[KTEST-RESULT] PASS passed=12 failed=0"; \
@@ -824,7 +830,7 @@ test-m4: check direct uefi initrd
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --uefi --ovmf-code $(OVMF_CODE) --ovmf-vars $(OVMF_VARS) \
 		--esp $(ESP_X64) --smp 4 --mem 256M --timeout 25 --expect "[KTEST-RESULT] PASS passed=8 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --initrd $(INITRD_ARM64) --cpu max --smp 4 --mem 256M --timeout 20 \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --initrd $(INITRD_ARM64) --smp 4 --mem 256M --timeout 20 \
 			--append=--ktest=m4 --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
 		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --initrd $(INITRD_ARM64) --cpu cortex-a72 --smp 4 --mem 256M --timeout 20 \
 			--append=--ktest=m4 --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
@@ -844,7 +850,7 @@ test-m5: check direct uefi initrd
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --uefi --ovmf-code $(OVMF_CODE) --ovmf-vars $(OVMF_VARS) \
 		--esp $(ESP_X64) --smp 4 --mem 256M --timeout 25 --expect "[KTEST-RESULT] PASS passed=8 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --initrd $(INITRD_ARM64) --cpu max --smp 4 --mem 256M --timeout 20 \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --initrd $(INITRD_ARM64) --smp 4 --mem 256M --timeout 20 \
 			--append=--ktest=m5 --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
 		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --initrd $(INITRD_ARM64) --cpu cortex-a72 --smp 4 --mem 256M --timeout 20 \
 			--append=--ktest=m5 --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
@@ -868,7 +874,7 @@ test-m6: check direct uefi initrd
 		--expect "[KTEST-RESULT] PASS passed=9 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
 		rm -f $(BUILD_DIR)/m6_disk_arm64.img && truncate -s 4M $(BUILD_DIR)/m6_disk_arm64.img && \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --initrd $(INITRD_ARM64) --cpu max --smp 4 --mem 256M --timeout 20 \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --initrd $(INITRD_ARM64) --smp 4 --mem 256M --timeout 20 \
 			--disk $(BUILD_DIR)/m6_disk_arm64.img --rng --gpu --append=--ktest=m6 --expect "[KTEST-RESULT] PASS passed=9 failed=0"; \
 	else \
 		echo "[WARN] $(QEMU_ARM64) not installed on host; aarch64 M6 runtime skipped"; \
@@ -889,14 +895,32 @@ test-m7: check direct uefi initrd
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --uefi --ovmf-code $(OVMF_CODE) --ovmf-vars $(OVMF_VARS) \
 		--esp $(ESP_X64) --disk $(BUILD_DIR)/m7_disk.img --smp 4 --mem 256M --timeout 30 \
 		--expect "[KTEST-RESULT] PASS passed=8 failed=0"
+	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
+		set -e; \
+		rm -f $(BUILD_DIR)/m7_disk_arm64.img && truncate -s 4M $(BUILD_DIR)/m7_disk_arm64.img; \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --initrd $(INITRD_ARM64) --smp 4 --mem 256M --timeout 25 \
+			--disk $(BUILD_DIR)/m7_disk_arm64.img --append=--ktest=m7 --expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
+		if [ -f "$(AAVMF_CODE)" ]; then \
+			rm -rf $(ESP_ARM64) && mkdir -p $(ESP_ARM64)/EFI/BOOT; \
+			cp $(UEFI_ARM64) $(ESP_ARM64)/EFI/BOOT/BOOTAA64.EFI; \
+			cp $(KERNEL_ARM64) $(ESP_ARM64)/ruby.exe; \
+			cp $(INITRD_ARM64) $(ESP_ARM64)/initrd.lz4; \
+			printf '%s\n' '--ktest=m7' > $(ESP_ARM64)/cmdline.txt; \
+			rm -f $(BUILD_DIR)/m7_disk_arm64.img && truncate -s 4M $(BUILD_DIR)/m7_disk_arm64.img; \
+			$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --uefi --ovmf-code $(AAVMF_CODE) --ovmf-vars $(AAVMF_VARS) \
+				--esp $(ESP_ARM64) --disk $(BUILD_DIR)/m7_disk_arm64.img --smp 4 --mem 256M --timeout 30 \
+				--expect "[KTEST-RESULT] PASS passed=8 failed=0"; \
+		fi; \
+	else \
+		echo "[WARN] $(QEMU_ARM64) not installed on host; aarch64 M7 runtime skipped"; \
+	fi
 
 # ---- Interactive Console Groundwork (PID 1 overseer + event-driven serial Console + shell.exe + agent.exe) ----
 test-console: check direct initrd
 	$(PYTHON) tools/ci/test_console.py
 
 test-kahlua: check direct initrd
-	$(KYOGRE) build --target sysv_x64 -o $(BUILD_DIR)/kahlua_host_test user/kahlua/tests/host_test.asm
-	@chmod +x $(BUILD_DIR)/kahlua_host_test
+	$(call BUILD_HOST_TEST,$(BUILD_DIR)/kahlua_host_test,user/kahlua/tests/host_test.asm)
 	./$(BUILD_DIR)/kahlua_host_test
 	$(PYTHON) tools/ci/test_kahlua_e2e.py
 
@@ -920,8 +944,7 @@ test-gfs: check direct initrd
 
 test-gfs-unit: $(GFS_TOOL) | $(BUILD_DIR)
 	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . user/gfs/cli/gfs_ruby.asm
-	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/gfs_cli_host_test user/gfs/tests/gfs_cli_host_test.asm
-	@chmod +x $(BUILD_DIR)/gfs_cli_host_test
+	$(call BUILD_HOST_TEST,$(BUILD_DIR)/gfs_cli_host_test,user/gfs/tests/gfs_cli_host_test.asm)
 	./$(BUILD_DIR)/gfs_cli_host_test
 	@mkdir -p /tmp/opencode
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -c 'import sys; sys.path.insert(0, "user/gfs/tools"); import gfs_tool as g; \
@@ -970,28 +993,24 @@ icons: $(VEX_TOOL)
 test-glyf: $(GLYF_TOOL) | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/glyf/core/check_all.asm
 	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . user/glyf/cli/glyf_ruby.asm
-	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/glyf_host_test user/glyf/tests/glyf_host_test.asm
-	@chmod +x $(BUILD_DIR)/glyf_host_test
+	$(call BUILD_HOST_TEST,$(BUILD_DIR)/glyf_host_test,user/glyf/tests/glyf_host_test.asm)
 	./$(BUILD_DIR)/glyf_host_test
 
 test-gimg: $(GIMG_TOOL) | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gimg/core/check_all.asm
 	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gimg/cli/gimg_ruby.asm
-	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/gimg_host_test user/tools/gimg/tests/gimg_host_test.asm
-	@chmod +x $(BUILD_DIR)/gimg_host_test
+	$(call BUILD_HOST_TEST,$(BUILD_DIR)/gimg_host_test,user/tools/gimg/tests/gimg_host_test.asm)
 	./$(BUILD_DIR)/gimg_host_test
 
 test-pack: $(PACK_TOOL) $(SETTINGS_APP) $(TERMINAL_APP_X64) $(HELLO_X64) $(PACK_ARM64) user/tools/pack/tests/test_core.asm | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/pack/core/check_all.asm
 	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . -I src/l0_abi user/tools/pack/cli/pack_ruby.asm
-	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/pack_host_test user/tools/pack/tests/pack_host_test.asm
-	@chmod +x $(BUILD_DIR)/pack_host_test
+	$(call BUILD_HOST_TEST,$(BUILD_DIR)/pack_host_test,user/tools/pack/tests/pack_host_test.asm)
 	./$(BUILD_DIR)/pack_host_test
 
 test-gcheck: $(GCHECK_TOOL) $(KERNEL_X64) $(KERNEL_ARM64) $(UEFI_X64) $(UEFI_ARM64) $(IMG_ARM64) $(OVERSEER_X64) $(OVERSEER_ARM64) user/tools/gcheck/tests/test_core.asm | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gcheck/core/check_all.asm
-	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/gcheck_host_test user/tools/gcheck/tests/gcheck_host_test.asm
-	@chmod +x $(BUILD_DIR)/gcheck_host_test
+	$(call BUILD_HOST_TEST,$(BUILD_DIR)/gcheck_host_test,user/tools/gcheck/tests/gcheck_host_test.asm)
 	./$(BUILD_DIR)/gcheck_host_test
 
 test-gfx: | $(BUILD_DIR)
@@ -1007,8 +1026,7 @@ test-font: | $(BUILD_DIR)
 test-vex: $(VEX_TOOL) | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/vex/pack/check_all.asm
 	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . user/vex/cli/vex_ruby.asm
-	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/vpk2_host_test user/vex/tests/vpk2_host_test.asm
-	@chmod +x $(BUILD_DIR)/vpk2_host_test
+	$(call BUILD_HOST_TEST,$(BUILD_DIR)/vpk2_host_test,user/vex/tests/vpk2_host_test.asm)
 	./$(BUILD_DIR)/vpk2_host_test
 	$(PYTHON) user/vex/tools/test_vex.py
 
@@ -1054,7 +1072,7 @@ test-iommu: check direct
 	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 2 --mem 256M --iommu --iommu-aw 39 --rng --timeout 15 \
 		--append=--ktest=iommu --expect "[KTEST-RESULT] PASS passed=10 failed=0"
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
-		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 2 --mem 256M --iommu --rng --timeout 15 \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --smp 2 --mem 256M --iommu --rng --timeout 15 \
 			--append=--ktest=iommu --expect "[KTEST-RESULT] PASS passed=10 failed=0"; \
 	fi
 
@@ -1068,7 +1086,7 @@ test-live-update: check direct user initrd $(GFS_TOOL) $(PACK_TOOL)
 test-porygon: check direct initrd
 	$(PYTHON) tools/ci/test_porygon_e2e.py
 
-test-emerald: check direct uefi initrd $(DISK_IMG_X64)
+test-emerald: check direct uefi initrd $(DISK_IMG_X64) $(DISK_IMG_ARM64)
 	$(PYTHON) tools/ci/test_emerald_e2e.py
 
 LOCAL_WALLPAPERS := $(sort $(wildcard \

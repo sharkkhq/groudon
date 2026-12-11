@@ -296,6 +296,50 @@ def _accel_usable(arch: str, accels: list[str]) -> str:
     return "tcg"
 
 
+def qemu_accel_cpu_flags(
+    arch: str,
+    cpu: str | None = None,
+    accel: str = "auto",
+) -> list[str]:
+    """Return canonical QEMU `-accel` / `-cpu` flags for `arch`.
+
+    - On Darwin arm64 with `arch == "aarch64"`, `accel="auto"` selects
+      `-accel hvf -cpu host` whenever no explicit TCG CPU model (such as
+      `cortex-a72` or `max`) was requested.
+    - Explicit `accel="hvf"` / `"kvm"` / `"tcg"` is always honored.
+    """
+    req = (accel or "auto").strip().lower()
+    if req == "auto":
+        req = (os.environ.get("RUBY_QEMU_ACCEL", "") or "auto").strip().lower()
+    if req not in ("auto", "hvf", "kvm", "tcg"):
+        raise ValueError(f"unsupported accel: {accel}")
+
+    if arch == "aarch64":
+        if req == "hvf":
+            return ["-accel", "hvf", "-cpu", cpu or "host"]
+        if req == "kvm":
+            return ["-accel", "kvm", "-cpu", cpu or "host"]
+        if req == "tcg":
+            return ["-accel", "tcg", "-cpu", cpu or "max"]
+        # auto: use HVF/KVM when host matches and caller did not pin a TCG model
+        if cpu is None or cpu == "host":
+            usable = str(probe_qemu_caps("aarch64").get("accel_usable", "tcg"))
+            if usable in ("hvf", "kvm"):
+                return ["-accel", usable, "-cpu", "host"]
+        return ["-cpu", cpu or "max"]
+
+    if arch == "x86_64":
+        if req == "kvm":
+            return ["-accel", "kvm", "-cpu", cpu or "host"]
+        if req == "hvf":
+            raise ValueError("hvf is not supported for x86_64 guests on arm64")
+        if req == "tcg":
+            return ["-accel", "tcg", "-cpu", cpu or "qemu64,+smep,+smap,+nx"]
+        return ["-cpu", cpu or "qemu64,+smep,+smap,+nx"]
+
+    raise ValueError(f"unsupported arch: {arch}")
+
+
 def probe_qemu_caps(arch: str = "x86_64") -> dict[str, object]:
     cmd = qemu_cmd(arch)
     exe = shutil.which(cmd[0])

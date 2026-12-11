@@ -14,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from host_env import find_aavmf, find_ovmf, qemu_cmd
+from host_env import find_aavmf, find_ovmf, qemu_accel_cpu_flags, qemu_cmd
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
@@ -33,6 +33,7 @@ def main() -> int:
     ap.add_argument("--append", default="")
     ap.add_argument("--initrd", type=Path, default=None)
     ap.add_argument("--cpu", default=None)
+    ap.add_argument("--accel", default="auto", choices=("auto", "hvf", "kvm", "tcg"))
     ap.add_argument("--smp", type=int, default=1)
     ap.add_argument("--mem", default=None)
     ap.add_argument("--timeout", type=float, default=None)
@@ -51,6 +52,8 @@ def main() -> int:
 
     mem = args.mem or ("256M" if args.uefi else "128M")
     timeout = args.timeout or (20.0 if args.uefi else 5.0)
+    cpu_flags = qemu_accel_cpu_flags(args.arch, args.cpu, args.accel)
+    accel_name = cpu_flags[cpu_flags.index("-accel") + 1] if "-accel" in cpu_flags else "tcg"
     tmp_dir = None
 
     try:
@@ -75,10 +78,9 @@ def main() -> int:
                 shutil.copyfile(ovmf_vars, vars_copy)
 
             if args.arch == "x86_64":
-                cpu = args.cpu or "qemu64,+smep,+smap,+nx"
                 cmd = qemu_cmd("x86_64") + [
                     "-M", "q35",
-                    "-cpu", cpu,
+                    *cpu_flags,
                     "-smp", str(args.smp),
                     "-m", mem,
                     "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf_code}",
@@ -95,10 +97,9 @@ def main() -> int:
                     "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
                 ]
             else:
-                cpu = args.cpu or "max"
                 cmd = qemu_cmd("aarch64") + [
                     "-M", "virt,gic-version=3",
-                    "-cpu", cpu,
+                    *cpu_flags,
                     "-smp", str(args.smp),
                     "-m", mem,
                     "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf_code}",
@@ -119,11 +120,10 @@ def main() -> int:
                 print("[QEMU FAIL] --image is required for direct boot", file=sys.stderr)
                 return 1
             if args.arch == "x86_64":
-                cpu = args.cpu or "qemu64,+smep,+smap,+nx"
                 mach = "q35,kernel-irqchip=split" if args.iommu else "q35"
                 cmd = qemu_cmd("x86_64") + [
                     "-M", mach,
-                    "-cpu", cpu,
+                    *cpu_flags,
                     "-smp", str(args.smp),
                     "-m", mem,
                     "-kernel", str(args.image),
@@ -138,11 +138,10 @@ def main() -> int:
                         vtd += f",aw-bits={args.iommu_aw}"
                     cmd += ["-device", vtd]
             else:
-                cpu = args.cpu or "max"
                 mach = "virt,gic-version=3,iommu=smmuv3" if args.iommu else "virt,gic-version=3"
                 cmd = qemu_cmd("aarch64") + [
                     "-M", mach,
-                    "-cpu", cpu,
+                    *cpu_flags,
                     "-smp", str(args.smp),
                     "-m", mem,
                     "-kernel", str(args.image),
@@ -226,14 +225,14 @@ def main() -> int:
 
     mode = "UEFI" if args.uefi else "direct"
     if exit_ok and banner_ok and forbid_ok:
-        print(f"[QEMU PASS] {args.arch} ({mode}, {elapsed_ms:.1f} ms, raw_rc={rc}): matched `{args.expect}`")
+        print(f"[QEMU PASS] {args.arch} ({mode}, {accel_name}, {elapsed_ms:.1f} ms, raw_rc={rc}): matched `{args.expect}`")
         for line in ANSI_RE.sub("", serial).replace("\r", "").strip().splitlines():
             if line.strip():
                 print(f"  | {line}")
         return 0
 
     print(
-        f"[QEMU FAIL] {args.arch} ({mode}, {elapsed_ms:.1f} ms, raw_rc={rc}): "
+        f"[QEMU FAIL] {args.arch} ({mode}, {accel_name}, {elapsed_ms:.1f} ms, raw_rc={rc}): "
         f"exit_ok={exit_ok}, banner_ok={banner_ok}, forbid_ok={forbid_ok}",
         file=sys.stderr,
     )

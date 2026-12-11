@@ -16,6 +16,8 @@ Verifies:
   4. Missing VirtIO-RNG (no hardware entropy) fails closed (`TLS requires hardware entropy`).
 """
 
+from __future__ import annotations
+
 from datetime import datetime, timezone
 import json
 import os
@@ -90,6 +92,20 @@ def cert_validity_window(
     return not_before, not_after
 
 
+def _openssl_x509_supports_not_before() -> bool:
+    try:
+        proc = subprocess.run(
+            ["openssl", "x509", "-help"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+        )
+        out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        return "-not_before" in out and "-not_after" in out
+    except Exception:
+        return False
+
+
 def generate_test_pki(
     tmpdir: pathlib.Path,
     guest_epoch: int | None = None,
@@ -114,21 +130,57 @@ def generate_test_pki(
     subprocess.run([
         "openssl", "req", "-new", "-key", str(ca_key), "-subj", "/CN=Ruby E2E Test CA", "-out", str(ca_csr),
     ], check=True, stderr=subprocess.DEVNULL)
-    subprocess.run([
-        "openssl", "x509", "-req", "-in", str(ca_csr), "-signkey", str(ca_key), "-sha256",
-        "-not_before", not_before, "-not_after", not_after,
-        "-extfile", str(ca_ext), "-out", str(ca_crt),
-    ], check=True, stderr=subprocess.DEVNULL)
     subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(srv_key)], check=True, stderr=subprocess.DEVNULL)
     subprocess.run([
         "openssl", "req", "-new", "-key", str(srv_key), "-subj", "/CN=ruby.test", "-out", str(srv_csr),
     ], check=True, stderr=subprocess.DEVNULL)
-    subprocess.run([
-        "openssl", "x509", "-req", "-in", str(srv_csr), "-CA", str(ca_crt), "-CAkey", str(ca_key),
-        "-CAcreateserial", "-out", str(srv_crt), "-sha256",
-        "-not_before", not_before, "-not_after", not_after,
-        "-extfile", str(ext_cfg),
-    ], check=True, stderr=subprocess.DEVNULL)
+
+    if _openssl_x509_supports_not_before():
+        subprocess.run([
+            "openssl", "x509", "-req", "-in", str(ca_csr), "-signkey", str(ca_key), "-sha256",
+            "-not_before", not_before, "-not_after", not_after,
+            "-extfile", str(ca_ext), "-out", str(ca_crt),
+        ], check=True, stderr=subprocess.DEVNULL)
+        subprocess.run([
+            "openssl", "x509", "-req", "-in", str(srv_csr), "-CA", str(ca_crt), "-CAkey", str(ca_key),
+            "-CAcreateserial", "-out", str(srv_crt), "-sha256",
+            "-not_before", not_before, "-not_after", not_after,
+            "-extfile", str(ext_cfg),
+        ], check=True, stderr=subprocess.DEVNULL)
+    else:
+        # LibreSSL (macOS /usr/bin/openssl) and OpenSSL < 3.2 lack `x509 -not_before/-not_after`,
+        # but `openssl ca -startdate/-enddate` supports explicit validity windows across both.
+        ca_dir = tmpdir / "ca_db"
+        (ca_dir / "newcerts").mkdir(parents=True, exist_ok=True)
+        (ca_dir / "index.txt").write_text("")
+        (ca_dir / "serial").write_text("1000\n")
+        ca_cnf = ca_dir / "ca.cnf"
+        ca_cnf.write_text(
+            "[ ca ]\n"
+            "default_ca = CA_default\n\n"
+            "[ CA_default ]\n"
+            f"dir = {ca_dir}\n"
+            "database = $dir/index.txt\n"
+            "new_certs_dir = $dir/newcerts\n"
+            "serial = $dir/serial\n"
+            "default_md = sha256\n"
+            "policy = policy_anything\n"
+            "copy_extensions = none\n\n"
+            "[ policy_anything ]\n"
+            "commonName = supplied\n"
+        )
+        subprocess.run([
+            "openssl", "ca", "-batch", "-notext", "-selfsign", "-config", str(ca_cnf),
+            "-keyfile", str(ca_key), "-in", str(ca_csr),
+            "-startdate", not_before, "-enddate", not_after,
+            "-extfile", str(ca_ext), "-out", str(ca_crt),
+        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run([
+            "openssl", "ca", "-batch", "-notext", "-config", str(ca_cnf),
+            "-cert", str(ca_crt), "-keyfile", str(ca_key), "-in", str(srv_csr),
+            "-startdate", not_before, "-enddate", not_after,
+            "-extfile", str(ext_cfg), "-out", str(srv_crt),
+        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return ca_crt, srv_crt, srv_key
 
 
