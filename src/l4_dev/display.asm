@@ -663,6 +663,85 @@ region text
             ret
         end
 
+    // disp_mmio_copy_row(arg0=dst_mmio, arg1=src_ram, arg2=len)
+    // HVF-safe MMIO/WC copy: strictly single-register non-writeback stores (ESR_EL2.ISV=1).
+    align 4
+    contract disp_mmio_copy_row
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.t0, flags
+        stack_max 0
+        stack_net 0
+    end
+    disp_mmio_copy_row:
+        do
+            let dst @ abi.arg0, src @ abi.arg1, len @ abi.arg2, val @ abi.arg3, tmp @ abi.t0
+
+            // Align dst to 4-byte boundary with single-byte non-writeback stores
+            tmp = dst
+            tmp &= 3
+            if tmp ~= 0 then
+                while len ~= 0 do
+                    tmp = dst
+                    tmp &= 3
+                    if tmp == 0 then
+                        break
+                    end
+                    val = mem8[src]
+                    mem8[dst] = val
+                    src += 1
+                    dst += 1
+                    len -= 1
+                end
+            end
+
+            // Align dst to 8-byte boundary with a single 32-bit non-writeback store
+            if len >=u 4 then
+                tmp = dst
+                tmp &= 7
+                if tmp ~= 0 then
+                    val:32 = mem32[src]
+                    mem32[dst] = val:32
+                    src += 4
+                    dst += 4
+                    len -= 4
+                end
+            end
+
+            // Main 8-byte WC/MMIO copy loop (strictly non-writeback str x3, [x0] on aarch64)
+            while len >=u 8 do
+                val = mem64[src]
+                mem64[dst] = val
+                src += 8
+                dst += 8
+                len -= 8
+            end
+
+            // Trailing 4 bytes
+            if len >=u 4 then
+                val:32 = mem32[src]
+                mem32[dst] = val:32
+                src += 4
+                dst += 4
+                len -= 4
+            end
+
+            // Trailing 1..3 bytes
+            while len ~= 0 do
+                val = mem8[src]
+                mem8[dst] = val
+                src += 1
+                dst += 1
+                len -= 1
+            end
+
+            if_arch aarch64
+                dmb oshst
+            elseif_arch x86
+            end
+            ret
+        end
+
     // disp_gop_blit_locked(arg0=dr, arg1=bk, arg2=preq_ptr, arg3=dmg_ptr, arg4=dmg_cnt)
     // Multi-page per-rect scanline blitter from VMO backing pages into UEFI GOP WC framebuffer.
     align 4
@@ -849,8 +928,8 @@ region text
                         t0 &= 4095
                         a1 += t0                        // a1 = src_va
                         a0 := dst_va
-                        t1 := a2                        // preserve chunk across smem.copy!
-                        invoke smem.copy
+                        t1 := a2                        // preserve chunk across disp_mmio_copy_row!
+                        invoke disp_mmio_copy_row
 
                         src_off += t1
                         dst_va += t1

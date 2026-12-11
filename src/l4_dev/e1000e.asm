@@ -8,7 +8,6 @@ import "l0/dev_types.asm" as devt
 import "l1/mmio.asm" as mmio
 import "l1/timer.asm" as timer
 import "l2/pmm.asm" as pmm
-import "l2/vmm.asm" as vmm
 
 // ---- Intel 82574L / e1000e MMIO Register Offsets ----
 E1000_REG_CTRL          = 0x0000
@@ -363,8 +362,8 @@ region text
                     i += 1
                 end
 
-                // 6. Allocate RX & TX descriptor rings (4 KiB each, zeroed) & map Non-Cacheable MMIO
-                // Clean+invalidate HHDM alias before switching to NC mapping so no stale cachelines survive.
+                // 6. Allocate RX & TX descriptor rings (4 KiB each, zeroed) using HHDM WB VA + explicit DMA cache sync
+                // Avoids ARM64 mismatched memory-type alias (WB HHDM vs UC MMIO on the same PMM physical page).
                 a0 = 1
                 invoke pmm.pmm_alloc_zero_page
                 if r1 ~= err.OK then
@@ -372,20 +371,8 @@ region text
                     goto .done
                 end
                 pa := r0
-                movi @a0, typ.RUBY_HHDM_BASE
-                a0 += pa
-                a1 = typ.PAGE_SIZE
-                a2 = devt.DMA_SYNC_FOR_CPU
-                invoke mmio.dma_cache_sync
-                a0 := pa
-                a1 = typ.PAGE_SIZE
-                a2 = typ.MEM_ATTR_UC
-                invoke vmm.vmm_map_mmio
-                if r1 ~= err.OK then
-                    r0 := r1
-                    goto .done
-                end
-                ring_va := r0
+                movi @ring_va, typ.RUBY_HHDM_BASE
+                ring_va += pa
                 addr @t0, e1000_rx_ring_pa
                 mem64[t0] = pa
                 addr @t0, e1000_rx_ring_va
@@ -398,25 +385,18 @@ region text
                     goto .done
                 end
                 pa := r0
-                movi @a0, typ.RUBY_HHDM_BASE
-                a0 += pa
-                a1 = typ.PAGE_SIZE
-                a2 = devt.DMA_SYNC_FOR_CPU
-                invoke mmio.dma_cache_sync
-                a0 := pa
-                a1 = typ.PAGE_SIZE
-                a2 = typ.MEM_ATTR_UC
-                invoke vmm.vmm_map_mmio
-                if r1 ~= err.OK then
-                    r0 := r1
-                    goto .done
-                end
+                movi @t1, typ.RUBY_HHDM_BASE
+                t1 += pa
                 addr @t0, e1000_tx_ring_pa
                 mem64[t0] = pa
                 addr @t0, e1000_tx_ring_va
-                mem64[t0] = r0
+                mem64[t0] = t1
+                a0 := t1
+                a1 = typ.PAGE_SIZE
+                a2 = devt.DMA_SYNC_FOR_CPU
+                invoke mmio.dma_cache_sync
 
-                // 7. Allocate 16 x 4 KiB pages for 32 x 2 KiB RX buffers and populate NC RX ring
+                // 7. Allocate 16 x 4 KiB pages for 32 x 2 KiB RX buffers and populate HHDM WB RX ring
                 i = 0
                 while i <u E1000_BUF_PAGES do
                     a0 = 1
@@ -426,11 +406,11 @@ region text
                         goto .done
                     end
                     pa := r0
-                    // Sync zeroed buffer page FOR_DEV
+                    // Flush zeros & invalidate RX buffer page before controller DMA
                     movi @a0, typ.RUBY_HHDM_BASE
                     a0 += pa
                     a1 = typ.PAGE_SIZE
-                    a2 = devt.DMA_SYNC_FOR_DEV
+                    a2 = devt.DMA_SYNC_FOR_CPU
                     invoke mmio.dma_cache_sync
 
                     // Slot (i*2) = pa, Slot (i*2 + 1) = pa + 2048
@@ -444,7 +424,7 @@ region text
                     a1 += 1
                     mem64[t1 + a1 * 8] = a0
 
-                    // Populate RX descriptors (i*2) and (i*2 + 1) via Non-Cacheable ring VA
+                    // Populate RX descriptors (i*2) and (i*2 + 1) via HHDM WB ring VA
                     t0 <<= 4                        // (i*2) * 16
                     t0 += ring_va
                     mem64[t0 + E1000RxDesc.addr] = pa
@@ -457,8 +437,11 @@ region text
                     i += 1
                 end
 
-                // Order NC RX descriptor ring stores before publishing RDBAL/RDT
-                invoke mmio.wmb
+                // Flush & invalidate RX descriptor ring to PoC before publishing RDBAL/RDT
+                a0 := ring_va
+                a1 = typ.PAGE_SIZE
+                a2 = devt.DMA_SYNC_FOR_CPU
+                invoke mmio.dma_cache_sync
 
                 // 8. Allocate 16 x 4 KiB pages for 32 x 2 KiB TX staging buffers
                 i = 0
@@ -482,7 +465,7 @@ region text
                     i += 1
                 end
 
-                // Order NC TX descriptor ring setup before publishing TDBAL/TDT
+                // Order TX ring setup before publishing TDBAL/TDT
                 invoke mmio.wmb
 
                 // 9. Program RX ring registers (RDBAL/H, RDLEN, RDH=0, RDT=0 -> RCTL -> RDT=31)
@@ -724,7 +707,7 @@ region text
                 a2 = devt.DMA_SYNC_FOR_DEV
                 invoke mmio.dma_cache_sync
 
-                // Populate legacy TX descriptor via Non-Cacheable ring VA
+                // Populate legacy TX descriptor via HHDM WB ring VA & clean to PoC before ringing TDT
                 addr @t0, e1000_tx_ring_va
                 desc = mem64[t0]
                 t1 = idx
@@ -739,7 +722,10 @@ region text
                 mem8[desc + E1000TxDesc.status] = t0
                 mem8[desc + E1000TxDesc.css] = t0
                 mem16[desc + E1000TxDesc.special] = t0
-                invoke mmio.wmb
+                a0 := desc
+                a1 = E1000TxDesc.SIZE
+                a2 = devt.DMA_SYNC_FOR_DEV
+                invoke mmio.dma_cache_sync
 
                 // Advance TDT to kick hardware DMA
                 a1 = idx
@@ -756,7 +742,10 @@ region text
                 // Wait for Descriptor Done (DD) with bounded timeout (~50 ms max)
                 polls = E1000_TX_WAIT_LOOPS
                 while polls ~= 0 do
-                    invoke mmio.rmb
+                    a0 := desc
+                    a1 = E1000TxDesc.SIZE
+                    a2 = devt.DMA_SYNC_FOR_CPU
+                    invoke mmio.dma_cache_sync
                     t0 = mem8[desc + E1000TxDesc.status]
                     t0 &= E1000_DESC_STAT_DD
                     if t0 ~= 0 then
@@ -825,7 +814,10 @@ region text
                     t1 <<= 4
                     desc += t1
 
-                    invoke mmio.rmb
+                    a0 := desc
+                    a1 = E1000RxDesc.SIZE
+                    a2 = devt.DMA_SYNC_FOR_CPU
+                    invoke mmio.dma_cache_sync
                     t0 = mem8[desc + E1000RxDesc.status]
                     t1 = t0
                     t1 &= E1000_DESC_STAT_DD
@@ -850,7 +842,10 @@ region text
                     mem16[desc + E1000RxDesc.length] = t0
                     mem8[desc + E1000RxDesc.status] = t0
                     mem8[desc + E1000RxDesc.errors] = t0
-                    invoke mmio.wmb
+                    a0 := desc
+                    a1 = E1000RxDesc.SIZE
+                    a2 = devt.DMA_SYNC_FOR_DEV
+                    invoke mmio.dma_cache_sync
 
                     t1 = idx
                     t1 += 1
@@ -899,12 +894,15 @@ region text
                     invoke smem.copy
                 end
 
-                // Clear descriptor status/errors/length and return ownership to hardware
+                // Clear descriptor status/errors/length and flush to PoC before returning ownership to hardware
                 t0 = 0
                 mem16[desc + E1000RxDesc.length] = t0
                 mem8[desc + E1000RxDesc.status] = t0
                 mem8[desc + E1000RxDesc.errors] = t0
-                invoke mmio.wmb
+                a0 := desc
+                a1 = E1000RxDesc.SIZE
+                a2 = devt.DMA_SYNC_FOR_DEV
+                invoke mmio.dma_cache_sync
 
                 // Advance software cursor & publish recycled slot `idx` to RDT
                 t1 = idx

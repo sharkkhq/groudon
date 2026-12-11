@@ -29,12 +29,14 @@ import "l3/core.asm" as core
 
 if_arch x86
     PCI_MMIO_BUMP_INIT = 0xc0000000
+    PCI_MMIO_BUMP_SIZE = 0x20000000
     PCI_HAS_LEGACY_PIO = 1
     DEV_IS_ARM64       = 0
     DEV_RESCHED_VEC    = tt.VEC_RESCHED_X64
     DEV_UART_IRQ_ID    = tt.VEC_COM1_X64
 elseif_arch aarch64
     PCI_MMIO_BUMP_INIT = 0x10000000
+    PCI_MMIO_BUMP_SIZE = 0x2eff0000
     PCI_HAS_LEGACY_PIO = 0
     DEV_IS_ARM64       = 1
     DEV_RESCHED_VEC    = tt.SGI_RESCHED_A64
@@ -197,6 +199,7 @@ region bss, nobits, align=64
     pci_ecam_pa:        reserve u64
     pci_ecam_bus_va:    reserve u64[256]
     pci_mmio_bump:      reserve u64
+    pci_mmio_end:       reserve u64
     dev_count:         reserve u32
     dev_blk_idx:       reserve u32
     dev_rng_idx:       reserve u32
@@ -638,6 +641,68 @@ region text
             ret
         end
 
+    // pci_alloc_mmio_bar(arg0=bar_size, arg1=is_64) -> (ret0=pa, ret1=err)
+    // Allocates a naturally-aligned BAR range from [pci_mmio_bump, pci_mmio_end) with u64 wraparound
+    // and 32-bit BAR truncation guards. Commits pci_mmio_bump only on success.
+    align 4
+    contract pci_alloc_mmio_bar
+        inputs    abi.arg0, abi.arg1
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    pci_alloc_mmio_bar:
+        do
+            let bsz @ abi.arg0, is_64 @ abi.arg1, cur @ abi.arg2, cand @ abi.arg3, next @ abi.arg4
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            if bsz == 0 then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+            addr @t0, pci_mmio_bump
+            cur = mem64[t0]
+            t1 = bsz
+            t1 -= 1                                     // align_m1 = bsz - 1
+            cand = cur
+            cand += t1
+            if cand <u cur then
+                r0 = 0
+                r1 = err.ERR_RANGE                      // u64 wraparound on align
+                ret
+            end
+            t1 &= cand
+            cand -= t1                                  // cand = naturally aligned PA
+            next = cand
+            next += bsz
+            if next <u cand then
+                r0 = 0
+                r1 = err.ERR_RANGE                      // u64 wraparound on cand + bsz
+                ret
+            end
+            addr @t1, pci_mmio_end
+            t1 = mem64[t1]
+            if next >u t1 then
+                r0 = 0
+                r1 = err.ERR_RANGE                      // exceeds pci_mmio_base + pci_mmio_size
+                ret
+            end
+            if is_64 == 0 then
+                movi @t1, 0x100000000
+                if next >u t1 then
+                    r0 = 0
+                    r1 = err.ERR_RANGE                  // 32-bit BAR cannot hold > 0xFFFFFFFF
+                    ret
+                end
+            end
+            mem64[t0] = next
+            r0 := cand
+            r1 = err.OK
+            ret
+        end
+
     // pci_map_bar(arg0=dev, arg1=bar_idx, cpu) -> (ret0=va, ret1=err)
     // True 32-bit and 64-bit BAR sizing; uses probed pci_mmio_bump ONLY when BAR is unassigned (0).
     align 4
@@ -780,18 +845,28 @@ region text
                 end
 
                 if pa == 0 then
-                    // Unassigned BAR: assign naturally-aligned MMIO PA from firmware-probed bump cursor
-                    addr @t0, pci_mmio_bump
-                    pa = mem64[t0]
-                    t1 = bsz
-                    t1 -= 1
-                    pa += t1
-                    // align down: pa = pa - (pa & (bsz-1))
-                    t1 &= pa
-                    pa -= t1
-                    t1 = pa
-                    t1 += bsz
-                    mem64[t0] = t1
+                    // Unassigned BAR: assign naturally-aligned MMIO PA within firmware PCI MMIO window
+                    a0 := bsz
+                    a1 = mem64[stack + frame.is_64]
+                    invoke pci_alloc_mmio_bar
+                    if r1 ~= err.OK then
+                        goto .bar_alloc_fail
+                    end
+                    pa := r0
+                else
+                    // Guard 32-bit BARs against exceeding 0xFFFFFFFF (pa + bsz - 1 <= 0xFFFFFFFF)
+                    t0 = mem64[stack + frame.is_64]
+                    if t0 == 0 then
+                        t1 = pa
+                        t1 += bsz
+                        if t1 <u pa then
+                            goto .bar_alloc_fail
+                        end
+                        movi @t0, 0x100000000
+                        if t1 >u t0 then
+                            goto .bar_alloc_fail
+                        end
+                    end
                 end
 
                 // Restore/write BAR low (and high 32 if 64-bit)
@@ -828,6 +903,31 @@ region text
                     addr @t0, probe_bar_va
                     mem64[t0 + bidx * 8] = r0
                 end
+                goto .done
+
+            .bar_alloc_fail:
+                // Restore original BAR register(s) and PCI Command register cleanly on failure
+                a0 := dev
+                a1 := breg
+                a2 = pa
+                movi @t0, 0xffffffff
+                a2 &= t0
+                invoke pci_cfg_write32
+                t0 = mem64[stack + frame.is_64]
+                if t0 ~= 0 then
+                    a0 := dev
+                    a1 = breg
+                    a1 += 4
+                    a2 = pa
+                    a2 >>= 32
+                    invoke pci_cfg_write32
+                end
+                a0 := dev
+                a1 = 0x04
+                a2 = mem64[stack + frame.orig_cmd]
+                invoke pci_cfg_write32
+                r0 = 0
+                r1 = err.ERR_RANGE
             .done:
             end
             ret
@@ -1544,35 +1644,31 @@ region text
                         mem64[stack + frame.bsz] = t0
                     end
 
-                    // Assign unassigned MMIO BAR from firmware-probed pci_mmio_bump (naturally aligned, <= 64 MiB)
+                    // Assign unassigned MMIO BAR within firmware PCI MMIO window (naturally aligned, <= 64 MiB)
                     t0 = mem64[stack + frame.bsz]
                     if t0 ~= 0 then
                         if bpa == 0 then
                             movi @t1, 0x04000000
                             if t0 <=u t1 then
-                                a2 := t0
+                                a0 := t0
                                 movi @t1, typ.PAGE_SIZE
-                                if a2 <u t1 then
-                                    a2 := t1
+                                if a0 <u t1 then
+                                    a0 := t1
                                 end
-                                addr @t0, pci_mmio_bump
-                                bpa = mem64[t0]
-                                t1 = a2
-                                t1 -= 1
-                                bpa += t1
-                                t1 &= bpa
-                                bpa -= t1
-                                t1 = bpa
-                                t1 += a2
-                                mem64[t0] = t1
-                                // Program newly assigned PA into BAR register(s)
-                                a0 = bpa
-                                movi @t0, 0xffffffff
-                                a0 &= t0
-                                mem64[stack + frame.olo] = a0
-                                a0 = bpa
-                                a0 >>= 32
-                                mem64[stack + frame.ohi] = a0
+                                a1 = mem64[stack + frame.bfl]
+                                a1 &= 2
+                                invoke pci_alloc_mmio_bar
+                                if r1 == err.OK then
+                                    bpa := r0
+                                    // Program newly assigned PA into BAR register(s)
+                                    a0 = bpa
+                                    movi @t0, 0xffffffff
+                                    a0 &= t0
+                                    mem64[stack + frame.olo] = a0
+                                    a0 = bpa
+                                    a0 >>= 32
+                                    mem64[stack + frame.ohi] = a0
+                                end
                             end
                         end
                     end
@@ -3191,23 +3287,30 @@ region text
             let boot @ abi.s0, pdev @ abi.s1, vd @ abi.s2, bus_i @ abi.s3, fn_lim @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(fn_i: u64, bdf_s: u64, bus_start: u64, bus_end: u64, bus_limit: u64, ecam_acpi: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(fn_i: u64, bdf_s: u64, bus_start: u64, bus_end: u64, bus_limit: u64), align 16
                 boot = in_boot
                 addr @a0, dev_lock
                 invoke lck.lock_init
 
-                // Configure PCIe ECAM & MMIO bump base from firmware-probed PlatformInfo (MCFG / FDT)
+                // Configure PCIe ECAM & MMIO bump window from firmware-probed PlatformInfo (MCFG / FDT)
                 invoke plat.plat_get_info
                 t0 := r0
                 a0 = mem64[t0 + pt.PlatformInfo.pci_mmio_base]
+                a1 = mem64[t0 + pt.PlatformInfo.pci_mmio_size]
                 if a0 == 0 then
                     movi @a0, PCI_MMIO_BUMP_INIT
+                    movi @a1, PCI_MMIO_BUMP_SIZE
                 end
                 addr @t1, pci_mmio_bump
                 mem64[t1] = a0
+                a2 = a0
+                a2 += a1
+                if a2 <u a0 then
+                    a2 := a0                            // u64 wraparound guard: 0-byte window
+                end
+                addr @t1, pci_mmio_end
+                mem64[t1] = a2
 
-                t1 = 0
-                mem64[stack + frame.ecam_acpi] = t1
                 a1 = mem64[t0 + pt.PlatformInfo.flags]
                 a1 &= pt.PLAT_F_ECAM
                 a2 = mem64[t0 + pt.PlatformInfo.ecam_pa]
@@ -3218,14 +3321,6 @@ region text
                         a0 = 1
                         addr @t1, pci_ecam_enabled
                         mem32[t1] = a0:32
-                        // ACPI MCFG BaseAddress is always Bus-0-relative (PCI Firmware Spec §4.1.2);
-                        // FDT pci-host-ecam-generic reg base starts at ecam_bus_start!
-                        a0 = mem64[t0 + pt.PlatformInfo.flags]
-                        a0 &= pt.PLAT_F_ACPI
-                        if a0 ~= 0 then
-                            a0 = 1
-                            mem64[stack + frame.ecam_acpi] = a0
-                        end
                         a0 = mem8[t0 + pt.PlatformInfo.ecam_bus_start]
                         a1 = mem8[t0 + pt.PlatformInfo.ecam_bus_end]
                         addr @t1, pci_ecam_bus_start
@@ -3271,12 +3366,11 @@ region text
                     t0:32 = mem32[t0]
                     if t0:32 ~= 0 then
                         a0 = bus_i
-                        t0 = mem64[stack + frame.ecam_acpi]
-                        if t0 == 0 then
-                            t0 = mem64[stack + frame.bus_start]
-                            a0 -= t0                    // FDT: (bus - bus_start) * 1 MiB
+                        t0 = mem64[stack + frame.bus_start]
+                        if t0 ~= 0 then
+                            a0 -= t0                    // always offset by ecam_bus_start when non-zero (ACPI + FDT)
                         end
-                        a0 <<= 20                       // ACPI MCFG: bus * 1 MiB (Bus-0-relative)
+                        a0 <<= 20                       // 1 MiB per bus
                         addr @t0, pci_ecam_pa
                         t0 = mem64[t0]
                         a0 += t0
