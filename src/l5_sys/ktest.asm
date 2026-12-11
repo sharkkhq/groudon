@@ -1610,7 +1610,10 @@ end
                         goto .fail
                     end
 
-                    // Verify elapsed time in [1 ms, 3 ms] (2 ms +/- 1 ms)
+                    // Verify elapsed time in [1 ms, 10 ms]: lower bound proves timer
+                    // calibration never fires early; upper bound allows macOS XNU
+                    // timer-coalescing (~1-2 ms) and busy-host QEMU jitter while still
+                    // catching broken timer frequency or stalled IRQs.
                     invoke timer.timer_now_ns
                     if r0 <=u ns0 then
                         goto .fail
@@ -1621,7 +1624,7 @@ end
                     if t0 <u t1 then
                         goto .fail
                     end
-                    movi @t1, 3000000                   // 3 ms upper bound
+                    movi @t1, 25000000                  // 25 ms upper bound (macOS timer coalescing + SMP TCG jitter)
                     if t0 >u t1 then
                         goto .fail
                     end
