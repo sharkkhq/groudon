@@ -1519,6 +1519,534 @@ test_linear_blur_and_shadow_ex:
     pop rbx
     ret
 
+test_color_milestone_a:
+    push rbx
+    push r12
+    push r13
+
+    // 1. linear_lut_ptrs: verify both LUT base pointers match to_linear12 / from_linear12
+    call color.linear_lut_ptrs
+    test rax, rax
+    jz .fail
+    test rdx, rdx
+    jz .fail
+    mov r12, rax                // srgb_to_linear12 (*const u16)
+    mov r13, rdx                // linear12_to_srgb (*const u8)
+
+    movzx eax, word [r12]
+    test eax, eax
+    jnz .fail
+    movzx eax, word [r12 + 255 * 2]
+    cmp eax, 4095
+    jne .fail
+    mov edi, 128
+    call color.to_linear12
+    movzx ecx, word [r12 + 128 * 2]
+    cmp eax, ecx
+    jne .fail
+
+    movzx eax, byte [r13]
+    test eax, eax
+    jnz .fail
+    movzx eax, byte [r13 + 4095]
+    cmp eax, 255
+    jne .fail
+    mov edi, 2048
+    call color.from_linear12
+    movzx ecx, byte [r13 + 2048]
+    cmp eax, ecx
+    jne .fail
+
+    // 2. contrast_ink: Yellow/Green/Orange -> 0xFF1A1A1A; Blue/Purple/Pink/Red/Graphite -> 0xFFFFFFFF
+    mov edi, color.ACCENT_YELLOW
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFF1A1A1A
+    jne .fail
+
+    mov edi, color.ACCENT_GREEN
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFF1A1A1A
+    jne .fail
+
+    mov edi, color.ACCENT_ORANGE
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFF1A1A1A
+    jne .fail
+
+    mov edi, color.ACCENT_BLUE
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    mov edi, color.ACCENT_PURPLE
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    mov edi, color.ACCENT_PINK
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    mov edi, color.ACCENT_RED
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    mov edi, color.ACCENT_GRAPHITE
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    mov edi, 0xFF000000
+    call color.contrast_ink
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+    mov edi, 0xFFFFFFFF
+    call color.contrast_ink
+    cmp eax, 0xFF1A1A1A
+    jne .fail
+
+    // 3. fill_highlight(theme)
+    mov edi, color.THEME_DARK
+    call color.fill_highlight
+    cmp eax, 0x10B0B0B0
+    jne .fail
+    mov edi, color.THEME_LIGHT
+    call color.fill_highlight
+    cmp eax, 0x18FFFFFF
+    jne .fail
+
+    // 4. suggested_hover_bottom(c500, c700) == lerp_linear_rgb(c500, c700, 42598)
+    mov edi, 0xFF3689E6
+    mov esi, 0xFF0D52BF
+    call color.suggested_hover_bottom
+    mov ebx, eax
+    mov edi, 0xFF3689E6
+    mov esi, 0xFF0D52BF
+    mov edx, 42598
+    call color.lerp_linear_rgb
+    cmp eax, ebx
+    jne .fail
+    // B channel strictly between 0xBF and 0xE6
+    mov ecx, ebx
+    and ecx, 0xFF
+    cmp ecx, 0xBF
+    jbe .fail
+    cmp ecx, 0xE6
+    jae .fail
+
+    // 5. dim_for_backdrop(argb, theme): preserves alpha & blends 75% toward theme gray
+    mov edi, 0x803689E6
+    mov esi, color.THEME_LIGHT
+    call color.dim_for_backdrop
+    mov ebx, eax
+    mov ecx, ebx
+    shr ecx, 24
+    cmp ecx, 0x80
+    jne .fail
+    mov edi, 0x803689E6
+    mov esi, 0xFF9A9A9A
+    mov edx, 49152
+    call color.lerp_linear_rgb
+    and eax, 0x00FFFFFF
+    mov ecx, ebx
+    and ecx, 0x00FFFFFF
+    cmp eax, ecx
+    jne .fail
+
+    mov edi, 0xCC3689E6
+    mov esi, color.THEME_DARK
+    call color.dim_for_backdrop
+    mov r12d, eax
+    mov ecx, r12d
+    shr ecx, 24
+    cmp ecx, 0xCC
+    jne .fail
+    mov edi, 0xCC3689E6
+    mov esi, 0xFF5A5A5A
+    mov edx, 49152
+    call color.lerp_linear_rgb
+    and eax, 0x00FFFFFF
+    mov ecx, r12d
+    and ecx, 0x00FFFFFF
+    cmp eax, ecx
+    jne .fail
+    // Dark theme dimmed blue must be darker than light theme dimmed blue
+    and ebx, 0xFF
+    and r12d, 0xFF
+    cmp r12d, ebx
+    jae .fail
+
+    // 6. Multi-channel blend_linear_over opaque-dst fast path check (distinct R/G/B)
+    //    dst = #FF0000FF (pure blue) + src = #80FF0000 (50% pure red) -> R ~= 0xBC, G == 0, B ~= 0xBB
+    mov edi, 0xFF0000FF
+    mov esi, 0x80FF0000
+    mov edx, 255
+    call color.blend_linear_over
+    mov ecx, eax
+    shr ecx, 24
+    cmp ecx, 0xFF
+    jne .fail
+    mov ecx, eax
+    shr ecx, 16
+    and ecx, 0xFF
+    cmp ecx, 0xBA
+    jb .fail
+    cmp ecx, 0xBE
+    ja .fail
+    mov ecx, eax
+    shr ecx, 8
+    and ecx, 0xFF
+    test ecx, ecx
+    jnz .fail
+    mov ecx, eax
+    and ecx, 0xFF
+    cmp ecx, 0xBA
+    jb .fail
+    cmp ecx, 0xBE
+    ja .fail
+
+    lea rdi, [rip + tn_color_ma]
+    mov rsi, tn_color_ma_e - tn_color_ma
+    call record_pass
+    pop r13
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_color_ma]
+    mov rsi, tn_color_ma_e - tn_color_ma
+    call record_fail
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+test_surface_retina_bevel:
+    push rbx
+    push r12
+    push r13
+
+    // 1. Retina 2x auto-derived 2px inner bevel (b_w=2, bits 6..9=0 -> bevel_px=2)
+    //    Box at (8, 8, 40, 28), r=4, fill=#FFE0E0E0, border=#FF101010 (opaque), hi=0xCCFFFFFF
+    mov edi, 0xFFFAFAFA
+    call clear_canvas
+    call init_canvas_surf
+
+    lea rsi, [rip + corner_spec]
+    mov dword [rsi + surface.CornerBoxSpec.x], 8
+    mov dword [rsi + surface.CornerBoxSpec.y], 8
+    mov dword [rsi + surface.CornerBoxSpec.width], 40
+    mov dword [rsi + surface.CornerBoxSpec.height], 28
+    mov dword [rsi + surface.CornerBoxSpec.radius_tl], 4
+    mov dword [rsi + surface.CornerBoxSpec.radius_tr], 4
+    mov dword [rsi + surface.CornerBoxSpec.radius_br], 4
+    mov dword [rsi + surface.CornerBoxSpec.radius_bl], 4
+    mov dword [rsi + surface.CornerBoxSpec.fill_top_argb], 0xFFE0E0E0
+    mov dword [rsi + surface.CornerBoxSpec.fill_bottom_argb], 0xFFE0E0E0
+    mov dword [rsi + surface.CornerBoxSpec.border_argb], 0xFF101010
+    mov dword [rsi + surface.CornerBoxSpec.border_width_px], 2
+    mov dword [rsi + surface.CornerBoxSpec.border_sides_mask], surface.BORDER_SIDE_ALL | surface.BOX_FLAG_OUTSET_BEVEL
+    mov dword [rsi + surface.CornerBoxSpec.inner_highlight_argb], 0xCCFFFFFF
+    lea rdi, [rip + canvas_surf]
+    call surface.draw_bordered_box_ex
+
+    // Outer 2px border on all 4 sides == 0xFF101010
+    mov edi, 28
+    mov esi, 8                  // ry=0
+    call get_pixel
+    cmp eax, 0xFF101010
+    jne .fail
+    mov edi, 28
+    mov esi, 9                  // ry=1
+    call get_pixel
+    cmp eax, 0xFF101010
+    jne .fail
+    mov edi, 8                  // rx=0, middle row ry=12
+    mov esi, 20
+    call get_pixel
+    cmp eax, 0xFF101010
+    jne .fail
+    mov edi, 9                  // rx=1, middle row ry=12
+    mov esi, 20
+    call get_pixel
+    cmp eax, 0xFF101010
+    jne .fail
+    mov edi, 46                 // rx=38, middle row
+    mov esi, 20
+    call get_pixel
+    cmp eax, 0xFF101010
+    jne .fail
+    mov edi, 47                 // rx=39, middle row
+    mov esi, 20
+    call get_pixel
+    cmp eax, 0xFF101010
+    jne .fail
+    mov edi, 28
+    mov esi, 34                 // ry=26
+    call get_pixel
+    cmp eax, 0xFF101010
+    jne .fail
+    mov edi, 28
+    mov esi, 35                 // ry=27
+    call get_pixel
+    cmp eax, 0xFF101010
+    jne .fail
+
+    // Top 2px inner bevel: y=10 (ry=2) AND y=11 (ry=3) MUST match and be brighter than interior; y=12 (ry=4) == interior
+    mov edi, 28
+    mov esi, 10
+    call get_pixel
+    mov ebx, eax                // top bevel ARGB
+    mov edi, 28
+    mov esi, 11
+    call get_pixel
+    cmp eax, ebx
+    jne .fail
+    mov edi, 28
+    mov esi, 12
+    call get_pixel
+    cmp eax, 0xFFE0E0E0
+    jne .fail
+
+    // Bottom 2px inner bevel: y=32 (ry=24) AND y=33 (ry=25) MUST match; y=31 (ry=23) == interior
+    mov edi, 28
+    mov esi, 32
+    call get_pixel
+    mov r12d, eax               // bottom bevel ARGB
+    mov edi, 28
+    mov esi, 33
+    call get_pixel
+    cmp eax, r12d
+    jne .fail
+    mov edi, 28
+    mov esi, 31
+    call get_pixel
+    cmp eax, 0xFFE0E0E0
+    jne .fail
+
+    // Left & right 2px inner bevel on middle row (y=20, ry=12): x=10,11 and x=44,45 match; x=12,43 == interior
+    mov edi, 10
+    mov esi, 20
+    call get_pixel
+    mov r13d, eax               // side bevel ARGB
+    mov edi, 11
+    mov esi, 20
+    call get_pixel
+    cmp eax, r13d
+    jne .fail
+    mov edi, 12
+    mov esi, 20
+    call get_pixel
+    cmp eax, 0xFFE0E0E0
+    jne .fail
+    mov edi, 44
+    mov esi, 20
+    call get_pixel
+    cmp eax, r13d
+    jne .fail
+    mov edi, 45
+    mov esi, 20
+    call get_pixel
+    cmp eax, r13d
+    jne .fail
+    mov edi, 43
+    mov esi, 20
+    call get_pixel
+    cmp eax, 0xFFE0E0E0
+    jne .fail
+
+    // Verify bevel luminance ordering: top > bottom > side > interior (0xE0)
+    mov eax, ebx
+    and eax, 0xFF
+    mov ecx, r12d
+    and ecx, 0xFF
+    cmp eax, ecx
+    jbe .fail
+    mov eax, r13d
+    and eax, 0xFF
+    cmp ecx, eax
+    jbe .fail
+    cmp eax, 0xE0
+    jbe .fail
+
+    // Non-overlapping corner priority: (x=11, y=11) == top bevel (not double-blended!)
+    mov edi, 11
+    mov esi, 11
+    call get_pixel
+    cmp eax, ebx
+    jne .fail
+    // Bottom-right inner corner (x=44, y=32) == bottom bevel (not double-blended!)
+    mov edi, 44
+    mov esi, 32
+    call get_pixel
+    cmp eax, r12d
+    jne .fail
+
+    // 2. Explicit 3px bevel thickness via bits 6..9 (3 << BOX_BEVEL_WIDTH_SHIFT) with b_w=1
+    mov edi, 0xFFFAFAFA
+    call clear_canvas
+    lea rsi, [rip + corner_spec]
+    mov dword [rsi + surface.CornerBoxSpec.border_width_px], 1
+    mov dword [rsi + surface.CornerBoxSpec.border_sides_mask], surface.BORDER_SIDE_ALL | surface.BOX_FLAG_OUTSET_BEVEL | (3 << surface.BOX_BEVEL_WIDTH_SHIFT)
+    lea rdi, [rip + canvas_surf]
+    call surface.draw_bordered_box_ex
+
+    // Top bevel covers y=9, 10, 11 (ry=1, 2, 3), and y=12 (ry=4) == interior 0xFFE0E0E0
+    mov edi, 28
+    mov esi, 9
+    call get_pixel
+    cmp eax, ebx
+    jne .fail
+    mov edi, 28
+    mov esi, 11
+    call get_pixel
+    cmp eax, ebx
+    jne .fail
+    mov edi, 28
+    mov esi, 12
+    call get_pixel
+    cmp eax, 0xFFE0E0E0
+    jne .fail
+
+    // 3. Tiny-box guard: 5x5 box with b_w=2 (auto bevel_px=2, 2*b_w+bevel_px = 6 > 5) must not underflow
+    mov edi, 0xFFFAFAFA
+    call clear_canvas
+    lea rsi, [rip + corner_spec]
+    mov dword [rsi + surface.CornerBoxSpec.width], 5
+    mov dword [rsi + surface.CornerBoxSpec.height], 5
+    mov dword [rsi + surface.CornerBoxSpec.radius_tl], 0
+    mov dword [rsi + surface.CornerBoxSpec.radius_tr], 0
+    mov dword [rsi + surface.CornerBoxSpec.radius_br], 0
+    mov dword [rsi + surface.CornerBoxSpec.radius_bl], 0
+    mov dword [rsi + surface.CornerBoxSpec.border_width_px], 2
+    mov dword [rsi + surface.CornerBoxSpec.border_sides_mask], surface.BORDER_SIDE_ALL | surface.BOX_FLAG_OUTSET_BEVEL
+    lea rdi, [rip + canvas_surf]
+    call surface.draw_bordered_box_ex
+
+    // Border (8, 8) == 0xFF101010; single center interior pixel (10, 10) gets top bevel (ebx)
+    mov edi, 8
+    mov esi, 8
+    call get_pixel
+    cmp eax, 0xFF101010
+    jne .fail
+    mov edi, 10
+    mov esi, 10
+    call get_pixel
+    cmp eax, ebx
+    jne .fail
+
+    lea rdi, [rip + tn_retina_bevel]
+    mov rsi, tn_retina_bevel_e - tn_retina_bevel
+    call record_pass
+    pop r13
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_retina_bevel]
+    mov rsi, tn_retina_bevel_e - tn_retina_bevel
+    call record_fail
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+test_blit_retina_1to1_linear_rounded:
+    push rbx
+    // Fill 16x16 white source in blur_buf, blit 1:1 with r=6 opaque onto black canvas
+    lea rdi, [rip + blur_buf]
+    mov ecx, 16 * 16
+.w_fill:
+    mov dword [rdi], 0xFFFFFFFF
+    add rdi, 4
+    dec rcx
+    jnz .w_fill
+
+    mov edi, 0xFF000000
+    call clear_canvas
+    call init_canvas_surf
+
+    lea rsi, [rip + blit_spec]
+    lea rax, [rip + blur_buf]
+    mov qword [rsi + surface.RetinaBlitSpec.src_pixels], rax
+    mov dword [rsi + surface.RetinaBlitSpec.src_width], 16
+    mov dword [rsi + surface.RetinaBlitSpec.src_height], 16
+    mov dword [rsi + surface.RetinaBlitSpec.src_stride_px], 16
+    mov dword [rsi + surface.RetinaBlitSpec.dst_x], 10
+    mov dword [rsi + surface.RetinaBlitSpec.dst_y], 10
+    mov dword [rsi + surface.RetinaBlitSpec.dst_width], 16
+    mov dword [rsi + surface.RetinaBlitSpec.dst_height], 16
+    mov dword [rsi + surface.RetinaBlitSpec.corner_radius], 6
+    mov dword [rsi + surface.RetinaBlitSpec.flags], 0
+    lea rdi, [rip + canvas_surf]
+    call surface.blit_retina
+
+    // Outer corner (10, 10) untouched black 0xFF000000
+    mov edi, 10
+    mov esi, 10
+    call get_pixel
+    cmp eax, 0xFF000000
+    jne .fail
+    // Middle interior (18, 18) pure white 0xFFFFFFFF
+    mov edi, 18
+    mov esi, 18
+    call get_pixel
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+    // AA corner arc pixel (11, 12) = local (lx=1, ly=2) on r=6 has ~50% coverage:
+    //   Linear-light blend of white over black MUST be much brighter than sRGB (~0xBC vs ~0x80)
+    //   Check exact linear-light match with _corner_hits16 coverage (> 0xA0 and < 0xFF)
+    mov edi, 11
+    mov esi, 12
+    call get_pixel
+    mov ebx, eax
+    shr eax, 24
+    cmp eax, 0xFF
+    jne .fail
+    and ebx, 0xFF
+    cmp ebx, 0xA0
+    jb .fail
+    cmp ebx, 0xFF
+    jae .fail
+
+    lea rdi, [rip + tn_blit_lin]
+    mov rsi, tn_blit_lin_e - tn_blit_lin
+    call record_pass
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_blit_lin]
+    mov rsi, tn_blit_lin_e - tn_blit_lin
+    call record_fail
+    pop rbx
+    ret
+
 // ============================================================================
 // Entry Point
 // ============================================================================
@@ -1541,6 +2069,9 @@ _start:
     call test_elevation_shadow
     call test_surface_padding_box_and_bevel
     call test_linear_blur_and_shadow_ex
+    call test_color_milestone_a
+    call test_surface_retina_bevel
+    call test_blit_retina_1to1_linear_rounded
 
     mov rax, [rip + n_fail]
     test rax, rax
@@ -1594,7 +2125,7 @@ expected_accents:
 
 s_banner:       byte "=== Emerald Graphics Foundation (user/lib/gfx/*) Host Verification ===\n"
 s_banner_e:
-s_all_ok:       byte "=== ALL 13 GFX HOST TESTS PASSED ===\n"
+s_all_ok:       byte "=== ALL 16 GFX HOST TESTS PASSED ===\n"
 s_all_ok_e:
 s_some_fail:    byte "=== SOME GFX HOST TESTS FAILED ===\n"
 s_some_fail_e:
@@ -1625,6 +2156,12 @@ tn_surf_bevel:  byte "12. surface: padding-box translucent border + 4-sided outs
 tn_surf_bevel_e:
 tn_shadow_ex:   byte "13. blur_shadow: linear blur_backdrop_linear & linear shadow_ex (RGB/spread=0/dx)"
 tn_shadow_ex_e:
+tn_color_ma:    byte "14. color: linear_lut_ptrs, contrast_ink, fill_highlight, hover, backdrop dim"
+tn_color_ma_e:
+tn_retina_bevel: byte "15. surface: Retina 2px/3px inner bevel, corner priority & tiny-box guard"
+tn_retina_bevel_e:
+tn_blit_lin:    byte "16. surface: blit_retina 1:1 opaque linear-light AA rounded corners"
+tn_blit_lin_e:
 
 align 4096
 text_end:
