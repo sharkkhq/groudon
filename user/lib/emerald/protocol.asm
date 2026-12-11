@@ -153,6 +153,10 @@ SHELL_TOGGLE_LAUNCHER  = 217                    // Porygon -> Emerald -> Wingull
 SHELL_REBOOT           = 218                    // Wingull -> Emerald -> Overseer: clean reboot via SYS_POWER_CONTROL
 SHELL_PIN_APP          = 219                    // Wingull -> Emerald -> Pelipper: LaunchRequest (pins app bundle path to dock)
 SHELL_SET_FONT         = 220                    // Klink -> Emerald: FontRequest (GeodeFS path); Emerald -> Porygon: Header + RO GLYF VmObj handle
+SHELL_DISPLAY_INFO     = 221                    // Porygon -> Emerald -> Settings: DisplayInfoMsg (live hardware EDID monitor telemetry)
+
+// ---- Display Info Flags (DisplayInfoMsg.flags) ----
+DISPLAY_FLAG_HAS_EDID  = 0x0001
 
 // ---- Frozen Wire Structs ----
 
@@ -371,3 +375,17 @@ struct AppCatalogEntry, layout=c
     icon:              u8[40]                   // +0x70 e.g. "applications-development"
 end
 assert AppCatalogEntry.SIZE == 152
+
+struct DisplayInfoMsg, layout=c
+    header:            Header                   // +0x00 (16 B)
+    width_px:          u32                      // +0x10 physical width (px)
+    height_px:         u32                      // +0x14 physical height (px)
+    refresh_mhz:       u32                      // +0x18 refresh rate in millihertz (e.g. 60000 = 60 Hz; 0 if unknown)
+    phys_w_mm:         u32                      // +0x1C physical width in mm (0 if unknown)
+    phys_h_mm:         u32                      // +0x20 physical height in mm (0 if unknown)
+    ppi:               u32                      // +0x24 computed pixels per inch (0 if unknown)
+    flags:             u32                      // +0x28 bit0 = DISPLAY_FLAG_HAS_EDID
+    model_len:         u32                      // +0x2C bytes in model (0..31)
+    model:             u8[32]                   // +0x30 NUL-terminated EDID model / manufacturer string
+end
+assert DisplayInfoMsg.SIZE == 80

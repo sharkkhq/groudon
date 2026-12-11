@@ -260,6 +260,15 @@ export struct RunnerState
     win_resize_pending:   u32
     win_resize_w:         u32
     win_resize_h:         u32
+    disp_w:               u32
+    disp_h:               u32
+    disp_hz:              u32
+    disp_mm_w:            u32
+    disp_mm_h:            u32
+    disp_ppi:             u32
+    disp_has_edid:        u32
+    disp_model_len:       u32
+    disp_model:           [32]u8
 end
 
 export struct StorageVolumeSummary
@@ -539,6 +548,15 @@ region text
         runner.win_resize_pending = 0
         runner.win_resize_w = 0
         runner.win_resize_h = 0
+        runner.disp_w = 0
+        runner.disp_h = 0
+        runner.disp_hz = 0
+        runner.disp_mm_w = 0
+        runner.disp_mm_h = 0
+        runner.disp_ppi = 0
+        runner.disp_has_edid = 0
+        runner.disp_model_len = 0
+        runner.disp_model[0] = 0
 
         // Partition the 2.5 MiB caller-provided RW arena into 16B-aligned pools
         local cur: u64 = align16(arena_base)
@@ -748,7 +766,40 @@ region text
     end
 
     export function apply_live_prefs(runner: *RunnerState, msg_ptr: *const u8, msg_len: u64): u32
-        if (msg_ptr as u64) == 0 or msg_len < (sizeof(proto.PrefsRequest) as u64) then
+        if (msg_ptr as u64) == 0 or msg_len < (sizeof(proto.Header) as u64) then
+            return 0
+        end
+        local hdr: *const proto.Header = msg_ptr as *const proto.Header
+        if hdr.kind == (proto.SHELL_DISPLAY_INFO as u16) then
+            if msg_len < (sizeof(proto.DisplayInfoMsg) as u64) then
+                return 0
+            end
+            local dmsg: *const proto.DisplayInfoMsg = msg_ptr as *const proto.DisplayInfoMsg
+            local hz: u32 = 0
+            if dmsg.refresh_mhz > 0 then
+                hz = math.divide_unsigned_64((dmsg.refresh_mhz as u64) + 500, 1000) as u32
+            end
+            local has_edid: u32 = 0
+            if (dmsg.flags & (proto.DISPLAY_FLAG_HAS_EDID as u32)) ~= 0 then
+                has_edid = 1
+            end
+            local mlen: u32 = dmsg.model_len
+            if mlen > 31 then mlen = 31 end
+            runner.disp_w = dmsg.width_px
+            runner.disp_h = dmsg.height_px
+            runner.disp_hz = hz
+            runner.disp_mm_w = dmsg.phys_w_mm
+            runner.disp_mm_h = dmsg.phys_h_mm
+            runner.disp_ppi = dmsg.ppi
+            runner.disp_has_edid = has_edid
+            runner.disp_model_len = mlen
+            for i in 0 ..< (mlen as u64) do
+                runner.disp_model[i] = dmsg.model[i]
+            end
+            runner.disp_model[mlen as u64] = 0
+            return 1
+        end
+        if msg_len < (sizeof(proto.PrefsRequest) as u64) then
             return 0
         end
         local req: *const proto.PrefsRequest = msg_ptr as *const proto.PrefsRequest
@@ -1802,7 +1853,7 @@ region text
             sp_len = buf_append_i64(&sum[0], sp_len, 128, ram_mib)
             sp_len = buf_append(&sum[0], sp_len, 128, " MiB RAM", 8)
 
-            local tbl: *u8 = kcore.ktable_new(vm_ptr, 0, 16)
+            local tbl: *u8 = kcore.ktable_new(vm_ptr, 0, 32)
             if (tbl as u64) == 0 then
                 kcore.kval_set_nil(arg_slot(vm, nargs, 0) as *u8)
                 return 1
@@ -1823,6 +1874,18 @@ region text
             set_table_int_field(vm_ptr, tbl, "dnd_enabled", 11, runner.live_dnd as i64)
             set_table_int_field(vm_ptr, tbl, "dock_icon_size", 14, runner.live_dock_icon_size as i64)
             set_table_int_field(vm_ptr, tbl, "text_scale", 10, runner.live_text_scale as i64)
+            set_table_int_field(vm_ptr, tbl, "display_w", 9, runner.disp_w as i64)
+            set_table_int_field(vm_ptr, tbl, "display_h", 9, runner.disp_h as i64)
+            set_table_int_field(vm_ptr, tbl, "display_hz", 10, runner.disp_hz as i64)
+            set_table_int_field(vm_ptr, tbl, "display_mm_w", 12, runner.disp_mm_w as i64)
+            set_table_int_field(vm_ptr, tbl, "display_mm_h", 12, runner.disp_mm_h as i64)
+            set_table_int_field(vm_ptr, tbl, "display_ppi", 11, runner.disp_ppi as i64)
+            set_table_bool_field(vm_ptr, tbl, "display_has_edid", 16, runner.disp_has_edid)
+            if runner.disp_model_len > 0 then
+                set_table_str_field(vm_ptr, tbl, "display_name", 12, &runner.disp_model[0], runner.disp_model_len as u64)
+            else
+                set_table_str_field(vm_ptr, tbl, "display_name", 12, "", 0)
+            end
             kcore.kval_set_table(arg_slot(vm, nargs, 0) as *u8, tbl)
             kcore.gc_pop_roots(vm_ptr, 1)
             return 1
