@@ -2178,28 +2178,84 @@ region text
             return 0
 
         when NAT_UI_SHOW_MENU then
-            if nargs < 3 then return 0 end
-            local x_v, ok_x = extract_int(arg_slot(vm, nargs, 0))
-            local y_v, ok_y = extract_int(arg_slot(vm, nargs, 1))
-            local a2: *const KValView = arg_slot(vm, nargs, 2)
-            if (not ok_x) or (not ok_y) or a2.tag ~= KVAL_TABLE or a2.data == 0 then
+            if nargs < 1 then return 0 end
+            local vw: i32 = runner.tree.viewport_w
+            local vh: i32 = runner.tree.viewport_h
+            if vw <= 0 then vw = 800 end
+            if vh <= 0 then vh = 540 end
+            local ptr_x: i32 = vw >> 1
+            local ptr_y: i32 = vh >> 1
+            if runner.tree.has_last_ptr ~= 0 then
+                ptr_x = runner.tree.last_ptr_x
+                ptr_y = runner.tree.last_ptr_y
+            end
+
+            local mode: u8 = mtypes.MENU_ANCHOR_CURSOR
+            local ax: i32 = ptr_x
+            local ay: i32 = ptr_y
+            local aw: i32 = 0
+            local ah: i32 = 0
+            local items_idx: u32 = 0
+            local cb_idx: u32 = 1
+
+            local a0: *const KValView = arg_slot(vm, nargs, 0)
+            if a0.tag == KVAL_TABLE then
+                // Signature 1: ui_show_menu(items_table [, default_cb]) — cursor-anchored
+                items_idx = 0
+                cb_idx = 1
+            elseif a0.tag == KVAL_STR then
+                // Signature 2: ui_show_menu(anchor_node_id, items_table [, default_cb]) — widget-anchored
+                if nargs < 2 then return 0 end
+                items_idx = 1
+                cb_idx = 2
+                local aid: i32 = resolve_node_arg(&runner.tree, a0)
+                if aid >= 0 then
+                    local an: *const mtypes.Node = mtypes.node_const(&runner.tree, aid)
+                    if an.box_pt.w > 0 and an.box_pt.h > 0 then
+                        mode = mtypes.MENU_ANCHOR_WIDGET
+                        ax = an.box_pt.x
+                        ay = an.box_pt.y
+                        aw = an.box_pt.w
+                        ah = an.box_pt.h
+                    end
+                end
+            else
+                // Signature 3: ui_show_menu(x, y, items_table [, default_cb]) — nil axis uses cursor
+                if nargs < 3 then return 0 end
+                items_idx = 2
+                cb_idx = 3
+                if a0.tag ~= KVAL_NIL then
+                    local x_v, ok_x = extract_int(a0)
+                    if not ok_x then return 0 end
+                    ax = x_v as i32
+                end
+                local a1: *const KValView = arg_slot(vm, nargs, 1)
+                if a1.tag ~= KVAL_NIL then
+                    local y_v, ok_y = extract_int(a1)
+                    if not ok_y then return 0 end
+                    ay = y_v as i32
+                end
+            end
+
+            local items_arg: *const KValView = arg_slot(vm, nargs, items_idx)
+            if items_arg.tag ~= KVAL_TABLE or items_arg.data == 0 then
                 return 0
             end
             local def_cb_p: *const u8 = 0 as *const u8
             local def_cb_l: u64 = 0
-            if nargs >= 4 then
-                local cp, cl = extract_str(arg_slot(vm, nargs, 3))
+            if nargs > cb_idx then
+                local cp, cl = extract_str(arg_slot(vm, nargs, cb_idx))
                 if (cp as u64) ~= 0 and cl > 0 then
                     def_cb_p = cp
                     def_cb_l = cl
                 end
             end
-            local arr: *u8 = a2.data as *u8
+            local arr: *u8 = items_arg.data as *u8
             local cnt: i64 = kcore.ktable_len(arr)
             if cnt <= 0 then return 0 end
             if cnt > (mtypes.MAX_MENU_ITEMS as i64) then cnt = mtypes.MAX_MENU_ITEMS as i64 end
 
-            milotic.menu_begin(&runner.tree, x_v as i32, y_v as i32)
+            milotic.menu_begin_anchored(&runner.tree, mode, ax, ay, aw, ah)
             for i in 1 ..< (cnt + 1) do
                 local iv: KValView
                 kcore.ktable_get_int(arr, i, (&iv) as *u8)
