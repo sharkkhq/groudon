@@ -16,6 +16,7 @@ Verifies on live 4-CPU SMP QEMU:
 
 from __future__ import annotations
 
+import argparse
 import os
 import select
 import subprocess
@@ -26,18 +27,30 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "user/gfs/tools"))
 import gfs_tool  # noqa: E402
-from host_env import qemu_cmd, temp_dir
+from host_env import default_guest_arch, normalize_arch, qemu_accel_cpu_flags, qemu_cmd, temp_dir
+
+
+def resolve_arches(raw: str) -> list[str]:
+    tok = raw.strip().lower()
+    if tok == "both":
+        return ["x86_64", "aarch64"]
+    if tok == "auto":
+        return [default_guest_arch()]
+    norm = normalize_arch(tok)
+    assert norm is not None
+    return [norm]
 
 
 class QemuSession:
-    def __init__(self, disk: Path, timeout: float = 20.0) -> None:
+    def __init__(self, disk: Path, arch: str, timeout: float = 20.0) -> None:
         self.disk = disk
+        self.arch = arch
         self.timeout = timeout
         self.buf = bytearray()
-        self.proc = subprocess.Popen(
-            qemu_cmd("x86_64") + [
+        if arch == "x86_64":
+            cmd = qemu_cmd("x86_64") + [
                 "-M", "q35",
-                "-cpu", "qemu64,+smep,+smap,+nx",
+                *qemu_accel_cpu_flags("x86_64"),
                 "-smp", "4",
                 "-m", "256M",
                 "-kernel", str(ROOT / "build/ruby-pvh.elf"),
@@ -50,7 +63,25 @@ class QemuSession:
                 "-serial", "stdio",
                 "-display", "none",
                 "-no-reboot",
-            ],
+            ]
+        else:
+            cmd = qemu_cmd("aarch64") + [
+                "-M", "virt,gic-version=3",
+                *qemu_accel_cpu_flags("aarch64"),
+                "-smp", "4",
+                "-m", "256M",
+                "-kernel", str(ROOT / "build/Image"),
+                "-initrd", str(ROOT / "build/initrd-arm64.img"),
+                "-drive", f"if=none,id=d0,format=raw,file={disk},cache=writeback",
+                "-device", "virtio-blk-pci,drive=d0,disable-legacy=on",
+                "-object", "rng-random,id=r0,filename=/dev/urandom",
+                "-device", "virtio-rng-pci,rng=r0,disable-legacy=on",
+                "-serial", "stdio",
+                "-display", "none",
+                "-no-reboot",
+            ]
+        self.proc = subprocess.Popen(
+            cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -94,25 +125,43 @@ class QemuSession:
 
 
 def main() -> int:
-    with temp_dir(prefix="ruby_gfs_exec_") as td:
-        return run_suite(Path(td))
+    ap = argparse.ArgumentParser(description="Ruby GFS Disk-Backed Execution E2E test")
+    ap.add_argument(
+        "--arch",
+        default="auto",
+        choices=("auto", "x86_64", "aarch64", "arm64", "both"),
+        help="Target guest architecture (default: auto)",
+    )
+    args = ap.parse_args()
+    for arch in resolve_arches(args.arch):
+        with temp_dir(prefix="ruby_gfs_exec_") as td:
+            rc = run_suite(Path(td), arch)
+            if rc != 0:
+                return rc
+    return 0
 
 
-def run_suite(tmp: Path) -> int:
+def run_suite(tmp: Path, arch: str) -> int:
     t_start = time.monotonic()
-    hello_x64 = (ROOT / "build/x64/hello.exe").read_bytes()
-    hello_arm64 = (ROOT / "build/arm64/hello.exe").read_bytes()
-    info_x64 = (ROOT / "build/x64/info.exe").read_bytes()
-    lua_x64 = (ROOT / "build/x64/lua.exe").read_bytes()
+    expected_rc = 33 if arch == "x86_64" else 0
+    arch_dir = "x64" if arch == "x86_64" else "arm64"
+    other_dir = "arm64" if arch == "x86_64" else "x64"
+    wrong_arch_name = "arm64.exe" if arch == "x86_64" else "x64.exe"
+
+    hello_native = (ROOT / f"build/{arch_dir}/hello.exe").read_bytes()
+    hello_other = (ROOT / f"build/{other_dir}/hello.exe").read_bytes()
+    info_native = (ROOT / f"build/{arch_dir}/info.exe").read_bytes()
+    lua_native = (ROOT / f"build/{arch_dir}/lua.exe").read_bytes()
     startup_lua = (ROOT / "user/startup.lua").read_bytes()
 
-    # Double-check hello.exe and info.exe are NOT in initrd-x64.img!
-    initrd_bytes = (ROOT / "build/initrd-x64.img").read_bytes()
-    assert b"hello.exe" not in initrd_bytes, "hello.exe must NOT be in initrd!"
-    assert b"info.exe" not in initrd_bytes, "info.exe must NOT be in initrd!"
+    # Double-check hello.exe and info.exe are NOT in initrd!
+    initrd_name = "build/initrd-x64.img" if arch == "x86_64" else "build/initrd-arm64.img"
+    initrd_bytes = (ROOT / initrd_name).read_bytes()
+    assert b"hello.exe" not in initrd_bytes, f"hello.exe must NOT be in {initrd_name}!"
+    assert b"info.exe" not in initrd_bytes, f"info.exe must NOT be in {initrd_name}!"
 
     # Build corrupted-CRC copy of hello.exe (flip 1 byte inside code payload)
-    badcrc = bytearray(hello_x64)
+    badcrc = bytearray(hello_native)
     badcrc[128] ^= 0x55
 
     disk = tmp / "test_gfs_exec_e2e.img"
@@ -121,11 +170,11 @@ def run_suite(tmp: Path) -> int:
         total_blocks=1024,
         seeds=[
             ("Settings/startup.lua", startup_lua),
-            ("System/Commands/hello.exe", hello_x64),
-            ("System/Commands/info.exe", info_x64),
-            ("System/Commands/lua.exe", lua_x64),
+            ("System/Commands/hello.exe", hello_native),
+            ("System/Commands/info.exe", info_native),
+            ("System/Commands/lua.exe", lua_native),
             ("System/Commands/badcrc.exe", bytes(badcrc)),
-            ("System/Commands/arm64.exe", hello_arm64),
+            (f"System/Commands/{wrong_arch_name}", hello_other),
         ],
         immutable_paths={
             "System/Commands/hello.exe",
@@ -141,7 +190,7 @@ def run_suite(tmp: Path) -> int:
     )
 
     # ---- Boot 1: Command listing, disk-backed execution, security negatives, 8x soak, live 10 KiB CoW write ----
-    q = QemuSession(disk)
+    q = QemuSession(disk, arch)
     try:
         mark = q.wait_for("ruby> ", start=0, timeout=10.0)
 
@@ -154,14 +203,14 @@ def run_suite(tmp: Path) -> int:
         # 1a. Execute standalone /System/Commands/info.exe from disk!
         q.send("run /System/Commands/info.exe\n")
         mark = q.wait_for("Ruby 0.1", start=mark)
-        mark = q.wait_for("Architecture: x86_64", start=mark)
+        mark = q.wait_for(f"Architecture: {arch}", start=mark)
         mark = q.wait_for("Isolation: 4 MiB memory limit", start=mark)
         mark = q.wait_for("ruby> ", start=mark)
 
         # 1b. Execute standalone /System/Commands/hello.exe from disk & verify strict confinement!
         q.send("run /System/Commands/hello.exe\n")
         mark = q.wait_for(
-            "[hello.exe] Hello from /System/Commands/hello.exe! (arch=x86_64, read-only code, 4 MiB limit)",
+            f"[hello.exe] Hello from /System/Commands/hello.exe! (arch={arch}, read-only code, 4 MiB limit)",
             start=mark,
         )
         mark = q.wait_for("[hello.exe] confinement s3=- s4=S s5=C s6=- s7=-", start=mark)
@@ -179,7 +228,7 @@ def run_suite(tmp: Path) -> int:
         # 3. Negative security gates: bad CRC, wrong arch, traversal, /bin/ rejected, missing
         for bad_cmd in (
             "run /System/Commands/badcrc.exe",
-            "run /System/Commands/arm64.exe",
+            f"run /System/Commands/{wrong_arch_name}",
             "run /System/Commands/../hello.exe",
             "run /bin/hello.exe",
             "run /System/Commands/missing.exe",
@@ -218,7 +267,8 @@ def run_suite(tmp: Path) -> int:
         mark = q.wait_for("ruby> ", start=mark)
 
         q.send("power off\n")
-        q.proc.wait(timeout=5.0)
+        rc1 = q.proc.wait(timeout=5.0)
+        assert rc1 == expected_rc, f"boot 1 expected rc={expected_rc}, got rc={rc1}"
     finally:
         q.close()
 
@@ -230,7 +280,7 @@ def run_suite(tmp: Path) -> int:
     )
 
     # ---- Boot 2: Verify renamed 10,000 B file persisted across reboot + clean shrink/delete ----
-    q2 = QemuSession(disk)
+    q2 = QemuSession(disk, arch)
     try:
         mark = q2.wait_for("ruby> ", start=0, timeout=10.0)
         q2.send(
@@ -256,7 +306,8 @@ def run_suite(tmp: Path) -> int:
         mark = q2.wait_for("ruby> ", start=mark)
 
         q2.send("power off\n")
-        q2.proc.wait(timeout=5.0)
+        rc2 = q2.proc.wait(timeout=5.0)
+        assert rc2 == expected_rc, f"boot 2 expected rc={expected_rc}, got rc={rc2}"
     finally:
         q2.close()
 
@@ -272,9 +323,9 @@ def run_suite(tmp: Path) -> int:
     )
     elapsed_ms = (time.monotonic() - t_start) * 1000.0
     print(
-        f"[GFS-EXEC E2E PASS] x86_64 SMP-4 ({elapsed_ms:.1f} ms): "
+        f"[GFS-EXEC E2E PASS] {arch} SMP-4 ({elapsed_ms:.1f} ms): "
         f"run listing + /System/Commands/info.exe + /System/Commands/hello.exe (10x) + 131KiB /System/Commands/lua.exe + "
-        f"immutable /System/Commands/ & badcrc/arm64/traversal denies + 2-boot 10KiB CoW rename/shrink/delete "
+        f"immutable /System/Commands/ & badcrc/{wrong_arch_name}/traversal denies + 2-boot 10KiB CoW rename/shrink/delete "
         f"(gen={info2.generation}, objects={info2.verified_objects}, free={info2.free_blocks}, 0 leaks) OK!"
     )
     return 0

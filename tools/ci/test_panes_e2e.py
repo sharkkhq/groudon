@@ -6,13 +6,25 @@
   - Allowlist / traversal rejection (`run ../overseer.exe`, `run nope` -> `[mux] spawn failed`)
 """
 
+import argparse
 import os
 import select
 import subprocess
 import sys
 import time
 
-from host_env import qemu_cmd
+from host_env import default_guest_arch, normalize_arch, qemu_accel_cpu_flags, qemu_cmd
+
+
+def resolve_arches(raw: str) -> list[str]:
+    tok = raw.strip().lower()
+    if tok == "both":
+        return ["x86_64", "aarch64"]
+    if tok == "auto":
+        return [default_guest_arch()]
+    norm = normalize_arch(tok)
+    assert norm is not None
+    return [norm]
 
 
 def read_until(fd: int, needle: str, buf: str, timeout: float = 8.0) -> tuple[bool, str]:
@@ -47,20 +59,35 @@ def read_since(fd: int, start_pos: int, needle: str, buf: str, timeout: float = 
     return (needle in buf[start_pos:]), buf
 
 
-def main() -> int:
+def run_one(arch: str) -> int:
     t0 = time.monotonic()
-    cmd = qemu_cmd("x86_64") + [
-        "-M", "q35",
-        "-cpu", "qemu64,+smep,+smap,+nx",
-        "-smp", "4",
-        "-m", "256M",
-        "-kernel", "build/ruby-pvh.elf",
-        "-initrd", "build/initrd-x64.img",
-        "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
-        "-serial", "stdio",
-        "-display", "none",
-        "-no-reboot",
-    ]
+    if arch == "x86_64":
+        cmd = qemu_cmd("x86_64") + [
+            "-M", "q35",
+            *qemu_accel_cpu_flags("x86_64"),
+            "-smp", "4",
+            "-m", "256M",
+            "-kernel", "build/ruby-pvh.elf",
+            "-initrd", "build/initrd-x64.img",
+            "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+            "-serial", "stdio",
+            "-display", "none",
+            "-no-reboot",
+        ]
+        expected_rc = 33
+    else:
+        cmd = qemu_cmd("aarch64") + [
+            "-M", "virt,gic-version=3",
+            *qemu_accel_cpu_flags("aarch64"),
+            "-smp", "4",
+            "-m", "256M",
+            "-kernel", "build/Image",
+            "-initrd", "build/initrd-arm64.img",
+            "-serial", "stdio",
+            "-display", "none",
+            "-no-reboot",
+        ]
+        expected_rc = 0
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     out = ""
     try:
@@ -159,16 +186,16 @@ def main() -> int:
         p.stdin.flush()
         _, out = read_since(fd, pos, "[overseer] powering off", out, timeout=5.0)
         rc = p.wait(timeout=5.0)
-        if rc != 33:
-            raise RuntimeError(f"expected clean exit rc=33, got {rc}")
+        if rc != expected_rc:
+            raise RuntimeError(f"expected clean exit rc={expected_rc}, got {rc}")
         elapsed_ms = (time.monotonic() - t0) * 1000.0
         print(
-            f"[PANES E2E PASS] x86_64 ({elapsed_ms:.1f} ms, rc={rc}): "
+            f"[PANES E2E PASS] {arch} ({elapsed_ms:.1f} ms, rc={rc}): "
             f"run clock (ticks+confinement+Ctrl-C) + run kahlua (isolated Lua 5.5 REPL) + child fault isolation + traversal reject OK!"
         )
         return 0
     except Exception as exc:
-        print(f"[PANES E2E FAIL] {exc}")
+        print(f"[PANES E2E FAIL] {arch}: {exc}")
         print("--- serial ---")
         print(out.replace("\r", ""))
         return 1
@@ -176,6 +203,22 @@ def main() -> int:
         if p.poll() is None:
             p.kill()
             p.wait(timeout=3.0)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Ruby Multi-Process Panes E2E test")
+    ap.add_argument(
+        "--arch",
+        default="auto",
+        choices=("auto", "x86_64", "aarch64", "arm64", "both"),
+        help="Target guest architecture (default: auto)",
+    )
+    args = ap.parse_args()
+    for arch in resolve_arches(args.arch):
+        rc = run_one(arch)
+        if rc != 0:
+            return rc
+    return 0
 
 
 if __name__ == "__main__":

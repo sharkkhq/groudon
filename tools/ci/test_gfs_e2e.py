@@ -9,6 +9,7 @@
   - Offline Merkle scrub via `gfs_tool.verify_volume(...)` with zero corruption or leaks
 """
 
+import argparse
 import hashlib
 import os
 import pathlib
@@ -20,7 +21,18 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "user/gfs/tools"))
 import gfs_tool  # noqa: E402
-from host_env import qemu_cmd, temp_dir
+from host_env import default_guest_arch, normalize_arch, qemu_accel_cpu_flags, qemu_cmd, temp_dir
+
+
+def resolve_arches(raw: str) -> list[str]:
+    tok = raw.strip().lower()
+    if tok == "both":
+        return ["x86_64", "aarch64"]
+    if tok == "auto":
+        return [default_guest_arch()]
+    norm = normalize_arch(tok)
+    assert norm is not None
+    return [norm]
 
 
 def read_until(fd: int, needle: str, buf: str, timeout: float = 8.0) -> tuple[bool, str]:
@@ -55,21 +67,36 @@ def read_since(fd: int, start_pos: int, needle: str, buf: str, timeout: float = 
     return (needle in buf[start_pos:]), buf
 
 
-def spawn_qemu(disk_path: str) -> subprocess.Popen:
-    cmd = qemu_cmd("x86_64") + [
-        "-M", "q35",
-        "-cpu", "qemu64,+smep,+smap,+nx",
-        "-smp", "4",
-        "-m", "256M",
-        "-kernel", "build/ruby-pvh.elf",
-        "-initrd", "build/initrd-x64.img",
-        "-drive", f"if=none,id=gfs0,format=raw,file={disk_path},cache=writeback",
-        "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
-        "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
-        "-serial", "stdio",
-        "-display", "none",
-        "-no-reboot",
-    ]
+def spawn_qemu(disk_path: str, arch: str) -> subprocess.Popen:
+    if arch == "x86_64":
+        cmd = qemu_cmd("x86_64") + [
+            "-M", "q35",
+            *qemu_accel_cpu_flags("x86_64"),
+            "-smp", "4",
+            "-m", "256M",
+            "-kernel", "build/ruby-pvh.elf",
+            "-initrd", "build/initrd-x64.img",
+            "-drive", f"if=none,id=gfs0,format=raw,file={disk_path},cache=writeback",
+            "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
+            "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+            "-serial", "stdio",
+            "-display", "none",
+            "-no-reboot",
+        ]
+    else:
+        cmd = qemu_cmd("aarch64") + [
+            "-M", "virt,gic-version=3",
+            *qemu_accel_cpu_flags("aarch64"),
+            "-smp", "4",
+            "-m", "256M",
+            "-kernel", "build/Image",
+            "-initrd", "build/initrd-arm64.img",
+            "-drive", f"if=none,id=gfs0,format=raw,file={disk_path},cache=writeback",
+            "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
+            "-serial", "stdio",
+            "-display", "none",
+            "-no-reboot",
+        ]
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
@@ -85,12 +112,31 @@ def sha256_file(path: str) -> str:
 
 
 def main() -> int:
-    with temp_dir(prefix="ruby_gfs_") as td:
-        return run_suite(pathlib.Path(td))
+    ap = argparse.ArgumentParser(description="Ruby GeodeFS (GFS v1) E2E test")
+    ap.add_argument(
+        "--arch",
+        default="auto",
+        choices=("auto", "x86_64", "aarch64", "arm64", "both"),
+        help="Target guest architecture (default: auto)",
+    )
+    args = ap.parse_args()
+    for arch in resolve_arches(args.arch):
+        with temp_dir(prefix="ruby_gfs_") as td:
+            rc = run_suite(pathlib.Path(td), arch)
+            if rc != 0:
+                return rc
+    return 0
 
 
-def run_suite(tmp: pathlib.Path) -> int:
+def send_line(p: subprocess.Popen, data: bytes) -> None:
+    assert p.stdin is not None
+    p.stdin.write(data)
+    p.stdin.flush()
+
+
+def run_suite(tmp: pathlib.Path, arch: str) -> int:
     t0 = time.monotonic()
+    expected_rc = 33 if arch == "x86_64" else 0
     blank_img = str(tmp / "gfs_blank_e2e.img")
     gfs_img = str(tmp / "gfs_persist_e2e.img")
     seed_txt = str(tmp / "gfs_seed.txt")
@@ -101,7 +147,7 @@ def run_suite(tmp: pathlib.Path) -> int:
         f.truncate(4 * 1024 * 1024)
     blank_hash_before = sha256_file(blank_img)
 
-    p = spawn_qemu(blank_img)
+    p = spawn_qemu(blank_img, arch)
     out = ""
     try:
         fd = p.stdout.fileno()
@@ -114,13 +160,12 @@ def run_suite(tmp: pathlib.Path) -> int:
         ok, out = read_until(fd, "ruby> ", out, timeout=5.0)
         if not ok:
             raise RuntimeError("did not reach prompt on blank disk")
-        p.stdin.write(b"power off\n")
-        p.stdin.flush()
+        send_line(p, b"power off\n")
         rc = p.wait(timeout=5.0)
-        if rc != 33:
-            raise RuntimeError(f"blank disk boot expected rc=33, got {rc}")
+        if rc != expected_rc:
+            raise RuntimeError(f"blank disk boot expected rc={expected_rc}, got {rc}")
     except Exception:
-        print("--- blank boot serial ---")
+        print(f"--- {arch} blank boot serial ---")
         print(out.replace("\r", ""))
         raise
     finally:
@@ -142,7 +187,7 @@ def run_suite(tmp: pathlib.Path) -> int:
     if not seed_report.ok:
         raise RuntimeError(f"Seed GFS v1 image failed verify_volume: {seed_report.errors}")
 
-    p = spawn_qemu(gfs_img)
+    p = spawn_qemu(gfs_img, arch)
     out = ""
     try:
         fd = p.stdout.fileno()
@@ -158,16 +203,14 @@ def run_suite(tmp: pathlib.Path) -> int:
 
         # ls + cat seeded file
         pos = len(out)
-        p.stdin.write(b"list\n")
-        p.stdin.flush()
+        send_line(p, b"list\n")
         ok, out = read_since(fd, pos, "seed.txt", out, timeout=5.0)
         if not ok:
             raise RuntimeError("ls did not list seed.txt")
         ok, out = read_since(fd, out.rfind("seed.txt"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
-        p.stdin.write(b"read seed.txt\n")
-        p.stdin.flush()
+        send_line(p, b"read seed.txt\n")
         ok, out = read_since(fd, pos, "seeded_from_host_mkgfs", out, timeout=5.0)
         if not ok:
             raise RuntimeError("cat seed.txt did not print seeded content")
@@ -175,34 +218,29 @@ def run_suite(tmp: pathlib.Path) -> int:
 
         # write + Kahlua fs_read + fs_write custom GFS init.lua + luafile + rm
         pos = len(out)
-        p.stdin.write(b"write note.txt hello persistent gfs\n")
-        p.stdin.flush()
+        send_line(p, b"write note.txt hello persistent gfs\n")
         ok, out = read_since(fd, pos, "ruby> ", out, timeout=5.0)
 
         pos = len(out)
-        p.stdin.write(b"newfolder Settings\n")
-        p.stdin.flush()
+        send_line(p, b"newfolder Settings\n")
         ok, out = read_since(fd, pos, "ruby> ", out, timeout=5.0)
 
         pos = len(out)
-        p.stdin.write(b"lua print('READ:' .. tostring(read_file('note.txt'))); write_file('Settings/startup.lua', 'print(\"[gfs-init] custom persisted startup.lua!\")')\n")
-        p.stdin.flush()
+        send_line(p, b"lua print('READ:' .. tostring(read_file('note.txt'))); write_file('Settings/startup.lua', 'print(\"[gfs-init] custom persisted startup.lua!\")')\n")
         ok, out = read_since(fd, pos, "READ:hello persistent gfs", out, timeout=5.0)
         if not ok:
             raise RuntimeError("Kahlua read_file('note.txt') did not return written data")
         ok, out = read_since(fd, out.rfind("READ:hello persistent gfs"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
-        p.stdin.write(b"run Settings/startup.lua\n")
-        p.stdin.flush()
+        send_line(p, b"run Settings/startup.lua\n")
         ok, out = read_since(fd, pos, "[gfs-init] custom persisted startup.lua!", out, timeout=5.0)
         if not ok:
             raise RuntimeError("luafile Settings/startup.lua did not execute custom GFS script")
         ok, out = read_since(fd, out.rfind("[gfs-init]"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
-        p.stdin.write(b"delete seed.txt\n")
-        p.stdin.flush()
+        send_line(p, b"delete seed.txt\n")
         ok, out = read_since(fd, pos, "ruby> ", out, timeout=5.0)
 
         # Folder operations: newfolder, subfolder write, 27-byte & 60-byte (>27B!) filename round-trip,
@@ -233,20 +271,18 @@ def run_suite(tmp: pathlib.Path) -> int:
             ("lua print('SUB=' .. tostring(list_files('sub')))", "b.txt"),
         ]:
             pos = len(out)
-            p.stdin.write((cmd_str + "\n").encode("ascii"))
-            p.stdin.flush()
+            send_line(p, (cmd_str + "\n").encode("ascii"))
             ok, out = read_since(fd, pos, exp, out, timeout=5.0)
             if not ok:
                 raise RuntimeError(f"Command {cmd_str!r} did not produce {exp!r}")
             ok, out = read_since(fd, out.rfind(exp), "ruby> ", out, timeout=5.0)
 
-        p.stdin.write(b"power off\n")
-        p.stdin.flush()
+        send_line(p, b"power off\n")
         rc = p.wait(timeout=5.0)
-        if rc != 33:
-            raise RuntimeError(f"boot 1 expected rc=33, got {rc}")
+        if rc != expected_rc:
+            raise RuntimeError(f"boot 1 expected rc={expected_rc}, got {rc}")
     except Exception:
-        print("--- boot 1 serial ---")
+        print(f"--- {arch} boot 1 serial ---")
         print(out.replace("\r", ""))
         raise
     finally:
@@ -255,7 +291,7 @@ def run_suite(tmp: pathlib.Path) -> int:
             p.wait(timeout=3.0)
 
     # ---- Phase 3: Boot 2 on SAME disk image — proves real persistence + GFS init.lua precedence + safe mode ----
-    p = spawn_qemu(gfs_img)
+    p = spawn_qemu(gfs_img, arch)
     out = ""
     try:
         fd = p.stdout.fileno()
@@ -267,24 +303,21 @@ def run_suite(tmp: pathlib.Path) -> int:
             raise RuntimeError("Boot 2 did not reach prompt")
 
         pos = len(out)
-        p.stdin.write(b"read note.txt\n")
-        p.stdin.flush()
+        send_line(p, b"read note.txt\n")
         ok, out = read_since(fd, pos, "hello persistent gfs", out, timeout=5.0)
         if not ok:
             raise RuntimeError("Boot 2 did not persist note.txt across reboot!")
         ok, out = read_since(fd, out.rfind("hello persistent gfs"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
-        p.stdin.write(b"read sub/b.txt\n")
-        p.stdin.flush()
+        send_line(p, b"read sub/b.txt\n")
         ok, out = read_since(fd, pos, "from-lua", out, timeout=5.0)
         if not ok:
             raise RuntimeError("Boot 2 did not persist sub/b.txt across reboot!")
         ok, out = read_since(fd, out.rfind("from-lua"), "ruby> ", out, timeout=5.0)
 
         pos = len(out)
-        p.stdin.write(f"read sub/{long60}\n".encode("ascii"))
-        p.stdin.flush()
+        send_line(p, f"read sub/{long60}\n".encode("ascii"))
         ok, out = read_since(fd, pos, "persist60-ok", out, timeout=5.0)
         if not ok:
             raise RuntimeError("Boot 2 did not persist 60-byte filename across reboot!")
@@ -293,21 +326,19 @@ def run_suite(tmp: pathlib.Path) -> int:
         # Safe mode test: crash twice -> 3rd boot (restarts == 2) skips startup.lua!
         for _ in range(2):
             pos = len(out)
-            p.stdin.write(b"crash\n")
-            p.stdin.flush()
+            send_line(p, b"crash\n")
             ok, out = read_since(fd, pos, "ruby> ", out, timeout=5.0)
             if not ok:
                 raise RuntimeError("shell did not respawn after crash")
         if "safe mode" not in out[pos:]:
             raise RuntimeError("shell did not enter safe mode after 2 crashes!")
 
-        p.stdin.write(b"power off\n")
-        p.stdin.flush()
+        send_line(p, b"power off\n")
         rc = p.wait(timeout=5.0)
-        if rc != 33:
-            raise RuntimeError(f"boot 2 expected rc=33, got {rc}")
+        if rc != expected_rc:
+            raise RuntimeError(f"boot 2 expected rc={expected_rc}, got {rc}")
     except Exception:
-        print("--- boot 2 serial ---")
+        print(f"--- {arch} boot 2 serial ---")
         print(out.replace("\r", ""))
         raise
     finally:
@@ -322,7 +353,7 @@ def run_suite(tmp: pathlib.Path) -> int:
 
     elapsed_ms = (time.monotonic() - t0) * 1000.0
     print(
-        f"[GFS E2E PASS] x86_64 ({elapsed_ms:.1f} ms): blank-disk safety + 2-boot GFS v1 CoW persistence + "
+        f"[GFS E2E PASS] {arch} ({elapsed_ms:.1f} ms): blank-disk safety + 2-boot GFS v1 CoW persistence + "
         f"folders/60B-names/rename/delete + Lua files API + startup.lua + safe mode "
         f"(gen={report.generation}, objects={report.verified_objects}, free={report.free_blocks}, 0 leaks) OK!"
     )

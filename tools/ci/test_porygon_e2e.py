@@ -24,6 +24,7 @@ and QMP `screendump` PPM pixel checks to verify:
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import select
@@ -35,14 +36,18 @@ import tempfile
 import time
 from pathlib import Path
 
-from host_env import find_kyogre, qemu_cmd
+from host_env import (
+    default_guest_arch,
+    find_kyogre,
+    normalize_arch,
+    qemu_accel_cpu_flags,
+    qemu_cmd,
+    temp_root,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 KYOGRE = find_kyogre()
 PACK_TOOL = ROOT / "build" / "pack-tool"
-KERNEL_PVH = ROOT / "build" / "ruby-pvh.elf"
-PORYGON_EXE = ROOT / "build" / "x64" / "porygon.exe"
-SMOKE_EXE = ROOT / "build" / "x64" / "porygon_smoke_client.exe"
 WP_LIGHT = ROOT / "assets" / "emerald" / "wallpapers" / "default_light.png"
 WP_DARK = ROOT / "assets" / "emerald" / "wallpapers" / "default_dark.png"
 CORE_ICONS = ROOT / "assets" / "emerald" / "icons" / "core_icons.vpk"
@@ -50,6 +55,17 @@ ICONS_VPK = ROOT / "assets" / "emerald" / "icons" / "icons.vpk"
 
 SCREEN_W = 1024
 SCREEN_H = 768
+
+
+def resolve_arches(raw: str) -> list[str]:
+    tok = raw.strip().lower()
+    if tok == "both":
+        return ["x86_64", "aarch64"]
+    if tok == "auto":
+        return [default_guest_arch()]
+    norm = normalize_arch(tok)
+    assert norm is not None
+    return [norm]
 
 # Minimal temporary PID-1 test launcher for live Porygon E2E verification.
 # Opens DEV_KIND_DISPLAY + DEV_KIND_INPUT, spawns porygon.exe + porygon_smoke_client.exe
@@ -1272,24 +1288,36 @@ def drain_serial(fd: int, buf: str, duration: float = 0.25) -> str:
     return buf
 
 
-def ensure_binaries() -> None:
-    if not KERNEL_PVH.exists():
+def ensure_binaries(arch: str) -> tuple[Path, Path, Path, str]:
+    if arch == "x86_64":
+        kernel = ROOT / "build" / "ruby-pvh.elf"
+        arch_dir = "x64"
+        target = "sysv_x64"
+    else:
+        kernel = ROOT / "build" / "Image"
+        arch_dir = "arm64"
+        target = "aapcs64"
+    porygon_exe = ROOT / "build" / arch_dir / "porygon.exe"
+    smoke_exe = ROOT / "build" / arch_dir / "porygon_smoke_client.exe"
+    if not kernel.exists():
         subprocess.run(["make", "direct"], cwd=ROOT, check=True)
     for src, out in [
-        (ROOT / "user/emerald/porygon/porygon.asm", PORYGON_EXE),
-        (ROOT / "user/tests/porygon_smoke_client.asm", SMOKE_EXE),
+        (ROOT / "user/emerald/porygon/porygon.asm", porygon_exe),
+        (ROOT / "user/tests/porygon_smoke_client.asm", smoke_exe),
     ]:
         out.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
-            [str(KYOGRE), "build", "--emit", "exe", "--target", "sysv_x64", "--prune", "-I", str(ROOT), "-o", str(out), str(src)],
+            [str(KYOGRE), "build", "--emit", "exe", "--target", target, "--prune", "-I", str(ROOT), "-o", str(out), str(src)],
             cwd=ROOT,
             check=True,
         )
+    return kernel, porygon_exe, smoke_exe, target
 
 
-def main() -> int:
-    ensure_binaries()
-    tmp_dir = Path(tempfile.mkdtemp(prefix="porygon-e2e-"))
+def run_one(arch: str) -> int:
+    kernel, porygon_exe, smoke_exe, target = ensure_binaries(arch)
+    expected_rc = 33 if arch == "x86_64" else 0
+    tmp_dir = Path(tempfile.mkdtemp(prefix="porygon-e2e-", dir=temp_root()))
     qmp: QmpClient | None = None
     proc: subprocess.Popen | None = None
     serial_buf = ""
@@ -1304,7 +1332,7 @@ def main() -> int:
 
         launcher_asm.write_text(LAUNCHER_ASM, encoding="utf-8")
         subprocess.run(
-            [str(KYOGRE), "build", "--emit", "exe", "--target", "sysv_x64", "--prune", "-I", str(ROOT), "-o", str(launcher_exe), str(launcher_asm)],
+            [str(KYOGRE), "build", "--emit", "exe", "--target", target, "--prune", "-I", str(ROOT), "-o", str(launcher_exe), str(launcher_asm)],
             cwd=ROOT,
             check=True,
         )
@@ -1315,8 +1343,8 @@ def main() -> int:
                 "-o",
                 str(initrd_img),
                 f"overseer.exe={launcher_exe}",
-                f"porygon.exe={PORYGON_EXE}",
-                f"porygon_smoke_client.exe={SMOKE_EXE}",
+                f"porygon.exe={porygon_exe}",
+                f"porygon_smoke_client.exe={smoke_exe}",
                 f"default_light.png={WP_LIGHT}",
                 f"default_dark.png={WP_DARK}",
                 f"core_icons.vpk={CORE_ICONS}",
@@ -1327,24 +1355,41 @@ def main() -> int:
             stdout=subprocess.DEVNULL,
         )
 
-        # 2. Launch headless QEMU x86_64 with VirtIO-GPU + VirtIO-Keyboard + VirtIO-Tablet + QMP
-        cmd = qemu_cmd("x86_64") + [
-            "-M", "q35",
-            "-cpu", "qemu64,+smep,+smap,+nx",
-            "-smp", "4",
-            "-m", "512M",
-            "-vga", "none",
-            "-display", "none",
-            "-kernel", str(KERNEL_PVH),
-            "-initrd", str(initrd_img),
-            "-device", f"virtio-gpu-pci,xres={SCREEN_W},yres={SCREEN_H},disable-legacy=on",
-            "-device", "virtio-keyboard-pci,disable-legacy=on",
-            "-device", "virtio-tablet-pci,disable-legacy=on",
-            "-qmp", f"unix:{qmp_sock},server=on,wait=off",
-            "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
-            "-serial", "stdio",
-            "-no-reboot",
-        ]
+        # 2. Launch headless QEMU with VirtIO-GPU + VirtIO-Keyboard + VirtIO-Tablet + QMP
+        if arch == "x86_64":
+            cmd = qemu_cmd("x86_64") + [
+                "-M", "q35",
+                *qemu_accel_cpu_flags("x86_64"),
+                "-smp", "4",
+                "-m", "512M",
+                "-vga", "none",
+                "-display", "none",
+                "-kernel", str(kernel),
+                "-initrd", str(initrd_img),
+                "-device", f"virtio-gpu-pci,xres={SCREEN_W},yres={SCREEN_H},disable-legacy=on",
+                "-device", "virtio-keyboard-pci,disable-legacy=on",
+                "-device", "virtio-tablet-pci,disable-legacy=on",
+                "-qmp", f"unix:{qmp_sock},server=on,wait=off",
+                "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+                "-serial", "stdio",
+                "-no-reboot",
+            ]
+        else:
+            cmd = qemu_cmd("aarch64") + [
+                "-M", "virt,gic-version=3",
+                *qemu_accel_cpu_flags("aarch64"),
+                "-smp", "4",
+                "-m", "512M",
+                "-display", "none",
+                "-kernel", str(kernel),
+                "-initrd", str(initrd_img),
+                "-device", f"virtio-gpu-pci,xres={SCREEN_W},yres={SCREEN_H},disable-legacy=on",
+                "-device", "virtio-keyboard-pci,disable-legacy=on",
+                "-device", "virtio-tablet-pci,disable-legacy=on",
+                "-qmp", f"unix:{qmp_sock},server=on,wait=off",
+                "-serial", "stdio",
+                "-no-reboot",
+            ]
         t0 = time.monotonic()
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         fd = proc.stdout.fileno()
@@ -1737,13 +1782,13 @@ def main() -> int:
         proc.stdin.flush()
         rc = proc.wait(timeout=5.0)
         elapsed_ms = (time.monotonic() - t0) * 1000.0
-        assert rc == 33, f"expected clean exit rc=33, got rc={rc}"
-        print(f"  [PASS 14/14] Clean window close freed client VMOs & VM exited cleanly (rc=33)")
-        print(f"[PORYGON E2E PASS] All 14/14 live QEMU VirtIO-GPU checks passed ({elapsed_ms:.0f} ms)!")
+        assert rc == expected_rc, f"expected clean exit rc={expected_rc}, got rc={rc}"
+        print(f"  [PASS 14/14] Clean window close freed client VMOs & VM exited cleanly (rc={rc})")
+        print(f"[PORYGON E2E PASS] {arch}: All 14/14 live QEMU VirtIO-GPU checks passed ({elapsed_ms:.0f} ms)!")
         return 0
 
     except Exception as exc:
-        print(f"[PORYGON E2E FAIL] {exc}", file=sys.stderr)
+        print(f"[PORYGON E2E FAIL] {arch}: {exc}", file=sys.stderr)
         if serial_buf:
             print("--- serial ---", file=sys.stderr)
             print(serial_buf, file=sys.stderr)
@@ -1755,6 +1800,22 @@ def main() -> int:
             proc.kill()
             proc.wait()
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Ruby Porygon VirtIO-GPU E2E test")
+    ap.add_argument(
+        "--arch",
+        default="auto",
+        choices=("auto", "x86_64", "aarch64", "arm64", "both"),
+        help="Target guest architecture (default: auto)",
+    )
+    args = ap.parse_args()
+    for arch in resolve_arches(args.arch):
+        rc = run_one(arch)
+        if rc != 0:
+            return rc
+    return 0
 
 
 if __name__ == "__main__":

@@ -14,13 +14,25 @@ crash-respawn cycles (which also respawn `agent.exe`!) — totaling >48 processe
 unsealed, globally shootdown-flushed, and returned to PMM for reuse) on 4-CPU SMP!
 """
 
+import argparse
 import os
 import select
 import subprocess
 import sys
 import time
 
-from host_env import qemu_cmd
+from host_env import default_guest_arch, normalize_arch, qemu_accel_cpu_flags, qemu_cmd
+
+
+def resolve_arches(raw: str) -> list[str]:
+    tok = raw.strip().lower()
+    if tok == "both":
+        return ["x86_64", "aarch64"]
+    if tok == "auto":
+        return [default_guest_arch()]
+    norm = normalize_arch(tok)
+    assert norm is not None
+    return [norm]
 
 
 def read_since(fd: int, start_pos: int, needle: str, buf: str, timeout: float = 10.0) -> tuple[bool, str]:
@@ -39,20 +51,35 @@ def read_since(fd: int, start_pos: int, needle: str, buf: str, timeout: float = 
     return (needle in buf[start_pos:]), buf
 
 
-def main() -> int:
+def run_one(arch: str) -> int:
     t0 = time.monotonic()
-    cmd = qemu_cmd("x86_64") + [
-        "-M", "q35",
-        "-cpu", "qemu64,+smep,+smap,+nx",
-        "-smp", "4",
-        "-m", "256M",
-        "-kernel", "build/ruby-pvh.elf",
-        "-initrd", "build/initrd-x64.img",
-        "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
-        "-serial", "stdio",
-        "-display", "none",
-        "-no-reboot",
-    ]
+    if arch == "x86_64":
+        cmd = qemu_cmd("x86_64") + [
+            "-M", "q35",
+            *qemu_accel_cpu_flags("x86_64"),
+            "-smp", "4",
+            "-m", "256M",
+            "-kernel", "build/ruby-pvh.elf",
+            "-initrd", "build/initrd-x64.img",
+            "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+            "-serial", "stdio",
+            "-display", "none",
+            "-no-reboot",
+        ]
+        expected_rc = 33
+    else:
+        cmd = qemu_cmd("aarch64") + [
+            "-M", "virt,gic-version=3",
+            *qemu_accel_cpu_flags("aarch64"),
+            "-smp", "4",
+            "-m", "256M",
+            "-kernel", "build/Image",
+            "-initrd", "build/initrd-arm64.img",
+            "-serial", "stdio",
+            "-display", "none",
+            "-no-reboot",
+        ]
+        expected_rc = 0
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     fd = p.stdout.fileno()
     out = ""
@@ -150,11 +177,11 @@ def main() -> int:
 
         send("power off\n")
         rc = p.wait(timeout=8.0)
-        if rc != 33:
-            raise RuntimeError(f"expected rc=33 on halt, got {rc}")
+        if rc != expected_rc:
+            raise RuntimeError(f"expected rc={expected_rc} on halt, got {rc}")
         dt = (time.monotonic() - t0) * 1000.0
         print(
-            f"[RECLAIM E2E PASS] x86_64 4-CPU SMP ({dt:.1f} ms, rc={rc}): "
+            f"[RECLAIM E2E PASS] {arch} 4-CPU SMP ({dt:.1f} ms, rc={rc}): "
             f"41 child pane cycles (clean + fault + Kahlua 5.5) + 3 shell/agent crash-respawns "
             f"(>48 procs/jobs/vmspaces, >190 VMOs w/ HHDM unseal+shootdown) OK!"
         )
@@ -162,10 +189,26 @@ def main() -> int:
     except Exception as exc:
         p.kill()
         p.wait()
-        print(f"[RECLAIM E2E FAIL] {exc}", file=sys.stderr)
+        print(f"[RECLAIM E2E FAIL] {arch}: {exc}", file=sys.stderr)
         print("--- tail serial ---", file=sys.stderr)
         print(out.replace("\r", "")[-3000:], file=sys.stderr)
         return 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Ruby 4-CPU SMP Resource Reclamation E2E test")
+    ap.add_argument(
+        "--arch",
+        default="auto",
+        choices=("auto", "x86_64", "aarch64", "arm64", "both"),
+        help="Target guest architecture (default: auto)",
+    )
+    args = ap.parse_args()
+    for arch in resolve_arches(args.arch):
+        rc = run_one(arch)
+        if rc != 0:
+            return rc
+    return 0
 
 
 if __name__ == "__main__":

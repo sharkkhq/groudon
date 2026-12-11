@@ -31,6 +31,7 @@ Verifies:
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
@@ -40,10 +41,30 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import zlib
 
-from host_env import find_ovmf, qemu_cmd, temp_dir
+from host_env import (
+    default_guest_arch,
+    find_aavmf,
+    find_ovmf,
+    normalize_arch,
+    qemu_accel_cpu_flags,
+    qemu_cmd,
+    temp_root,
+)
+
+
+def resolve_arches(raw: str) -> list[str]:
+    tok = raw.strip().lower()
+    if tok == "both":
+        return ["x86_64", "aarch64"]
+    if tok == "auto":
+        return [default_guest_arch()]
+    norm = normalize_arch(tok)
+    assert norm is not None
+    return [norm]
 
 
 class QmpClient:
@@ -203,16 +224,11 @@ def distinct_colors(w: int, pixels: bytes, x0: int, y0: int, x1: int, y1: int, s
     return len(cols)
 
 
-def run_virtio_gpu_suite(save_dir: str | None) -> None:
-    w, h = 1024, 768
-    with temp_dir("ruby_emerald_e2e_") as td:
-        disk = os.path.join(td, "disk.img")
-        shutil.copyfile("build/ruby_disk.img", disk)
-        qmp_sock = os.path.join(td, "qmp.sock")
-
-        cmd = qemu_cmd("x86_64") + [
+def _build_direct_cmd(arch: str, disk: str, qmp_sock: str, w: int, h: int) -> list[str]:
+    if arch == "x86_64":
+        return qemu_cmd("x86_64") + [
             "-M", "q35",
-            "-cpu", "qemu64,+smep,+smap,+nx",
+            *qemu_accel_cpu_flags("x86_64"),
             "-smp", "4", "-m", "512M",
             "-vga", "none", "-display", "none",
             "-kernel", "build/ruby-pvh.elf",
@@ -229,6 +245,37 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
             "-serial", "stdio",
             "-no-reboot",
         ]
+    return qemu_cmd("aarch64") + [
+        "-M", "virt,gic-version=3",
+        *qemu_accel_cpu_flags("aarch64"),
+        "-smp", "4", "-m", "512M",
+        "-display", "none",
+        "-kernel", "build/Image",
+        "-initrd", "build/initrd-arm64.img",
+        "-drive", f"if=none,id=gfs0,format=raw,file={disk},cache=writeback",
+        "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
+        "-object", "rng-random,id=rng0,filename=/dev/urandom",
+        "-device", "virtio-rng-pci,rng=rng0,disable-legacy=on",
+        "-device", f"virtio-gpu-pci,xres={w},yres={h},disable-legacy=on",
+        "-device", "virtio-keyboard-pci,disable-legacy=on",
+        "-device", "virtio-tablet-pci,disable-legacy=on",
+        "-qmp", f"unix:{qmp_sock},server,nowait",
+        "-serial", "stdio",
+        "-no-reboot",
+    ]
+
+
+def run_virtio_gpu_suite(arch: str, save_dir: str | None) -> None:
+    w, h = 1024, 768
+    expected_rc = 33 if arch == "x86_64" else 0
+    disk_src = "build/ruby_disk.img" if arch == "x86_64" else "build/ruby_disk_arm64.img"
+    td = tempfile.mkdtemp(prefix="ruby_emerald_e2e_", dir=temp_root())
+    try:
+        disk = os.path.join(td, "disk.img")
+        shutil.copyfile(disk_src, disk)
+        qmp_sock = os.path.join(td, "qmp.sock")
+
+        cmd = _build_direct_cmd(arch, disk, qmp_sock, w, h)
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         fd = p.stdout.fileno()
         out = ""
@@ -492,9 +539,9 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
             if not ok:
                 raise RuntimeError(f"Wingull Shut Down did not reach overseer power off\n--- serial tail ---\n{out[pos:]}")
             rc = p.wait(timeout=8.0)
-            if rc != 33:
-                raise RuntimeError(f"expected clean QEMU debug-exit rc=33, got {rc}")
-            print("  [PASS 8/8] Wingull Shut Down cleanly tore down Emerald & powered off via overseer (rc=33)")
+            if rc != expected_rc:
+                raise RuntimeError(f"expected clean QEMU exit rc={expected_rc}, got {rc}")
+            print(f"  [PASS 8/8] Wingull Shut Down cleanly tore down Emerald & powered off via overseer (rc={rc})")
         finally:
             if qmp is not None:
                 try:
@@ -507,25 +554,7 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
 
         # 9. Reboot with the SAME persisted GFS disk: verify Onboarding does NOT re-launch & Dark+Purple persisted!
         qmp_sock2 = os.path.join(td, "qmp2.sock")
-        cmd2 = qemu_cmd("x86_64") + [
-            "-M", "q35",
-            "-cpu", "qemu64,+smep,+smap,+nx",
-            "-smp", "4", "-m", "512M",
-            "-vga", "none", "-display", "none",
-            "-kernel", "build/ruby-pvh.elf",
-            "-initrd", "build/initrd-x64.img",
-            "-drive", f"if=none,id=gfs0,format=raw,file={disk},cache=writeback",
-            "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
-            "-object", "rng-random,id=rng0,filename=/dev/urandom",
-            "-device", "virtio-rng-pci,rng=rng0,disable-legacy=on",
-            "-device", f"virtio-gpu-pci,xres={w},yres={h},disable-legacy=on",
-            "-device", "virtio-keyboard-pci,disable-legacy=on",
-            "-device", "virtio-tablet-pci,disable-legacy=on",
-            "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
-            "-qmp", f"unix:{qmp_sock2},server,nowait",
-            "-serial", "stdio",
-            "-no-reboot",
-        ]
+        cmd2 = _build_direct_cmd(arch, disk, qmp_sock2, w, h)
         p2 = subprocess.Popen(cmd2, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         fd2 = p2.stdout.fileno()
         out2 = ""
@@ -551,32 +580,69 @@ def run_virtio_gpu_suite(save_dir: str | None) -> None:
             if p2.poll() is None:
                 p2.kill()
                 p2.wait()
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
 
 
-def run_uefi_gop_smoke() -> None:
-    ovmf_code, ovmf_vars = find_ovmf()
-    if not ovmf_code or not os.path.exists(ovmf_code):
-        print("  [SKIP] OVMF firmware not found; skipping UEFI GOP smoke")
+def run_uefi_gop_smoke(arch: str) -> None:
+    if arch == "x86_64":
+        fw_name = "OVMF"
+        ovmf_code, ovmf_vars = find_ovmf()
+        boot_src, boot_dst = "build/BOOTX64.EFI", "BOOTX64.EFI"
+        kernel_exe = "build/ruby-x64.exe"
+        initrd_src = "build/initrd-x64.img"
+    else:
+        fw_name = "AAVMF"
+        ovmf_code, ovmf_vars = find_aavmf()
+        boot_src, boot_dst = "build/BOOTAA64.EFI", "BOOTAA64.EFI"
+        kernel_exe = "build/ruby-arm64.exe"
+        initrd_src = "build/initrd-arm64.img"
+
+    if not ovmf_code or not ovmf_code.exists():
+        print(f"  [SKIP] {fw_name} firmware not found; skipping {arch} UEFI GOP smoke")
         return
-    with temp_dir("ruby_emerald_uefi_") as td:
+
+    td = tempfile.mkdtemp(prefix="ruby_emerald_uefi_", dir=temp_root())
+    try:
         esp = os.path.join(td, "esp")
         os.makedirs(os.path.join(esp, "EFI", "BOOT"), exist_ok=True)
-        shutil.copyfile("build/BOOTX64.EFI", os.path.join(esp, "EFI", "BOOT", "BOOTX64.EFI"))
-        shutil.copyfile("build/ruby-x64.exe", os.path.join(esp, "ruby.exe"))
-        shutil.copyfile("build/initrd-x64.img", os.path.join(esp, "initrd.lz4"))
-        vars_copy = os.path.join(td, "OVMF_VARS.fd")
-        shutil.copyfile(ovmf_vars, vars_copy)
+        shutil.copyfile(boot_src, os.path.join(esp, "EFI", "BOOT", boot_dst))
+        shutil.copyfile(kernel_exe, os.path.join(esp, "ruby.exe"))
+        shutil.copyfile(initrd_src, os.path.join(esp, "initrd.lz4"))
+        vars_copy = pathlib.Path(td) / "FW_VARS.fd"
+        if ovmf_vars and ovmf_vars.exists():
+            shutil.copyfile(ovmf_vars, vars_copy)
 
-        cmd = qemu_cmd("x86_64") + [
-            "-M", "q35", "-cpu", "qemu64,+smep,+smap,+nx", "-smp", "4", "-m", "512M",
-            "-display", "none",
-            "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf_code}",
-            "-drive", f"if=pflash,format=raw,file={vars_copy}",
-            "-drive", f"format=raw,file=fat:rw:{esp}",
-            "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
-            "-serial", "stdio",
-            "-no-reboot",
-        ]
+        if arch == "x86_64":
+            cmd = qemu_cmd("x86_64") + [
+                "-M", "q35", *qemu_accel_cpu_flags("x86_64"), "-smp", "4", "-m", "512M",
+                "-display", "none",
+                "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf_code}",
+            ]
+            if vars_copy.exists():
+                cmd += ["-drive", f"if=pflash,format=raw,file={vars_copy}"]
+            cmd += [
+                "-drive", f"format=raw,file=fat:rw:{esp}",
+                "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+                "-serial", "stdio",
+                "-no-reboot",
+            ]
+        else:
+            cmd = qemu_cmd("aarch64") + [
+                "-M", "virt,gic-version=3", *qemu_accel_cpu_flags("aarch64"), "-smp", "4", "-m", "512M",
+                "-display", "none",
+                "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf_code}",
+            ]
+            if vars_copy.exists():
+                cmd += ["-drive", f"if=pflash,format=raw,file={vars_copy}"]
+            cmd += [
+                "-drive", f"if=none,id=esp,format=raw,file=fat:rw:{esp}",
+                "-device", "virtio-blk-pci,drive=esp",
+                "-device", "ramfb",
+                "-serial", "stdio",
+                "-no-reboot",
+            ]
+
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         fd = p.stdout.fileno()
         out = ""
@@ -590,23 +656,35 @@ def run_uefi_gop_smoke() -> None:
             ):
                 ok, out = read_until(fd, beacon, out, timeout=25.0)
                 if not ok:
-                    raise RuntimeError(f"UEFI GOP missing beacon {beacon!r}\n--- serial ---\n{out}")
-            print("  [PASS UEFI] OVMF UEFI GOP booted full Emerald desktop (Porygon + Wingull + Pelipper + Terminal)")
+                    raise RuntimeError(f"{arch} UEFI GOP missing beacon {beacon!r}\n--- serial ---\n{out}")
+            print(f"  [PASS UEFI] {fw_name} UEFI GOP booted full Emerald desktop on {arch} (Porygon + Wingull + Pelipper + Terminal)")
         finally:
             if p.poll() is None:
                 p.kill()
                 p.wait()
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
 
 
 def main() -> int:
-    t0 = time.monotonic()
+    ap = argparse.ArgumentParser(description="Ruby Emerald Desktop E2E test")
+    ap.add_argument(
+        "--arch",
+        default="auto",
+        choices=("auto", "x86_64", "aarch64", "arm64", "both"),
+        help="Target guest architecture (default: auto)",
+    )
+    args = ap.parse_args()
     save_dir = os.environ.get("EMERALD_DUMP_DIR")
     if save_dir:
         os.makedirs(save_dir, exist_ok=True)
-    run_virtio_gpu_suite(save_dir)
-    run_uefi_gop_smoke()
-    ms = (time.monotonic() - t0) * 1000.0
-    print(f"[EMERALD E2E PASS] Full Emerald desktop verified on VirtIO-GPU + OVMF UEFI GOP ({ms:.0f} ms)!")
+    for arch in resolve_arches(args.arch):
+        t0 = time.monotonic()
+        fw_name = "OVMF" if arch == "x86_64" else "AAVMF"
+        run_virtio_gpu_suite(arch, save_dir)
+        run_uefi_gop_smoke(arch)
+        ms = (time.monotonic() - t0) * 1000.0
+        print(f"[EMERALD E2E PASS] {arch}: Full Emerald desktop verified on VirtIO-GPU + {fw_name} UEFI GOP ({ms:.0f} ms)!")
     return 0
 
 
