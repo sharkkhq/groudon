@@ -22,6 +22,7 @@ import "l2/vmm.asm" as vmm
 import "l2/heap.asm" as heap
 import "l2/syspage.asm" as sysp
 import "l3/smp_stress.asm" as smp_core
+import "l3/iommu.asm" as iommu
 
 if_arch x86
     bits 64
@@ -499,6 +500,11 @@ end
                 // 11. Firmware Platform Discovery (ACPI MADT/MCFG/HPET/FADT/SPCR & FDT) BEFORE timer_init & dev_init!
                 a0 := boot
                 invoke kmain_probe_platform
+
+                // 11b. Initialize Hardware IOMMU (Intel VT-d / ARM SMMUv3) if discovered in firmware tables!
+                invoke plat.plat_get_info
+                a0 := r0
+                invoke iommu.iommu_init
 
                 // 12. Map firmware-probed interrupt controller & local timer MMIO (UC) via VMM and initialize timer HAL
                 invoke timer.timer_hw_addrs

@@ -24,6 +24,7 @@ import "l1/serial.asm" as serial
 import "l1/rtc_rng.asm" as rtc_rng
 import "l2/pmm.asm" as pmm
 import "l2/vmm.asm" as vmm
+import "l3/iommu.asm" as iommu
 import "l3/core.asm" as core
 
 if_arch x86
@@ -106,7 +107,7 @@ struct DevSession, layout=c
 end
 assert DevSession.SIZE == 56
 
-// ---- Kernel DmaBuf Record (72 bytes, OBJ_DMABUF handle points here!) ----
+// ---- Kernel DmaBuf Record (80 bytes, OBJ_DMABUF handle points here!) ----
 struct DmaBufRec, layout=c
     in_use:       u32                       // +0x00
     owner_proc:   u32                       // +0x04
@@ -121,9 +122,10 @@ struct DmaBufRec, layout=c
     pages_pa_va:  u64                       // +0x30 HHDM VA of VmObj's u64[] PA array
     first_pa:     u64                       // +0x38 cached first backing PA (for inspection)
     ref_count:    u32                       // +0x40 handle reference count
-    pad_44:       u32                       // +0x44 reserved alignment pad
+    iommu_dom_id: u32                       // +0x44 active IOMMU domain ID (0 = identity/none)
+    iova_base:    u64                       // +0x48 non-identity IOVA base (>= 0x1000_0000) or 0
 end
-assert DmaBufRec.SIZE == 72
+assert DmaBufRec.SIZE == 80
 
 MAX_NET_RX_SLOTS         = 32               // max 2-desc RX slots in 64-entry VirtIO RX ring
 struct NetRxSlot, layout=c
@@ -138,7 +140,7 @@ struct NetRxSlot, layout=c
 end
 assert NetRxSlot.SIZE == 40
 
-// ---- Discovered PCIe Endpoint Record for Userspace Microdrivers (176 bytes) ----
+// ---- Discovered PCIe Endpoint Record for Userspace Microdrivers (184 bytes) ----
 struct PciRawRec, layout=c
     in_use:       u32                       // +0x00
     bdf:          u32                       // +0x04 (bus<<8)|(dev<<3)|func
@@ -158,8 +160,10 @@ struct PciRawRec, layout=c
     raw_didx:     u32                       // +0xA4 DEV_KIND_PCI_RAW DevRec index (0 until opened)
     claimed_raw:  u32                       // +0xA8 1 if exclusively claimed by raw userspace driver
     owner_sidx:   u32                       // +0xAC DevSession index holding exclusive raw claim
+    iommu_dom_id: u32                       // +0xB0 isolated hardware IOMMU domain ID (0 if none)
+    iommu_pad:    u32                       // +0xB4 alignment padding
 end
-assert PciRawRec.SIZE == 176
+assert PciRawRec.SIZE == 184
 
 region rodata
     str_dev_blk:  byte "[DEV] Modern VirtIO-Blk online (cap_sectors=", 0
@@ -169,6 +173,10 @@ region rodata
     str_dev_xhci: byte "[DEV] Bare-metal xHCI USB 3.0 online (hid_devs=", 0
     str_dev_e1000e: byte "[DEV] Bare-metal Intel e1000e online\n", 0
     str_dev_hw_rng: byte "[DEV] Bare-metal CSPRNG RNG online\n", 0
+    str_iommu_rng:  byte "[IOMMU-DMA] VirtIO-Rng non-identity IOVA=", 0
+    str_iommu_pa:   byte " host_pa=", 0
+    str_iommu_ent:  byte " entropy0=", 0
+    str_iommu_nl:   byte "\n", 0
     str_rparen:   byte ")\n", 0
 
     // Portable bit mask table (1 << 0 .. 1 << 31) eliminating arch-specific variable shifts
@@ -1837,20 +1845,20 @@ region text
             ret
         end
 
-    // pci_raw_release_owner_locked(arg0=sidx) — releases any exclusive raw PCIe claim held by closing DevSession sidx
+    // pci_raw_release_owner_locked(arg0=sidx, cpu) — releases any exclusive raw PCIe claim & destroys IOMMU domain
     align 4
     contract pci_raw_release_owner_locked
-        inputs    abi.arg0
+        inputs    abi.arg0, cpu
         outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 128
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 256
         stack_net 0
     end
     pci_raw_release_owner_locked:
         do
             let in_sidx @ abi.arg0
             let sidx @ abi.s0, i @ abi.s1, cnt @ abi.s2, rec @ abi.s3
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
                 sidx = in_sidx
@@ -1879,6 +1887,30 @@ region text
                             a0:32 = mem32[rec + PciRawRec.bdf]
                             a1 = 0x04
                             invoke pci_cfg_write32
+
+                            // Destroy isolated hardware IOMMU domain (after detaching any still-open DmaBuf records!)
+                            a3:32 = mem32[rec + PciRawRec.iommu_dom_id]
+                            if a3:32 ~= 0 then
+                                a1 = 1
+                                while a1 <u MAX_DMABUFS do
+                                    t0 := a1
+                                    invoke dmabuf_slot
+                                    t1:32 = mem32[t0 + DmaBufRec.in_use]
+                                    if t1:32 ~= 0 then
+                                        t1:32 = mem32[t0 + DmaBufRec.iommu_dom_id]
+                                        if t1:32 == a3:32 then
+                                            t1 = 0
+                                            mem32[t0 + DmaBufRec.iommu_dom_id] = t1:32
+                                            mem64[t0 + DmaBufRec.iova_base] = t1
+                                        end
+                                    end
+                                    a1 += 1
+                                end
+                                a0 := a3
+                                invoke iommu.iommu_domain_destroy
+                                t0 = 0
+                                mem32[rec + PciRawRec.iommu_dom_id] = t0:32
+                            end
 
                             // Unmask shared GIC SPI if this dead raw session left it masked
                             t0:32 = mem32[rec + PciRawRec.irq_masked]
@@ -2036,6 +2068,21 @@ region text
                             t0 = 1
                             mem32[rec + PciRawRec.irq_is_level] = t0:32
                         end
+                    end
+                end
+
+                // 3b. Allocate dedicated hardware IOMMU domain for this PCIe endpoint when IOMMU is active!
+                invoke iommu.iommu_is_active
+                if r0 ~= 0 then
+                    t0:32 = mem32[rec + PciRawRec.iommu_dom_id]
+                    if t0:32 == 0 then
+                        a0 := bdf
+                        invoke iommu.iommu_domain_alloc
+                        if r1 ~= err.OK then
+                            r0 = 0
+                            goto .done
+                        end
+                        mem32[rec + PciRawRec.iommu_dom_id] = r0:32
                     end
                 end
 
@@ -2588,25 +2635,28 @@ region text
                 a1 = VIRTIO_ST_ACK | VIRTIO_ST_DRIVER
                 invoke mmio.mmio_write8
 
-                // 3. Negotiate VIRTIO_F_VERSION_1 (feature word 1, bit 0) + low word 0 features
+                // 3. Negotiate VIRTIO_F_VERSION_1 (bit 32) + VIRTIO_F_ACCESS_PLATFORM (bit 33 if offered) + low word 0 features
                 a0 := cap_off
                 a1 = 1
                 invoke mmio.mmio_write32                // device_feature_select = 1
                 a0 = cap_off
                 a0 += 0x04
                 invoke mmio.mmio_read32                 // device_feature
-                r0 &= 1
-                if r0 == 0 then
+                t0 = r0
+                t0 &= 1
+                if t0 == 0 then
                     goto .fail
                 end
+                t1 = r0
+                t1 &= 3                                 // VERSION_1 | (ACCESS_PLATFORM if offered)
                 a0 = cap_off
                 a0 += 0x08
                 a1 = 1
                 invoke mmio.mmio_write32                // driver_feature_select = 1
                 a0 = cap_off
                 a0 += 0x0c
-                a1 = 1
-                invoke mmio.mmio_write32                // driver_feature = VERSION_1
+                a1 := t1
+                invoke mmio.mmio_write32                // driver_feature = VERSION_1 [| ACCESS_PLATFORM]
 
                 a0 := cap_off
                 a1 = 0
@@ -4178,13 +4228,13 @@ region text
             ret
         end
 
-    // dmabuf_unpin_all_locked(arg0=DmaBufRec*, arg1=is_quarantine, cpu) — unpins or quarantines all pages in DmaBufRec
+    // dmabuf_unpin_all_locked(arg0=DmaBufRec*, arg1=is_quarantine, cpu) — unmaps IOVA + flushes IOTLB, then unpins/quarantines PMM frames
     align 4
     contract dmabuf_unpin_all_locked
         inputs    abi.arg0, abi.arg1, cpu
         outputs   none
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, abi.t1, flags
-        stack_max 176
+        stack_max 192
         stack_net 0
     end
     dmabuf_unpin_all_locked:
@@ -4195,6 +4245,29 @@ region text
                 rec = a0
                 quar = a1
                 np:32 = mem32[rec + DmaBufRec.num_pages]
+
+                // 1. Unmap all IOVA pages + synchronous hardware IOTLB flush BEFORE releasing or quarantining PMM frames!
+                t0:32 = mem32[rec + DmaBufRec.iommu_dom_id]
+                if t0:32 ~= 0 then
+                    t1 = mem64[rec + DmaBufRec.iova_base]
+                    if t1 ~= 0 then
+                        pi = 0
+                        while pi <u np do
+                            a0:32 = mem32[rec + DmaBufRec.iommu_dom_id]
+                            a1 = mem64[rec + DmaBufRec.iova_base]
+                            t0 = pi
+                            t0 <<= typ.PAGE_SHIFT
+                            a1 += t0
+                            invoke iommu.iommu_domain_unmap
+                            pi += 1
+                        end
+                    end
+                    t0 = 0
+                    mem32[rec + DmaBufRec.iommu_dom_id] = t0:32
+                    mem64[rec + DmaBufRec.iova_base] = t0
+                end
+
+                // 2. Unpin or quarantine all backing PMM frames
                 pi = 0
                 while pi <u np do
                     t0 = mem64[rec + DmaBufRec.pages_pa_va]
@@ -5267,7 +5340,7 @@ region text
         do
             let in_vh @ abi.arg0, in_off @ abi.arg1, in_len @ abi.arg2, in_dir @ abi.arg3, in_dh @ abi.arg4
             let vidx @ abi.s0, didx @ abi.s1, np @ abi.s2, st_p @ abi.s3, pva @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
             if in_len == 0 then
                 goto .early_inval
@@ -5288,7 +5361,7 @@ region text
                 ret
             end
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(dir_s: u64, dh_s: u64, len_s: u64, saved: u64, slot_s: u64, pidx_s: u64, pin_i: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(dir_s: u64, dh_s: u64, len_s: u64, saved: u64, slot_s: u64, pidx_s: u64, pin_i: u64, dom_s: u64, iova_s: u64), align 16
                 mem64[stack + frame.dir_s] = in_dir
                 mem64[stack + frame.dh_s] = in_dh
                 mem64[stack + frame.len_s] = in_len
@@ -5425,6 +5498,82 @@ region text
                     mem64[stack + frame.pin_i] = t0
                 end
 
+                // Map pinned pages into PCIe endpoint's hardware IOMMU domain at non-identity IOVA (>= 0x1000_0000) if active!
+                t0 = 0
+                mem64[stack + frame.dom_s] = t0
+                mem64[stack + frame.iova_s] = t0
+                invoke iommu.iommu_is_active
+                if r0 ~= 0 then
+                    t0 := didx
+                    invoke dev_slot
+                    t1:32 = mem32[t0 + lt.DevRec.kind]
+                    if t1:32 == devt.DEV_KIND_PCI_RAW then
+                        t0:32 = mem32[t0 + lt.DevRec.backend]
+                        invoke pci_raw_slot
+                        t1:32 = mem32[t0 + PciRawRec.iommu_dom_id]
+                        if t1:32 ~= 0 then
+                            mem64[stack + frame.dom_s] = t1
+                            a0 := t1
+                            a1 := np
+                            invoke iommu.iommu_domain_alloc_iova
+                            if r1 ~= err.OK then
+                                mem64[stack + frame.slot_s] = r1
+                                goto .rollback_pins
+                            end
+                            mem64[stack + frame.iova_s] = r0
+                            t0 = 0
+                            mem64[stack + frame.pin_i] = t0
+                            while t0 <u np do
+                                a0 = mem64[stack + frame.dom_s]
+                                a1 = mem64[stack + frame.iova_s]
+                                t1 = t0
+                                t1 <<= typ.PAGE_SHIFT
+                                a1 += t1
+                                t1 = st_p
+                                t1 += t0
+                                a2 = mem64[pva + t1 * 8]
+                                a3 = mem64[stack + frame.dir_s]
+                                invoke iommu.iommu_domain_map
+                                if r0 ~= err.OK then
+                                    mem64[stack + frame.slot_s] = r0
+                                    t0 = mem64[stack + frame.pin_i]
+                                    while t0 ~= 0 do
+                                        t0 -= 1
+                                        mem64[stack + frame.pin_i] = t0
+                                        a0 = mem64[stack + frame.dom_s]
+                                        a1 = mem64[stack + frame.iova_s]
+                                        t1 = t0
+                                        t1 <<= typ.PAGE_SHIFT
+                                        a1 += t1
+                                        invoke iommu.iommu_domain_unmap
+                                        t0 = mem64[stack + frame.pin_i]
+                                    end
+                                    goto .rollback_pins
+                                end
+                                t0 = mem64[stack + frame.pin_i]
+                                t0 += 1
+                                mem64[stack + frame.pin_i] = t0
+                            end
+                        end
+                    end
+                end
+                goto .publish_dma
+
+            .rollback_pins:
+                t0 := np
+                mem64[stack + frame.pin_i] = t0
+                while t0 ~= 0 do
+                    t0 -= 1
+                    mem64[stack + frame.pin_i] = t0
+                    t1 = st_p
+                    t1 += t0
+                    a0 = mem64[pva + t1 * 8]
+                    invoke pmm.pmm_unpin_frame
+                    t0 = mem64[stack + frame.pin_i]
+                end
+                goto .rel_err
+
+            .publish_dma:
                 // Publish DmaBufRec
                 t0 = mem64[stack + frame.slot_s]
                 invoke dmabuf_slot
@@ -5447,6 +5596,10 @@ region text
                 mem64[t0 + DmaBufRec.pages_pa_va] = pva
                 t1 = mem64[pva + st_p * 8]
                 mem64[t0 + DmaBufRec.first_pa] = t1
+                t1 = mem64[stack + frame.dom_s]
+                mem32[t0 + DmaBufRec.iommu_dom_id] = t1:32
+                t1 = mem64[stack + frame.iova_s]
+                mem64[t0 + DmaBufRec.iova_base] = t1
 
                 a0 = mem64[stack + frame.saved]
                 invoke dev_lock_release
@@ -6413,10 +6566,18 @@ end
                                             t1 = err.ERR_RANGE
                                             mem64[stack + frame.res_e] = t1
                                         else
-                                            a0 = mem64[a3 + DmaBufRec.start_page]
-                                            a0 += ca1
-                                            a1 = mem64[a3 + DmaBufRec.pages_pa_va]
-                                            a2 = mem64[a1 + a0 * 8]
+                                            // Return hardware IOMMU non-identity IOVA when mapped; else identity host PA
+                                            a2 = mem64[a3 + DmaBufRec.iova_base]
+                                            if a2 ~= 0 then
+                                                a0 = ca1
+                                                a0 <<= typ.PAGE_SHIFT
+                                                a2 += a0
+                                            else
+                                                a0 = mem64[a3 + DmaBufRec.start_page]
+                                                a0 += ca1
+                                                a1 = mem64[a3 + DmaBufRec.pages_pa_va]
+                                                a2 = mem64[a1 + a0 * 8]
+                                            end
                                             mem64[stack + frame.res_v] = a2
                                             goto .rel_ok
                                         end
@@ -7513,18 +7674,21 @@ end
                 a0 = cva
                 a0 += 0x04
                 invoke mmio.mmio_read32
-                r0 &= 1
-                if r0 == 0 then
+                t0 = r0
+                t0 &= 1
+                if t0 == 0 then
                     r0 = err.ERR_DEVICE_LOST
                     goto .done
                 end
+                t1 = r0
+                t1 &= 3                                 // VERSION_1 | (ACCESS_PLATFORM if offered)
                 a0 = cva
                 a0 += 0x08
                 a1 = 1
                 invoke mmio.mmio_write32
                 a0 = cva
                 a0 += 0x0c
-                a1 = 1
+                a1 := t1
                 invoke mmio.mmio_write32
 
                 a0 := cva
@@ -8009,6 +8173,13 @@ end
                 // 4. Clean post-reset VirtIO re-initialization (skip for DEV_KIND_PCI_RAW: userspace owns re-init!)
                 t0:32 = mem32[dr + lt.DevRec.kind]
                 if t0:32 == devt.DEV_KIND_PCI_RAW then
+                    // Flush device's hardware IOMMU domain IOTLB if attached so no stale translation survives reset
+                    t0:32 = mem32[dr + lt.DevRec.backend]
+                    invoke pci_raw_slot
+                    a0:32 = mem32[t0 + PciRawRec.iommu_dom_id]
+                    if a0:32 ~= 0 then
+                        invoke iommu.iommu_domain_flush
+                    end
                     r0 = err.OK
                     goto .done
                 end
@@ -9187,6 +9358,483 @@ end
                     invoke core.core_sys_handle_close
                 end
                 invoke core.core_reap_step
+            .done:
+                r0 := res
+            end
+            ret
+        end
+
+    // dev_test_iommu_virtio_rng_dma(cpu) -> ret0=OK or negative failure code
+    // Wave D1 live hardware IOMMU proof: claims VirtIO-Rng via DEV_KIND_PCI_RAW, verifies non-identity
+    // IOVA (>= 0x1000_0000, iova != host_pa), drives real VirtIO-Rng DMA using ONLY non-identity IOVAs,
+    // reads 32 bytes of real hardware entropy, unmaps IOVA + flushes IOTLB, destroys domain, & checks 0 faults!
+    align 4
+    contract dev_test_iommu_virtio_rng_dma
+        inputs    cpu
+        outputs   abi.ret0
+        clobbers  abi.volatile_gp, flags
+        stack_max 1760
+        stack_net 0
+    end
+    dev_test_iommu_virtio_rng_dma:
+        do
+            let dev_h @ abi.s0, anon_vmo @ abi.s1, dma_h @ abi.s2, cva @ abi.s3, res @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(env: u64[3], ord: u64, nva: u64, nmult: u64, iova0: u64, iova1: u64, pa0: u64, pa1: u64, ent0: u64), align 16
+                dev_h = 0
+                anon_vmo = 0
+                dma_h = 0
+                cva = 0
+                res = err.OK
+
+                invoke iommu.iommu_is_active
+                if r0 == 0 then
+                    res = -701
+                    goto .done
+                end
+
+                addr_stack @a0, frame.env
+                invoke core.core_test_setup_pid1_env
+                if r0 ~= err.OK then
+                    res = -702
+                    goto .done
+                end
+
+                // 1. Locate VirtIO-Rng PCIe endpoint (modern 0x1044 or legacy 0x1005)
+                addr @t0, pci_raw_count
+                a2:32 = mem32[t0]
+                if a2:32 == 0 then
+                    res = -703
+                    goto .done
+                end
+                movi @t1, 0xffffffff
+                mem64[stack + frame.ord] = t1
+                a0 = 0
+                while a0 <u a2 do
+                    t0 := a0
+                    invoke pci_raw_slot
+                    a1:32 = mem32[t0 + PciRawRec.vendor_dev]
+                    movi @t1, (PCI_DEV_RNG_MODERN << 16) | PCI_VENDOR_VIRTIO
+                    if a1:32 == t1:32 then
+                        mem64[stack + frame.ord] = a0
+                        goto .found_rng
+                    end
+                    movi @t1, (PCI_DEV_RNG_LEGACY << 16) | PCI_VENDOR_VIRTIO
+                    if a1:32 == t1:32 then
+                        mem64[stack + frame.ord] = a0
+                        goto .found_rng
+                    end
+                    a0 += 1
+                end
+                res = -704
+                goto .done
+
+            .found_rng:
+                // Fetch mapped VirtIO COMMON_CFG + NOTIFY_CFG VAs from kernel_didx before claiming raw
+                t0 = mem64[stack + frame.ord]
+                invoke pci_raw_slot
+                t0:32 = mem32[t0 + PciRawRec.kernel_didx]
+                if t0:32 == 0 then
+                    res = -705
+                    goto .done
+                end
+                invoke dev_slot
+                cva = mem64[t0 + lt.DevRec.common_va]
+                a0 = mem64[t0 + lt.DevRec.notify_va]
+                mem64[stack + frame.nva] = a0
+                a0:32 = mem32[t0 + lt.DevRec.notify_mult]
+                mem64[stack + frame.nmult] = a0
+                if cva == 0 then
+                    res = -706
+                    goto .done
+                end
+                t0 = mem64[stack + frame.nva]
+                if t0 == 0 then
+                    res = -707
+                    goto .done
+                end
+
+                // 2. Open DEV_KIND_PCI_RAW handle & claim exclusive ownership (allocates isolated IOMMU domain!)
+                a0 = devt.DEV_KIND_PCI_RAW
+                a1 = mem64[stack + frame.ord]
+                invoke dev_sys_open
+                if r1 ~= err.OK then
+                    res = -708
+                    goto .done
+                end
+                dev_h := r0
+
+                a0 := dev_h
+                a1 = devt.DEV_OP_PCI_CLAIM_RAW
+                a2 = 0
+                a3 = 0
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -709
+                    goto .cleanup
+                end
+
+                // 3. Create 2-page anon VMO (Page 0 = VirtQueue ring, Page 1 = 32-byte RNG output) & pin as DmaBuf
+                addr_stack @t0, frame.env
+                a0 = mem64[t0 + 0]                      // job_h
+                a1 = 8192
+                a2 = 0
+                invoke core.core_sys_vmo_create
+                if r1 ~= err.OK then
+                    res = -710
+                    goto .cleanup
+                end
+                anon_vmo := r0
+
+                // Inspect backing host PAs (pa0, pa1) to prove IOVA != host_pa!
+                a0 := anon_vmo
+                a1 = typ.OBJ_VMOBJ
+                a2 = typ.RIGHT_READ
+                invoke core.core_handle_resolve_cur
+                if r1 ~= err.OK then
+                    res = -711
+                    goto .cleanup
+                end
+                a0 := r0
+                invoke core.core_vmo_inspect
+                if r0 == 0 then
+                    res = -712
+                    goto .cleanup
+                end
+                t0 = mem64[r0 + 0]
+                mem64[stack + frame.pa0] = t0
+                t0 = mem64[r0 + 8]
+                mem64[stack + frame.pa1] = t0
+
+                // Pin & map VMO into VirtIO-Rng's hardware IOMMU domain
+                a0 := anon_vmo
+                a1 = 0
+                a2 = 8192
+                a3 = devt.DMA_DIR_BIDIR
+                a4 := dev_h
+                invoke dev_sys_dmabuf_create
+                if r1 ~= err.OK then
+                    res = -713
+                    goto .cleanup
+                end
+                dma_h := r0
+
+                // 4. Query DEV_OP_DMABUF_IOVA(0) and (1) and assert STRICT non-identity IOVAs (>= 0x1000_0000)!
+                a0 := dev_h
+                a1 = devt.DEV_OP_DMABUF_IOVA
+                a2 := dma_h
+                a3 = 0
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -714
+                    goto .cleanup
+                end
+                mem64[stack + frame.iova0] = r0
+                movi @t0, iommu.IOMMU_IOVA_BASE
+                if r0 <u t0 then
+                    res = -715
+                    goto .cleanup
+                end
+                t0 = mem64[stack + frame.pa0]
+                if r0 == t0 then
+                    res = -716
+                    goto .cleanup
+                end
+
+                a0 := dev_h
+                a1 = devt.DEV_OP_DMABUF_IOVA
+                a2 := dma_h
+                a3 = 1
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -717
+                    goto .cleanup
+                end
+                mem64[stack + frame.iova1] = r0
+                t0 = mem64[stack + frame.iova0]
+                movi @t1, typ.PAGE_SIZE
+                t0 += t1
+                if r0 ~= t0 then
+                    res = -718
+                    goto .cleanup
+                end
+                t0 = mem64[stack + frame.pa1]
+                if r0 == t0 then
+                    res = -719
+                    goto .cleanup
+                end
+
+                // 5. Re-enable PCI MEMORY_SPACE | BUS_MASTER | INTX_DISABLE (0x0406) via mediated CFG_WRITE
+                a0 := dev_h
+                a1 = devt.DEV_OP_PCI_CFG_WRITE
+                movi @a2, 0x0000040600000004
+                a3 = 0
+                invoke dev_sys_control
+                if r1 ~= err.OK then
+                    res = -720
+                    goto .cleanup
+                end
+
+                // 6. Drive real Modern VirtIO 1.x initialization on VirtIO-Rng using ONLY non-identity IOVAs!
+                a0 = cva
+                a0 += 0x14                              // device_status = 0 (reset)
+                a1 = 0
+                invoke mmio.mmio_write8
+                a2 = 10000
+                while a2 ~= 0 do
+                    a0 = cva
+                    a0 += 0x14
+                    invoke mmio.mmio_read8
+                    if r0 == 0 then
+                        break
+                    end
+                    a2 -= 1
+                end
+
+                a0 = cva
+                a0 += 0x14
+                a1 = VIRTIO_ST_ACK | VIRTIO_ST_DRIVER
+                invoke mmio.mmio_write8
+
+                // Negotiate VIRTIO_F_VERSION_1 | VIRTIO_F_ACCESS_PLATFORM (word 1 bits 0..1)
+                a0 := cva
+                a1 = 1
+                invoke mmio.mmio_write32
+                a0 = cva
+                a0 += 0x04
+                invoke mmio.mmio_read32
+                t0 = r0
+                t0 &= 1
+                if t0 == 0 then
+                    res = -721
+                    goto .cleanup
+                end
+                t1 = r0
+                t1 &= 3
+                a0 = cva
+                a0 += 0x08
+                a1 = 1
+                invoke mmio.mmio_write32
+                a0 = cva
+                a0 += 0x0c
+                a1 := t1
+                invoke mmio.mmio_write32
+
+                a0 = cva
+                a0 += 0x08
+                a1 = 0
+                invoke mmio.mmio_write32
+                a0 = cva
+                a0 += 0x0c
+                a1 = 0
+                invoke mmio.mmio_write32
+
+                a0 = cva
+                a0 += 0x14
+                a1 = VIRTIO_ST_ACK | VIRTIO_ST_DRIVER | VIRTIO_ST_FEATURES_OK
+                invoke mmio.mmio_write8
+                a0 = cva
+                a0 += 0x14
+                invoke mmio.mmio_read8
+                r0 &= VIRTIO_ST_FEATURES_OK
+                if r0 == 0 then
+                    res = -722
+                    goto .cleanup
+                end
+
+                // Program Queue 0 exclusively with NON-IDENTITY IOVA addresses (iova0 + 0x000/0x400/0x800)!
+                a0 = cva
+                a0 += 0x16                              // queue_select = 0
+                a1 = 0
+                invoke mmio.mmio_write16
+
+                a0 = cva
+                a0 += 0x18                              // read max queue_size & clamp to <= 8
+                invoke mmio.mmio_read16
+                if r0 == 0 then
+                    res = -722
+                    goto .cleanup
+                end
+                a1 := r0
+                if a1 >u 8 then
+                    a1 = 8
+                end
+                a0 = cva
+                a0 += 0x18
+                invoke mmio.mmio_write16
+
+                a0 := cva
+                a1 = 0x20                               // queue_desc = iova0
+                a2 = mem64[stack + frame.iova0]
+                invoke virtio_write_qaddr
+
+                a0 := cva
+                a1 = 0x28                               // queue_driver (avail) = iova0 + 0x400
+                a2 = mem64[stack + frame.iova0]
+                a2 += 0x400
+                invoke virtio_write_qaddr
+
+                a0 := cva
+                a1 = 0x30                               // queue_device (used) = iova0 + 0x800
+                a2 = mem64[stack + frame.iova0]
+                a2 += 0x800
+                invoke virtio_write_qaddr
+
+                a0 = cva
+                a0 += 0x1e                              // queue_notify_off
+                invoke mmio.mmio_read16
+                t0 = mem64[stack + frame.nmult]
+                r0 *= t0
+                t0 = mem64[stack + frame.nva]
+                t0 += r0
+                mem64[stack + frame.nva] = t0           // exact Q0 doorbell VA
+
+                a0 = cva
+                a0 += 0x1c                              // queue_enable = 1
+                a1 = 1
+                invoke mmio.mmio_write16
+
+                a0 = cva
+                a0 += 0x14                              // DRIVER_OK
+                a1 = VIRTIO_ST_ACK | VIRTIO_ST_DRIVER | VIRTIO_ST_FEATURES_OK | VIRTIO_ST_DRIVER_OK
+                invoke mmio.mmio_write8
+
+                // 7. Submit 32-byte VirtIO-Rng entropy read pointing to NON-IDENTITY IOVA iova1!
+                movi @t0, typ.RUBY_HHDM_BASE
+                a0 = mem64[stack + frame.pa0]
+                a0 += t0                                // ring_va
+                a1 = mem64[stack + frame.iova1]
+                mem64[a0 + 0] = a1                      // desc[0].addr = iova1 (NON-IDENTITY!)
+                t1 = 32
+                mem32[a0 + 8] = t1:32                   // desc[0].len = 32
+                t1 = VIRTQ_DESC_F_WRITE
+                mem16[a0 + 12] = t1                     // desc[0].flags = DEVICE_WRITE
+                t1 = 0
+                mem16[a0 + 14] = t1                     // desc[0].next = 0
+                mem16[a0 + 0x400] = t1                  // avail.flags = 0
+                mem16[a0 + 0x404] = t1                  // avail.ring[0] = desc 0
+                // Sync ring page & output page to PoC before bumping avail.idx
+                a1 = typ.PAGE_SIZE
+                a2 = 1
+                invoke mmio.dma_cache_sync
+                movi @t0, typ.RUBY_HHDM_BASE
+                a0 = mem64[stack + frame.pa1]
+                a0 += t0
+                a1 = typ.PAGE_SIZE
+                a2 = 1
+                invoke mmio.dma_cache_sync
+
+                movi @t0, typ.RUBY_HHDM_BASE
+                a0 = mem64[stack + frame.pa0]
+                a0 += t0
+                t1 = 1
+                mem16[a0 + 0x402] = t1                  // avail.idx = 1
+                a0 += 0x400
+                a1 = 64
+                a2 = 1
+                invoke mmio.dma_cache_sync
+
+                // Kick VirtIO-Rng Q0 doorbell!
+                a0 = mem64[stack + frame.nva]
+                a1 = 0
+                invoke mmio.mmio_write16
+
+                // Poll used.idx == 1 with cache invalidation for ARM64 non-coherent DMA
+                movi @a3, 2000000
+                while a3 ~= 0 do
+                    movi @t0, typ.RUBY_HHDM_BASE
+                    a0 = mem64[stack + frame.pa0]
+                    a0 += t0
+                    a0 += 0x800
+                    a1 = 64
+                    a2 = 2                              // FOR_CPU (clean+invalidate)
+                    invoke mmio.dma_cache_sync
+                    movi @t0, typ.RUBY_HHDM_BASE
+                    a0 = mem64[stack + frame.pa0]
+                    a0 += t0
+                    t1 = mem16[a0 + 0x802]              // used.idx
+                    if t1 ~= 0 then
+                        break
+                    end
+                    invoke atom.spin_hint
+                    a3 -= 1
+                end
+                if a3 == 0 then
+                    res = -723
+                    goto .stop_dev
+                end
+
+                // Invalidate output page & verify 32 bytes of real non-zero hardware entropy!
+                movi @t0, typ.RUBY_HHDM_BASE
+                a0 = mem64[stack + frame.pa1]
+                a0 += t0
+                a1 = 64
+                a2 = 2
+                invoke mmio.dma_cache_sync
+
+                movi @t0, typ.RUBY_HHDM_BASE
+                a0 = mem64[stack + frame.pa1]
+                a0 += t0
+                t1 = mem64[a0 + 0]
+                mem64[stack + frame.ent0] = t1
+                a1 = mem64[a0 + 8]
+                t1 |= a1
+                a1 = mem64[a0 + 16]
+                t1 |= a1
+                a1 = mem64[a0 + 24]
+                t1 |= a1
+                if t1 == 0 then
+                    res = -724
+                    goto .stop_dev
+                end
+
+                // Log non-identity DMA proof telemetry
+                addr @a0, str_iommu_rng
+                invoke serial.write_cstr
+                a0 = mem64[stack + frame.iova1]
+                invoke serial.write_hex64
+                addr @a0, str_iommu_pa
+                invoke serial.write_cstr
+                a0 = mem64[stack + frame.pa1]
+                invoke serial.write_hex64
+                addr @a0, str_iommu_ent
+                invoke serial.write_cstr
+                a0 = mem64[stack + frame.ent0]
+                invoke serial.write_hex64
+                addr @a0, str_iommu_nl
+                invoke serial.write_cstr
+
+            .stop_dev:
+                // Halt VirtIO-Rng cleanly before unmapping IOVA & destroying domain
+                a0 = cva
+                a0 += 0x14
+                a1 = 0
+                invoke mmio.mmio_write8
+
+            .cleanup:
+                if dma_h ~= 0 then
+                    a0 := dma_h
+                    invoke core.core_sys_handle_close
+                end
+                if anon_vmo ~= 0 then
+                    a0 := anon_vmo
+                    invoke core.core_sys_handle_close
+                end
+                if dev_h ~= 0 then
+                    a0 := dev_h
+                    invoke core.core_sys_handle_close
+                end
+                invoke core.core_reap_step
+
+                // Verify zero hardware IOMMU faults throughout entire non-identity DMA lifecycle!
+                if res == err.OK then
+                    invoke iommu.iommu_get_fault_count
+                    if r0 ~= 0 then
+                        res = -725
+                    end
+                end
             .done:
                 r0 := res
             end

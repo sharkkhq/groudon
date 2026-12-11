@@ -88,6 +88,12 @@ DRV_BLK_X64      := $(BUILD_DIR)/x64/virtio-blk.exe
 DRV_BLK_ARM64    := $(BUILD_DIR)/arm64/virtio-blk.exe
 DRV_NET_X64      := $(BUILD_DIR)/x64/virtio-net.exe
 DRV_NET_ARM64    := $(BUILD_DIR)/arm64/virtio-net.exe
+DRV_NVME_X64     := $(BUILD_DIR)/x64/nvme.exe
+DRV_NVME_ARM64   := $(BUILD_DIR)/arm64/nvme.exe
+DRV_E1000E_X64   := $(BUILD_DIR)/x64/e1000e.exe
+DRV_E1000E_ARM64 := $(BUILD_DIR)/arm64/e1000e.exe
+DRV_XHCI_X64     := $(BUILD_DIR)/x64/xhci.exe
+DRV_XHCI_ARM64   := $(BUILD_DIR)/arm64/xhci.exe
 GCHECK_TOOL      := $(BUILD_DIR)/gcheck
 PORYGON_X64      := $(BUILD_DIR)/x64/porygon.exe
 PORYGON_ARM64    := $(BUILD_DIR)/arm64/porygon.exe
@@ -162,7 +168,7 @@ export KYOGRE HYDRO OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM6
 
 KAHLUA_SENTINEL  := user/kahlua/kahlua/kahlua_lib.asm
 
-.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-pack test-gcheck test-signer test-drivers test-live-update test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
+.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-pack test-gcheck test-signer test-drivers test-baremetal-drivers test-iommu test-live-update test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
 
 all: kernel direct uefi initrd $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64)
 
@@ -229,7 +235,7 @@ define BUILD_USER_ARM64
 	$(KYOGRE) build --emit exe --target aapcs64 --prune -o $@ $<
 endef
 
-user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(PACK_X64) $(PACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(UPDATE_X64) $(UPDATE_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(DRV_RNG_X64) $(DRV_RNG_ARM64) $(DRV_BLK_X64) $(DRV_BLK_ARM64) $(DRV_NET_X64) $(DRV_NET_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
+user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(PACK_X64) $(PACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(UPDATE_X64) $(UPDATE_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(DRV_RNG_X64) $(DRV_RNG_ARM64) $(DRV_BLK_X64) $(DRV_BLK_ARM64) $(DRV_NET_X64) $(DRV_NET_ARM64) $(DRV_NVME_X64) $(DRV_NVME_ARM64) $(DRV_E1000E_X64) $(DRV_E1000E_ARM64) $(DRV_XHCI_X64) $(DRV_XHCI_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
 
 # ---- Userspace Hydro -> Portable Kyogre .asm Modules ----
 user/network/tcp_core.asm: user/network/tcp_core.hydro
@@ -486,6 +492,30 @@ $(DRV_NET_X64): user/drivers/virtio_net/virtio_net.asm user/lib/driver.asm user/
 	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
 
 $(DRV_NET_ARM64): user/drivers/virtio_net/virtio_net.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_ARM64)
+	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+
+$(DRV_NVME_X64): user/drivers/nvme/nvme.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_X64)
+	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+
+$(DRV_NVME_ARM64): user/drivers/nvme/nvme.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_ARM64)
+	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+
+$(DRV_E1000E_X64): user/drivers/e1000e/e1000e.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_X64)
+	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+
+$(DRV_E1000E_ARM64): user/drivers/e1000e/e1000e.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_ARM64)
+	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+
+$(DRV_XHCI_X64): user/drivers/xhci/xhci.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_X64)
+	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+
+$(DRV_XHCI_ARM64): user/drivers/xhci/xhci.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
 	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
 
@@ -978,6 +1008,23 @@ test-drivers: check direct $(DRV_RNG_X64) $(DRV_RNG_ARM64) $(DRV_BLK_X64) $(DRV_
 		$(PYTHON) tools/ci/test_drivers_e2e.py --arch x86_64; \
 	fi
 
+test-baremetal-drivers: check direct $(DRV_NVME_X64) $(DRV_NVME_ARM64) $(DRV_E1000E_X64) $(DRV_E1000E_ARM64) $(DRV_XHCI_X64) $(DRV_XHCI_ARM64) $(PACK_TOOL) $(GCHECK_TOOL)
+	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
+		$(PYTHON) tools/ci/test_baremetal_drivers_e2e.py --arch both; \
+	else \
+		$(PYTHON) tools/ci/test_baremetal_drivers_e2e.py --arch x86_64; \
+	fi
+
+test-iommu: check direct
+	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 2 --mem 256M --iommu --rng --timeout 15 \
+		--append=--ktest=iommu --expect "[KTEST-RESULT] PASS passed=10 failed=0"
+	$(PYTHON) tools/ci/run_qemu.py --arch x86_64 --image $(PVH_X64) --smp 2 --mem 256M --iommu --iommu-aw 39 --rng --timeout 15 \
+		--append=--ktest=iommu --expect "[KTEST-RESULT] PASS passed=10 failed=0"
+	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
+		$(PYTHON) tools/ci/run_qemu.py --arch aarch64 --image $(IMG_ARM64) --cpu max --smp 2 --mem 256M --iommu --rng --timeout 15 \
+			--append=--ktest=iommu --expect "[KTEST-RESULT] PASS passed=10 failed=0"; \
+	fi
+
 test-live-update: check direct user initrd $(GFS_TOOL) $(PACK_TOOL)
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
 		$(PYTHON) tools/ci/test_live_update_e2e.py --arch both; \
@@ -1013,6 +1060,7 @@ define MKGFS_DISK_RECIPE
 		--seed-ro System/Commands/hello.exe=$(1) System/Commands/info.exe=$(2) System/Commands/lua.exe=$(3) \
 			System/Commands/glyf.exe=$(6) System/Commands/gimg.exe=$(7) System/Commands/vex.exe=$(8) System/Commands/pack.exe=$(9) System/Commands/gfs.exe=$(10) System/Commands/update.exe=$(14) \
 			System/Drivers/virtio-rng.exe=$(15) System/Drivers/virtio-blk.exe=$(16) System/Drivers/virtio-net.exe=$(17) \
+			System/Drivers/nvme.exe=$(18) System/Drivers/e1000e.exe=$(19) System/Drivers/xhci.exe=$(20) \
 			System/Toolchain/sapphire.exe=$(11) System/Toolchain/hydro.exe=$(12) System/Toolchain/signer.exe=$(13) \
 			System/Fonts/default.glyf=assets/emerald/fonts/fonts.glyf \
 			System/Fonts/RobotoMono-Regular.ttf=assets/emerald/fonts/RobotoMono-Regular.ttf \
@@ -1028,11 +1076,11 @@ define MKGFS_DISK_RECIPE
 			Applications/ImageViewer.app=user/apps/viewer
 endef
 
-$(DISK_IMG_X64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_X64) $(INFO_X64) $(LUA_X64) $(GLYF_X64) $(GIMG_X64) $(VEX_X64) $(PACK_X64) $(GFS_X64) $(UPDATE_X64) $(SAPPHIRE_X64) $(HYDRO_X64) $(SIGNER_X64) $(DRV_RNG_X64) $(DRV_BLK_X64) $(DRV_NET_X64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_X64) $(CODE_APP_X64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
-	$(call MKGFS_DISK_RECIPE,$(HELLO_X64),$(INFO_X64),$(LUA_X64),$(BUILD_DIR)/stage/x64/Terminal.app,$(BUILD_DIR)/stage/x64/Code.app,$(GLYF_X64),$(GIMG_X64),$(VEX_X64),$(PACK_X64),$(GFS_X64),$(SAPPHIRE_X64),$(HYDRO_X64),$(SIGNER_X64),$(UPDATE_X64),$(DRV_RNG_X64),$(DRV_BLK_X64),$(DRV_NET_X64))
+$(DISK_IMG_X64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_X64) $(INFO_X64) $(LUA_X64) $(GLYF_X64) $(GIMG_X64) $(VEX_X64) $(PACK_X64) $(GFS_X64) $(UPDATE_X64) $(SAPPHIRE_X64) $(HYDRO_X64) $(SIGNER_X64) $(DRV_RNG_X64) $(DRV_BLK_X64) $(DRV_NET_X64) $(DRV_NVME_X64) $(DRV_E1000E_X64) $(DRV_XHCI_X64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_X64) $(CODE_APP_X64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
+	$(call MKGFS_DISK_RECIPE,$(HELLO_X64),$(INFO_X64),$(LUA_X64),$(BUILD_DIR)/stage/x64/Terminal.app,$(BUILD_DIR)/stage/x64/Code.app,$(GLYF_X64),$(GIMG_X64),$(VEX_X64),$(PACK_X64),$(GFS_X64),$(SAPPHIRE_X64),$(HYDRO_X64),$(SIGNER_X64),$(UPDATE_X64),$(DRV_RNG_X64),$(DRV_BLK_X64),$(DRV_NET_X64),$(DRV_NVME_X64),$(DRV_E1000E_X64),$(DRV_XHCI_X64))
 
-$(DISK_IMG_ARM64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_ARM64) $(INFO_ARM64) $(LUA_ARM64) $(GLYF_ARM64) $(GIMG_ARM64) $(VEX_ARM64) $(PACK_ARM64) $(GFS_ARM64) $(UPDATE_ARM64) $(SAPPHIRE_ARM64) $(HYDRO_ARM64) $(SIGNER_ARM64) $(DRV_RNG_ARM64) $(DRV_BLK_ARM64) $(DRV_NET_ARM64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_ARM64) $(CODE_APP_ARM64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
-	$(call MKGFS_DISK_RECIPE,$(HELLO_ARM64),$(INFO_ARM64),$(LUA_ARM64),$(BUILD_DIR)/stage/arm64/Terminal.app,$(BUILD_DIR)/stage/arm64/Code.app,$(GLYF_ARM64),$(GIMG_ARM64),$(VEX_ARM64),$(PACK_ARM64),$(GFS_ARM64),$(SAPPHIRE_ARM64),$(HYDRO_ARM64),$(SIGNER_ARM64),$(UPDATE_ARM64),$(DRV_RNG_ARM64),$(DRV_BLK_ARM64),$(DRV_NET_ARM64))
+$(DISK_IMG_ARM64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_ARM64) $(INFO_ARM64) $(LUA_ARM64) $(GLYF_ARM64) $(GIMG_ARM64) $(VEX_ARM64) $(PACK_ARM64) $(GFS_ARM64) $(UPDATE_ARM64) $(SAPPHIRE_ARM64) $(HYDRO_ARM64) $(SIGNER_ARM64) $(DRV_RNG_ARM64) $(DRV_BLK_ARM64) $(DRV_NET_ARM64) $(DRV_NVME_ARM64) $(DRV_E1000E_ARM64) $(DRV_XHCI_ARM64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_ARM64) $(CODE_APP_ARM64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
+	$(call MKGFS_DISK_RECIPE,$(HELLO_ARM64),$(INFO_ARM64),$(LUA_ARM64),$(BUILD_DIR)/stage/arm64/Terminal.app,$(BUILD_DIR)/stage/arm64/Code.app,$(GLYF_ARM64),$(GIMG_ARM64),$(VEX_ARM64),$(PACK_ARM64),$(GFS_ARM64),$(SAPPHIRE_ARM64),$(HYDRO_ARM64),$(SIGNER_ARM64),$(UPDATE_ARM64),$(DRV_RNG_ARM64),$(DRV_BLK_ARM64),$(DRV_NET_ARM64),$(DRV_NVME_ARM64),$(DRV_E1000E_ARM64),$(DRV_XHCI_ARM64))
 
 _HOST_OS   := $(shell uname -s)
 _HOST_M    := $(shell uname -m)

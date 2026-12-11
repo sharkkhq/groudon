@@ -23,6 +23,7 @@ import "l2/vmm.asm" as vmm
 import "l2/heap.asm" as heap
 import "l2/port_ring_math.asm" as rmath
 import "l3/smp_stress.asm" as smp_core
+import "l3/iommu.asm" as iommu
 import "l3/core.asm" as core
 import "l4/initrd.asm" as initrd
 import "l4/devices.asm" as dev
@@ -32,6 +33,9 @@ import "l4/e1000e.asm" as e1000e
 
 if_arch x86
     bits 64
+    KTEST_IOMMU_EXPECT_KIND = iommu.IOMMU_KIND_VTD
+elseif_arch aarch64
+    KTEST_IOMMU_EXPECT_KIND = iommu.IOMMU_KIND_SMMUV3
 end
 
 // Test case IDs (direct static dispatch preserves 100% whole-program --contracts proofs)
@@ -40,6 +44,7 @@ KTEST_SUITE_SEC           = 10
 KTEST_SUITE_K3            = 11
 KTEST_SUITE_K4            = 12
 KTEST_SUITE_UPDATE        = 13
+KTEST_SUITE_IOMMU         = 14
 
 region rodata
     align 8
@@ -132,6 +137,12 @@ name_update_iommu_mmio:
     byte "update_iommu_probe_and_mmio_vmo", 0
 name_update_pci_raw:
     byte "update_pci_raw_bar_iova_and_irq", 0
+name_iommu_hw_active:
+    byte "iommu_hw_init_and_active", 0
+name_iommu_virtio_rng:
+    byte "iommu_non_identity_virtio_rng_dma", 0
+name_iommu_teardown:
+    byte "iommu_domain_teardown_and_isolation", 0
 str_overseer_gex:
     byte "overseer.exe", 0
 str_m4check_gex:
@@ -254,6 +265,38 @@ region text
                                                     r0 = KTEST_SUITE_UPDATE
                                                     ret
                                                 end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        // Check for "=iommu" (Wave D1 hardware IOMMU VT-d / SMMUv3 suite)
+                        c2 = c1
+                        c2 += 5
+                        if c2 <u clen then
+                            c2 = c1
+                            c2 += 1
+                            c2 = mem8[cmd + c2]
+                            if c2:32 == 'i' then
+                                c2 = c1
+                                c2 += 2
+                                c2 = mem8[cmd + c2]
+                                if c2:32 == 'o' then
+                                    c2 = c1
+                                    c2 += 3
+                                    c2 = mem8[cmd + c2]
+                                    if c2:32 == 'm' then
+                                        c2 = c1
+                                        c2 += 4
+                                        c2 = mem8[cmd + c2]
+                                        if c2:32 == 'm' then
+                                            c2 = c1
+                                            c2 += 5
+                                            c2 = mem8[cmd + c2]
+                                            if c2:32 == 'u' then
+                                                r0 = KTEST_SUITE_IOMMU
+                                                ret
                                             end
                                         end
                                     end
@@ -2115,6 +2158,182 @@ end
             ret
         end
 
+    // test_iommu_hw_active() -> ret0=OK or negative failure code
+    // Verifies architecture-specific hardware IOMMU (1=Intel VT-d on x86_64, 2=ARM SMMUv3 on aarch64) is active with 0 faults.
+    align 4
+    contract test_iommu_hw_active
+        inputs    none
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 96
+        stack_net 0
+    end
+    test_iommu_hw_active:
+        do
+            let r0 @ abi.ret0
+            frame save abi.lr, align 16
+                invoke iommu.iommu_is_active
+                if r0 ~= KTEST_IOMMU_EXPECT_KIND then
+                    r0 = -801
+                    goto .done
+                end
+                invoke iommu.iommu_get_fault_count
+                if r0 ~= 0 then
+                    r0 = -803
+                    goto .done
+                end
+                r0 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // test_iommu_domain_teardown(cpu) -> ret0=OK or negative failure code
+    // Allocates an isolated domain on unused Bus 0 BDF 0x003F, maps 4 pages (RW + RO) at non-identity IOVAs,
+    // unmaps all 4 pages with synchronous IOTLB flush, destroys domain, and verifies 0 PMM pages leaked & 0 faults!
+    align 4
+    contract test_iommu_domain_teardown
+        inputs    cpu
+        outputs   abi.ret0
+        clobbers  abi.volatile_gp, flags
+        stack_max 512
+        stack_net 0
+    end
+    test_iommu_domain_teardown:
+        do
+            let free0 @ abi.s0, dom_id @ abi.s1, iova_base @ abi.s2, i @ abi.s3, res @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(pas: u64[4], free_mid: u64), align 16
+                dom_id = 0
+                res = err.OK
+                i = 0
+                while i <u 4 do
+                    addr_stack @t0, frame.pas
+                    a0 = 0
+                    mem64[t0 + i * 8] = a0
+                    i += 1
+                end
+
+                invoke pmm.pmm_stats
+                free0 := r0
+
+                // Allocate isolated domain on unused Bus 0 BDF 0x003F (bus 0, dev 7, func 7)
+                a0 = 0x003f
+                invoke iommu.iommu_domain_alloc
+                if r1 ~= err.OK then
+                    res = -811
+                    goto .done
+                end
+                dom_id := r0
+
+                // Allocate 4 contiguous non-identity IOVA pages
+                a0 := dom_id
+                a1 = 4
+                invoke iommu.iommu_domain_alloc_iova
+                if r1 ~= err.OK then
+                    res = -812
+                    goto .cleanup
+                end
+                iova_base := r0
+                movi @t0, iommu.IOMMU_IOVA_BASE
+                if iova_base ~= t0 then
+                    res = -813
+                    goto .cleanup
+                end
+
+                // Allocate 4 zeroed host pages & map 2 RW + 2 RO into domain
+                i = 0
+                while i <u 4 do
+                    a0 = 1
+                    invoke pmm.pmm_alloc_zero_page
+                    if r1 ~= err.OK then
+                        res = -814
+                        goto .cleanup
+                    end
+                    addr_stack @t0, frame.pas
+                    mem64[t0 + i * 8] = r0
+                    a2 := r0
+                    a0 := dom_id
+                    a1 = i
+                    a1 <<= typ.PAGE_SHIFT
+                    a1 += iova_base
+                    if i <u 2 then
+                        a3 = iommu.IOMMU_PROT_RW
+                    else
+                        a3 = iommu.IOMMU_PROT_READ
+                    end
+                    invoke iommu.iommu_domain_map
+                    if r0 ~= err.OK then
+                        res = -815
+                        goto .cleanup
+                    end
+                    i += 1
+                end
+
+                // Verify PT pages + 4 data pages were actually allocated from PMM!
+                invoke pmm.pmm_stats
+                mem64[stack + frame.free_mid] = r0
+                if r0 >=u free0 then
+                    res = -816
+                    goto .cleanup
+                end
+
+                // Unmap all 4 pages (synchronous hardware IOTLB invalidation per page)
+                i = 0
+                while i <u 4 do
+                    a0 := dom_id
+                    a1 = i
+                    a1 <<= typ.PAGE_SHIFT
+                    a1 += iova_base
+                    invoke iommu.iommu_domain_unmap
+                    if r0 ~= err.OK then
+                        res = -817
+                        goto .cleanup
+                    end
+                    i += 1
+                end
+
+            .cleanup:
+                if dom_id ~= 0 then
+                    a0 := dom_id
+                    invoke iommu.iommu_domain_destroy
+                    if r0 ~= err.OK then
+                        if res == err.OK then
+                            res = -818
+                        end
+                    end
+                end
+                i = 0
+                while i <u 4 do
+                    addr_stack @t0, frame.pas
+                    a0 = mem64[t0 + i * 8]
+                    if a0 ~= 0 then
+                        a1 = 0
+                        invoke pmm.pmm_free_order
+                    end
+                    i += 1
+                end
+
+                if res == err.OK then
+                    // Verify ALL domain PT pages AND data pages were cleanly reclaimed (0 PMM leak)!
+                    invoke pmm.pmm_stats
+                    if r0 ~= free0 then
+                        res = -819
+                    else
+                        invoke iommu.iommu_get_fault_count
+                        if r0 ~= 0 then
+                            res = -820
+                        end
+                    end
+                end
+            .done:
+                r0 := res
+            end
+            ret
+        end
+
     // ktest_main(arg0=boot_va, arg1=boot_flags) -> noreturn
     align 4
 if_arch aarch64
@@ -2457,6 +2676,27 @@ end
                     invoke dev.dev_test_pci_raw_bar_iova_and_irq
                     a1 := r0
                     addr @a0, name_update_pci_raw
+                    a2 := sum_p
+                    invoke run_one_case
+                elseif suite == KTEST_SUITE_IOMMU then
+                    invoke test_iommu_hw_active
+                    a1 := r0
+                    addr @a0, name_iommu_hw_active
+                    a2 := sum_p
+                    invoke run_one_case
+
+                    a0 := boot
+                    invoke dev.dev_init
+
+                    invoke dev.dev_test_iommu_virtio_rng_dma
+                    a1 := r0
+                    addr @a0, name_iommu_virtio_rng
+                    a2 := sum_p
+                    invoke run_one_case
+
+                    invoke test_iommu_domain_teardown
+                    a1 := r0
+                    addr @a0, name_iommu_teardown
                     a2 := sum_p
                     invoke run_one_case
                 end

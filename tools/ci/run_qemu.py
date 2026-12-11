@@ -41,6 +41,8 @@ def main() -> int:
     ap.add_argument("--xhci", action="store_true")
     ap.add_argument("--e1000e", action="store_true")
     ap.add_argument("--rng", action="store_true")
+    ap.add_argument("--iommu", action="store_true")
+    ap.add_argument("--iommu-aw", type=int, default=None, choices=(39, 48))
     ap.add_argument("--gpu", action="store_true")
     ap.add_argument("--net-listen", default=None)
     ap.add_argument("--net-connect", default=None)
@@ -118,8 +120,9 @@ def main() -> int:
                 return 1
             if args.arch == "x86_64":
                 cpu = args.cpu or "qemu64,+smep,+smap,+nx"
+                mach = "q35,kernel-irqchip=split" if args.iommu else "q35"
                 cmd = qemu_cmd("x86_64") + [
-                    "-M", "q35",
+                    "-M", mach,
                     "-cpu", cpu,
                     "-smp", str(args.smp),
                     "-m", mem,
@@ -129,10 +132,16 @@ def main() -> int:
                     "-display", "none",
                     "-no-reboot",
                 ]
+                if args.iommu:
+                    vtd = "intel-iommu,intremap=off"
+                    if args.iommu_aw is not None:
+                        vtd += f",aw-bits={args.iommu_aw}"
+                    cmd += ["-device", vtd]
             else:
                 cpu = args.cpu or "max"
+                mach = "virt,gic-version=3,iommu=smmuv3" if args.iommu else "virt,gic-version=3"
                 cmd = qemu_cmd("aarch64") + [
-                    "-M", "virt,gic-version=3",
+                    "-M", mach,
                     "-cpu", cpu,
                     "-smp", str(args.smp),
                     "-m", mem,
@@ -168,9 +177,12 @@ def main() -> int:
                 "-device", "e1000e,netdev=e0",
             ]
         if args.rng:
+            rng_dev = "virtio-rng-pci,rng=rng0,disable-legacy=on"
+            if args.iommu:
+                rng_dev += ",iommu_platform=on"
             cmd += [
                 "-object", "rng-random,id=rng0,filename=/dev/urandom",
-                "-device", "virtio-rng-pci,rng=rng0,disable-legacy=on",
+                "-device", rng_dev,
             ]
         if args.gpu:
             cmd += ["-device", "virtio-gpu-pci,disable-legacy=on"]

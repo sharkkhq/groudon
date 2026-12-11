@@ -33,6 +33,7 @@ import "l2/heap.asm" as heap
 import "l2/syspage.asm" as sysp
 import "l2/port_ring_math.asm" as rmath
 import "l3/smp_stress.asm" as smp_core
+import "l3/iommu.asm" as iommu_mod
 import "l3/core.asm" as core_mod
 import "l4/initrd.asm" as initrd_mod
 import "l4/devices.asm" as devices_mod
@@ -109,6 +110,7 @@ emit nvme_mod.text
 emit xhci_mod.text
 emit e1000e_mod.text
 emit smp_core.text
+emit iommu_mod.text
 emit core_mod.text
 emit pmm.text
 emit vmm.text
@@ -155,6 +157,7 @@ emit uacc.rodata
 emit traps.rodata
 emit smp_hal.rodata
 emit smp_core.rodata
+emit iommu_mod.rodata
 end
 
 // ---- Segment 2 (SEG_RW): Initialized .data + zero-file-cost nobits .bss ----
@@ -179,6 +182,7 @@ emit vmm.bss
 emit sysp.bss
 emit heap.bss
 emit smp_core.bss
+emit iommu_mod.bss
 emit core_mod.bss
 emit initrd_mod.bss
 emit devices_mod.bss
