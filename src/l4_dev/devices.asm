@@ -5349,11 +5349,7 @@ region text
 
                 // 3. Hardware UART RX IRQ (COM1 IRQ4 vec 52 on x86_64; PL011 SPI 33 on aarch64)
                 if vec == DEV_UART_IRQ_ID then
-                    invoke serial.serial_ack_rx_irq
-                    a0 = typ.OBJ_BYTE_STREAM
-                    a1 = 0                              // CONSOLE_STREAM_IDX
-                    a2 = ipc.SIG_READABLE
-                    invoke core.core_ipc_notify_locked
+                    invoke core.core_console_rx_irq
                     t0:32 = mem32[cpu + tt.CpuLocal.need_resched]
                     t0:32 += 1
                     mem32[cpu + tt.CpuLocal.need_resched] = t0:32

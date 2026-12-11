@@ -7551,6 +7551,35 @@ end
             ret
         end
 
+    // core_console_rx_irq(cpu) — serialized UART RX ISR handler:
+    // Holds ipc_lock(5) across serial_ack_rx_irq + FIFO drain so PL011 IMSC=0/0x50
+    // updates can never race across SMP cores and bytes drain immediately into RAM.
+    align 4
+    contract core_console_rx_irq
+        inputs    cpu
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 320
+        stack_net 0
+    end
+    core_console_rx_irq:
+        do
+            let saved @ abi.s0
+            let a0 @ abi.arg0, r0 @ abi.ret0
+
+            frame save abi.lr, abi.s0, align 16
+                invoke ipc_lock_take
+                saved := r0
+
+                invoke serial.serial_ack_rx_irq
+                invoke core_console_poll_rx_ipc_locked
+
+                a0 := saved
+                invoke ipc_lock_release
+            end
+            ret
+        end
+
     // core_port_post_timer_ev_ipc_locked(arg0=port_idx, arg1=user_key, arg2=req_id, arg3=status, arg4=result0, arg5=consume_resv, cpu)
     // Caller holds ipc_lock(5). Zeroes a 64B PortEvent, fills PORT_EV_TIMER fields, pushes to CQ & wakes waiters.
     align 4
