@@ -120,6 +120,9 @@ uefi_handoff:
     // Prepare MAIR_EL1 (x24) and TCR_EL1 (x25) in callee-saved registers before MMU transition
     movz x24, 0x44ff                        // MAIR: Attr0=WB, Attr1=NC/WC, Attr2=Device-nGnRnE
     mrs x9, id_aa64mmfr0_el1
+    ubfx x10, x9, 28, 4                     // TGran4[31:28]: 0xF = 4 KiB unsupported
+    cmp x10, 0xf
+    b.eq .tgran4_halt
     and x25, x9, 0xf
     cmp x25, 5
     b.ls .ips_ok
@@ -135,6 +138,9 @@ uefi_handoff:
     movk x10, 0xb510, lsl 16
     orr x25, x25, x10
     b handoff_trampoline
+.tgran4_halt:
+    wfi
+    b .tgran4_halt
 
 emit crc.text
 emit sgex.text
@@ -164,7 +170,8 @@ handoff_trampoline:
     msr sctlr_el2, x9
     isb
 .el2_set_hcr:
-    mov x9, 0x80000000
+    movz x9, 0x8000, lsl 16
+    movk x9, 0x0300, lsl 32                 // HCR_EL2: RW | API | APK
     msr hcr_el2, x9
     isb
     mrs x9, midr_el1
@@ -185,6 +192,7 @@ handoff_trampoline:
     msr cntvoff_el2, xzr
     msr cptr_el2, xzr
     msr cpacr_el1, xzr
+    msr mdscr_el1, xzr
     msr mair_el1, x24
     msr tcr_el1, x25
     msr ttbr0_el1, x20
@@ -222,6 +230,7 @@ handoff_trampoline:
     msr sctlr_el1, x9
     isb
     msr cpacr_el1, xzr
+    msr mdscr_el1, xzr
     isb
     mov x0, x21
     mov sp, x22

@@ -927,7 +927,7 @@ region text
                         ldr @hwid, [@t1, 68]                // MPIDR at +68
                         movz @t0, 0xffff
                         movk @t0, 0x00ff, lsl 16
-                        movk @t0, 0xff00, lsl 32
+                        movk @t0, 0x00ff, lsl 32
                         and @hwid, @hwid, @t0
                         cmp @hwid, @bsp
                         b.eq .next_rec
@@ -2380,7 +2380,7 @@ region text
 
 if_arch aarch64
     // Physical AP entry called by PSCI CPU_ON with MMU OFF and x0 = ap_boot_info_pa
-    align 16
+    align 4096
     ap_trampoline_a64:
         msr daifset, 0xf
         mov x19, x0                                         // preserve ap_boot_info_pa
@@ -2388,7 +2388,8 @@ if_arch aarch64
         ubfx x1, x1, 2, 2
         cmp x1, 2
         b.ne .ap_el1
-        mov x1, 0x80000000
+        movz x1, 0x8000, lsl 16
+        movk x1, 0x0300, lsl 32                             // HCR_EL2: RW | API | APK
         msr hcr_el2, x1
         isb
         mrs x1, midr_el1
@@ -2420,10 +2421,14 @@ if_arch aarch64
         eret
     .ap_el1:
         msr cpacr_el1, xzr
+        msr mdscr_el1, xzr
         isb
         movz x10, 0x44ff
         msr mair_el1, x10
         mrs x10, id_aa64mmfr0_el1
+        ubfx x11, x10, 28, 4                                // TGran4[31:28]: 0xF = 4 KiB unsupported
+        cmp x11, 0xf
+        b.eq .ap_halt
         and x11, x10, 0xf
         cmp x11, 5
         b.ls .ap_ips_ok
@@ -2451,13 +2456,16 @@ if_arch aarch64
         ldr x0, [x19, lt.ApBootInfo.cpu_id]
         ldr x1, [x19, lt.ApBootInfo.kstack_top]
         ldr x2, [x19, lt.ApBootInfo.entry_va]
-        mrs x3, sctlr_el1
-        orr x3, x3, 1
-        orr x3, x3, (1 << 2)
-        orr x3, x3, (1 << 12)
+        movz x3, 0x1805
+        movk x3, 0x30d0, lsl 16                             // SCTLR_EL1: RES1 | I | C | M (clears WXN/A/EE/PAC/BTI)
         msr sctlr_el1, x3
         isb
         mov sp, x1
         br x2
+    .ap_halt:
+        wfi
+        b .ap_halt
+    ap_trampoline_a64_end:
+    assert (ap_trampoline_a64_end - ap_trampoline_a64) <= 4096
 end
 end

@@ -42,7 +42,8 @@ a64_entry:
     ubfx x1, x1, 2, 2
     cmp x1, 2
     b.ne .at_el1
-    mov x1, 0x80000000
+    movz x1, 0x8000, lsl 16
+    movk x1, 0x0300, lsl 32                 // HCR_EL2: RW | API | APK
     msr hcr_el2, x1
     isb
     mrs x1, midr_el1
@@ -79,6 +80,7 @@ a64_entry:
     add x1, x1, (boot_stack_top & 0xfff)
     mov sp, x1
     msr cpacr_el1, xzr
+    msr mdscr_el1, xzr
     isb
     adrp x1, img_file_end
     add x1, x1, (img_file_end & 0xfff)
@@ -1464,6 +1466,9 @@ a64_main:
                 movz x10, 0x44ff
                 msr mair_el1, x10
                 mrs x10, id_aa64mmfr0_el1
+                ubfx x11, x10, 28, 4        // TGran4[31:28]: 0xF = 4 KiB unsupported
+                cmp x11, 0xf
+                b.eq .fail
                 and x11, x10, 0xf
                 cmp x11, 5
                 b.ls .ips_ok

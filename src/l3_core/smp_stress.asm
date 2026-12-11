@@ -1230,6 +1230,13 @@ end
                         addr @t0, smp_use_hvc
                         a3:32 = mem32[t0]
                         invoke smp_hal.smp_psci_cpu_on
+                        if r0 ~= 0 then
+                            movi @t0, 0xfffffffc            // PSCI_ALREADY_ON (-4)
+                            if r0:32 ~= t0:32 then
+                                cid += 1
+                                continue
+                            end
+                        end
 
                         a0 := cid
                         invoke smp_wait_ap_ack
