@@ -216,12 +216,16 @@ region text
         end
     end
 
-    // ---- Routing Helper ----
-    export function next_hop_ip(dst_ip_nbo: u32): u32
-        if (dst_ip_nbo & SUBNET_MASK_NBO) == (GUEST_IP_NBO & SUBNET_MASK_NBO) then
+    // ---- Routing Helpers ----
+    export function next_hop_ip_cfg(dst_ip_nbo: u32, local_ip_nbo: u32, mask_nbo: u32, gw_ip_nbo: u32): u32
+        if (dst_ip_nbo & mask_nbo) == (local_ip_nbo & mask_nbo) then
             return dst_ip_nbo
         end
-        return GATEWAY_IP_NBO
+        return gw_ip_nbo
+    end
+
+    export function next_hop_ip(dst_ip_nbo: u32): u32
+        return next_hop_ip_cfg(dst_ip_nbo, GUEST_IP_NBO, SUBNET_MASK_NBO, GATEWAY_IP_NBO)
     end
 
     // ---- RFC 1071 16-bit One's-Complement Checksums ----
@@ -287,7 +291,11 @@ region text
         wr_be16(&ip_hdr[10], ip_cs)
     end
 
-    function parse_eth_ipv4(rx: *const u8, rx_len: u32, my_ip_nbo: u32, expected_proto: IpProto, min_l4_len: u32, out: *Ipv4Parsed): u32
+    function parse_eth_ipv4(rx: *const u8, rx_len: u32, my_ip_nbo: u32, allow_any_dst: u32, expected_proto: IpProto, out: *Ipv4Parsed): u32
+        local min_l4_len: u32 = 8
+        if expected_proto == .Tcp then
+            min_l4_len = 20
+        end
         if rx_len < (34 + min_l4_len) then
             return 0
         end
@@ -312,7 +320,7 @@ region text
             return 0
         end
         local dst_ip: u32 = rd_ip_nbo(&rx[30])
-        if dst_ip ~= my_ip_nbo then
+        if (allow_any_dst == 0) and (dst_ip ~= my_ip_nbo) then
             return 0
         end
         out.src_ip = rd_ip_nbo(&rx[26])
@@ -473,7 +481,7 @@ region text
 
     export function tcp_parse_frame(rx: *const u8, rx_len: u32, my_ip_nbo: u32, out: *TcpParsed): u32
         local ip: Ipv4Parsed
-        if parse_eth_ipv4(rx, rx_len, my_ip_nbo, .Tcp, 20, &ip) == 0 then
+        if parse_eth_ipv4(rx, rx_len, my_ip_nbo, 0, .Tcp, &ip) == 0 then
             return 0
         end
         local tcp_off: u32 = ip.l4_off
@@ -638,9 +646,9 @@ region text
         return 42 + args.plen
     end
 
-    export function udp_parse_frame(rx: *const u8, rx_len: u32, my_ip_nbo: u32, out: *UdpParsed): u32
+    function udp_parse_frame_inner(rx: *const u8, rx_len: u32, my_ip_nbo: u32, allow_any_dst: u32, out: *UdpParsed): u32
         local ip: Ipv4Parsed
-        if parse_eth_ipv4(rx, rx_len, my_ip_nbo, .Udp, 8, &ip) == 0 then
+        if parse_eth_ipv4(rx, rx_len, my_ip_nbo, allow_any_dst, .Udp, &ip) == 0 then
             return 0
         end
         local uoff: u32 = ip.l4_off
@@ -661,6 +669,14 @@ region text
         out.pay_off = uoff + 8
         out.pay_len = ulen - 8
         return 1
+    end
+
+    export function udp_parse_frame(rx: *const u8, rx_len: u32, my_ip_nbo: u32, out: *UdpParsed): u32
+        return udp_parse_frame_inner(rx, rx_len, my_ip_nbo, 0, out)
+    end
+
+    export function udp_parse_frame_any(rx: *const u8, rx_len: u32, out: *UdpParsed): u32
+        return udp_parse_frame_inner(rx, rx_len, 0, 1, out)
     end
 
     // ---- RFC 1035 DNS A-Record Codec ----

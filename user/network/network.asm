@@ -70,6 +70,7 @@ import "l0/syscalls.asm" as sc
 import "l0/errors.asm" as err
 import "std/mem.asm" as mem
 import "std/hash/crc32c.asm" as crc
+import "std/net/dhcp4.asm" as dhcp4
 import "user/lib/system_calls.asm" as usys
 import "user/lib/console_messages.asm" as pcon
 import "user/lib/network_messages.asm" as pnet
@@ -85,6 +86,7 @@ H_SELF_JOB      = pcon.H_SLOT_SELF_JOB
 H_NET_DEV       = pcon.H_NETD_DEV
 H_APP_STREAM    = (1 << 16) | 4
 H_NETD_HANDOVER = (1 << 16) | 6
+H_NETD_LOG      = (1 << 16) | 7
 
 ROLE_STANDBY    = 100
 
@@ -99,11 +101,24 @@ KEY_CTL0        = 400
 KEY_CTL1        = 401
 KEY_HANDOVER    = 402
 KEY_TICK        = 500
-KEY_NET_CHAN_RX_POLL = 501                      // on-demand NET1 RX poll timer (active sockets/UDP only)
+KEY_NET_CHAN_RX_POLL = 501                      // on-demand NET1 RX poll timer (active sockets/UDP/DHCP only)
+KEY_DHCP_TIMER  = 502                           // one-shot DHCPv4 retry / lease renewal timer
 KEY_NET_CHAN_SYNC   = 1                         // net_chan_port_h binding key for H_NET_DEV
 KEY_SOCK_BASE   = 600
 RTO_NS          = 250000000                 // 250 ms RTO
 TICK_NS         = 50000000                  // 50 ms tick timer
+DHCP_CLIENT_PORT = 68
+DHCP_SERVER_PORT = 67
+DHCP_RETRY_NS   = 500000000                 // 500 ms DHCPv4 retry interval
+DHCP_MAX_RETRIES = 3                        // max 3 retries before clean DHCP_STATE_FALLBACK
+DHCP_RENEW_MIN_S = 60                       // minimum lease renewal interval (seconds)
+DHCP_RENEW_MAX_S = 86400                    // maximum lease renewal interval (24 h, prevents ns wraparound)
+DHCP_MIN_PAY_LEN = 300                      // RFC 1542 / BOOTP minimum padded UDP payload length
+DHCP_STATE_IDLE        = 0
+DHCP_STATE_DISCOVERING = 1
+DHCP_STATE_REQUESTING  = 2
+DHCP_STATE_BOUND       = 3
+DHCP_STATE_FALLBACK    = 4
 NET_CHAN_RX_POLL_NS = 2000000                   // 2 ms active NET1 RX poll cadence (0% idle CPU when inactive)
 NET_CHAN_WAIT_STEP_NS = 50000000                // 50 ms Port wait quantum during NET1 RPC / driver handover
 NET_CHAN_RPC_TIMEOUT_NS = 2000000000            // 2 s total NET1 RPC deadline
@@ -141,6 +156,10 @@ assert UdpSlot.SIZE == 40
 region rodata, alloc, align=16
     msg_pkt1: byte "RUBY-OS-NETD-1!", 0
     msg_pkt2: byte "RUBY-OS-NETD-2!", 0
+    bcast_mac: byte 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    str_dhcp_pfx: byte "[network] dhcp4 bound ip=", 0
+    str_dhcp_gw:  byte " gw=", 0
+    str_dhcp_dns: byte " dns=", 0
     align 16
     emit crc.rodata
 end
@@ -200,6 +219,127 @@ region bss, write, nobits, align=16
     net_chan_rx_hnd:     reserve u64[8]
     net_chan_tx_buf:     reserve u8[NET_CHAN_TX_STAGE_SZ]
     net_chan_rx_buf:     reserve u8[NET_CHAN_RX_STAGE_SZ]
+
+    // Dynamic IPv4 Configuration & RFC 2131 DHCPv4 Client State (Wave H2-D)
+    cfg_local_ip:        reserve u32            // active local IPv4 (NBO, fallback GUEST_IP_NBO)
+    cfg_gw_ip:           reserve u32            // active default gateway IPv4 (NBO, fallback GATEWAY_IP_NBO)
+    cfg_mask_ip:         reserve u32            // active subnet mask (NBO, fallback SUBNET_MASK_NBO)
+    cfg_dns_ip:          reserve u32            // active DNS server IPv4 (NBO, fallback DNS_IP_NBO)
+    dhcp_state:          reserve u32            // 0=IDLE, 1=DISCOVERING, 2=REQUESTING, 3=BOUND, 4=FALLBACK
+    dhcp_xid:            reserve u32            // active DHCPv4 transaction ID (host u32)
+    dhcp_retries:        reserve u32            // retry count for active DISCOVER/REQUEST phase
+    dhcp_lease_s:        reserve u32            // granted lease duration (seconds)
+    dhcp_offer_ip:       reserve u32            // offered yiaddr (NBO) during REQUESTING
+    dhcp_server_ip:      reserve u32            // DHCP server identifier (NBO)
+    dhcp_timer_req:      reserve u64            // active KEY_DHCP_TIMER Port req_id (0 = disarmed)
+    log_stream_h:        reserve u64            // optional Slot 7 OBJ_BYTE_STREAM log handle (0 = absent)
+    dhcp_pkt_buf:        reserve u8[576]        // RFC 2131 BOOTP/DHCP TX staging buffer
+    dhcp_msg:            reserve u8[dhcp4.Dhcp4Msg.SIZE]
+    dhcp_log_buf:        reserve u8[128]        // formatted DHCP bound log buffer
+end
+
+contract route_next_hop
+    inputs    abi.arg0
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 128
+    stack_net 0
+end
+
+contract cfg_init_defaults
+    inputs    none
+    outputs   none
+    clobbers  abi.t0, abi.t1, flags
+    stack_max 0
+    stack_net 0
+end
+
+contract dhcp_cancel_timer
+    inputs    none
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 64
+    stack_net 0
+end
+
+contract dhcp_arm_timer
+    inputs    abi.arg0
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 128
+    stack_net 0
+end
+
+contract fmt_append_u8_dec
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 0
+    stack_net 0
+end
+
+contract fmt_append_ipv4
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 64
+    stack_net 0
+end
+
+contract log_dhcp_bound
+    inputs    none
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 128
+    stack_net 0
+end
+
+contract dhcp_send_udp_bcast
+    inputs    abi.arg0
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 512
+    stack_net 0
+end
+
+contract dhcp_send_discover
+    inputs    none
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 576
+    stack_net 0
+end
+
+contract dhcp_send_request
+    inputs    none
+    outputs   none
+    clobbers  abi.volatile_gp, abi.syscall_clobbers, flags
+    stack_max 576
+    stack_net 0
+end
+
+contract dhcp_start
+    inputs    none
+    outputs   none
+    clobbers  abi.volatile_gp, abi.syscall_clobbers, flags
+    stack_max 640
+    stack_net 0
+end
+
+contract dhcp_handle_rx
+    inputs    abi.arg0, abi.arg1, abi.arg2
+    outputs   none
+    clobbers  abi.volatile_gp, abi.syscall_clobbers, flags
+    stack_max 640
+    stack_net 0
+end
+
+contract dhcp_on_timer
+    inputs    none
+    outputs   none
+    clobbers  abi.volatile_gp, abi.syscall_clobbers, flags
+    stack_max 704
+    stack_net 0
 end
 
 contract net_chan_rpc
@@ -231,6 +371,22 @@ contract arm_net_chan_rx_poll
     outputs   none
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
     stack_max 64
+    stack_net 0
+end
+
+contract send_tx
+    inputs    abi.arg0
+    outputs   none
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 256
+    stack_net 0
+end
+
+contract next_ip_id
+    inputs    none
+    outputs   abi.ret0
+    clobbers  abi.ret0, abi.t0, abi.t1, flags
+    stack_max 0
     stack_net 0
 end
 
@@ -617,8 +773,8 @@ region text, exec, align=16
                     if r0 <=u NET_CHAN_MAX_FRAME then
                         t1 := r0
                         t1 += drv.DrvNetResp.SIZE
-                        a0 = mem64[stack + frame.mbytes]
-                        if a0 >=u t1 then
+                        a3 = mem64[stack + frame.mbytes]
+                        if a3 >=u t1 then
                             r1 = err.OK
                             goto .done
                         end
@@ -761,13 +917,23 @@ region text, exec, align=16
             ret
         end
 
-    // helper: has_active_net_io() -> ret0=1 if any TCP socket is non-Closed or any UDP slot is active, else 0
+    // helper: has_active_net_io() -> ret0=1 if any TCP socket, UDP slot, or DHCPv4 handshake is active, else 0
     align 4
     has_active_net_io:
         do
             let idx @ abi.s0
             let a0 @ abi.arg0, r0 @ abi.ret0, t0 @ abi.t0
             frame save abi.lr, abi.s0, align 16
+                addr @t0, dhcp_state
+                t0:32 = mem32[t0]
+                if t0:32 == DHCP_STATE_DISCOVERING then
+                    r0 = 1
+                    goto .done
+                end
+                if t0:32 == DHCP_STATE_REQUESTING then
+                    r0 = 1
+                    goto .done
+                end
                 idx = 0
                 while idx <u tcp.TCP_MAX_SOCKS do
                     a0 := idx
@@ -848,7 +1014,7 @@ region text, exec, align=16
     send_tx:
         do
             let nlen @ abi.s0
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
             frame save abi.lr, abi.s0, align 16
                 nlen = a0
@@ -891,6 +1057,7 @@ region text, exec, align=16
                 addr @a2, sq_buf
                 a3 = 1
                 a4 = 0
+                a5 = 0
                 invoke usys.u_syscall5
             .tx_done:
             end
@@ -1088,7 +1255,7 @@ region text, exec, align=16
     align 4
     arm_tick_if_needed:
         do
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
             frame save abi.lr, align 16
                 addr @t0, timer_armed
@@ -1097,6 +1264,11 @@ region text, exec, align=16
                     t1 = 1
                     mem32[t0] = t1:32
                     a0 = sc.SYS_CLOCK_MONOTONIC
+                    a1 = 0
+                    a2 = 0
+                    a3 = 0
+                    a4 = 0
+                    a5 = 0
                     invoke usys.u_syscall5
                     movi @t0, TICK_NS
                     a2 = r0
@@ -1106,8 +1278,646 @@ region text, exec, align=16
                     a1 = mem64[t0]
                     movi @a3, KEY_TICK
                     a4 = 0
+                    a5 = 0
                     invoke usys.u_syscall5
                 end
+            end
+            ret
+        end
+
+    // =========================================================================
+    // Dynamic IPv4 Configuration & RFC 2131 DHCPv4 Client (Wave H2-D)
+    // =========================================================================
+
+    // route_next_hop(arg0=dst_ip_nbo) -> ret0=next_hop_nbo using active cfg_local_ip/cfg_mask_ip/cfg_gw_ip
+    align 4
+    route_next_hop:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+            let t0 @ abi.t0
+            frame save abi.lr, align 16
+                addr @t0, cfg_local_ip
+                a1:32 = mem32[t0]
+                addr @t0, cfg_mask_ip
+                a2:32 = mem32[t0]
+                addr @t0, cfg_gw_ip
+                a3:32 = mem32[t0]
+                invoke tcp.next_hop_ip_cfg
+            end
+            ret
+        end
+
+    // cfg_init_defaults() — initializes dynamic IPv4 config to safe QEMU SLIRP fallback defaults
+    align 4
+    cfg_init_defaults:
+        do
+            let t0 @ abi.t0, t1 @ abi.t1
+            addr @t0, cfg_local_ip
+            movi @t1, tcp.GUEST_IP_NBO
+            mem32[t0] = t1:32
+            addr @t0, cfg_gw_ip
+            movi @t1, tcp.GATEWAY_IP_NBO
+            mem32[t0] = t1:32
+            addr @t0, cfg_mask_ip
+            movi @t1, tcp.SUBNET_MASK_NBO
+            mem32[t0] = t1:32
+            addr @t0, cfg_dns_ip
+            movi @t1, tcp.DNS_IP_NBO
+            mem32[t0] = t1:32
+            ret
+        end
+
+    // dhcp_cancel_timer() — cancels any currently armed KEY_DHCP_TIMER cleanly (0% idle CPU)
+    align 4
+    dhcp_cancel_timer:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, align 16
+                addr @t0, dhcp_timer_req
+                a2 = mem64[t0]
+                if a2 ~= 0 then
+                    t1 = 0
+                    mem64[t0] = t1
+                    a0 = sc.SYS_PORT_CANCEL
+                    addr @t0, port_h
+                    a1 = mem64[t0]
+                    a3 = 0
+                    a4 = 0
+                    a5 = 0
+                    invoke usys.u_syscall5
+                end
+            end
+            ret
+        end
+
+    // dhcp_arm_timer(arg0=delay_ns) — arms one-shot KEY_DHCP_TIMER on port_h, cancelling any prior DHCP timer
+    align 4
+    dhcp_arm_timer:
+        do
+            let delay_s @ abi.s0
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
+            frame save abi.lr, abi.s0, align 16
+                delay_s := a0
+                invoke dhcp_cancel_timer
+
+                a0 = sc.SYS_CLOCK_MONOTONIC
+                a1 = 0
+                a2 = 0
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                a2 := r0
+                a2 += delay_s
+
+                a0 = sc.SYS_PORT_TIMER
+                addr @t0, port_h
+                a1 = mem64[t0]
+                movi @a3, KEY_DHCP_TIMER
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                if r1 == err.OK then
+                    addr @t0, dhcp_timer_req
+                    mem64[t0] = r0
+                end
+            end
+            ret
+        end
+
+    // fmt_append_u8_dec(arg0=dst_ptr, arg1=val_u8) -> ret0=updated_dst_ptr (no hardware div, dual-arch)
+    align 4
+    fmt_append_u8_dec:
+        do
+            let dst @ abi.arg0, val @ abi.arg1, h @ abi.arg2, tens @ abi.arg3
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            val &= 0xff
+            h = 0
+            while val >=u 100 do
+                val -= 100
+                h += 1
+            end
+            tens = 0
+            while val >=u 10 do
+                val -= 10
+                tens += 1
+            end
+            if h ~= 0 then
+                t0 := h
+                t0 += '0'
+                mem8[dst] = t0
+                dst += 1
+                t0 := tens
+                t0 += '0'
+                mem8[dst] = t0
+                dst += 1
+            elseif tens ~= 0 then
+                t0 := tens
+                t0 += '0'
+                mem8[dst] = t0
+                dst += 1
+            end
+            t0 := val
+            t0 += '0'
+            mem8[dst] = t0
+            dst += 1
+            r0 := dst
+            ret
+        end
+
+    // fmt_append_ipv4(arg0=dst_ptr, arg1=ip_nbo) -> ret0=updated_dst_ptr ("a.b.c.d")
+    align 4
+    fmt_append_ipv4:
+        do
+            let dst_s @ abi.s0, ip_s @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                dst_s := a0
+                ip_s := a1
+
+                a0 := dst_s
+                a1 := ip_s
+                invoke fmt_append_u8_dec
+                t0 = '.'
+                mem8[r0] = t0
+                dst_s := r0
+                dst_s += 1
+
+                a0 := dst_s
+                a1 := ip_s
+                a1 >>= 8
+                invoke fmt_append_u8_dec
+                t0 = '.'
+                mem8[r0] = t0
+                dst_s := r0
+                dst_s += 1
+
+                a0 := dst_s
+                a1 := ip_s
+                a1 >>= 16
+                invoke fmt_append_u8_dec
+                t0 = '.'
+                mem8[r0] = t0
+                dst_s := r0
+                dst_s += 1
+
+                a0 := dst_s
+                a1 := ip_s
+                a1 >>= 24
+                invoke fmt_append_u8_dec
+            end
+            ret
+        end
+
+    // log_dhcp_bound() — emits "[network] dhcp4 bound ip=... gw=... dns=...\n" if optional Slot 7 log stream exists
+    align 4
+    log_dhcp_bound:
+        do
+            let cur @ abi.s0, base @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, t0 @ abi.t0
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                addr @t0, log_stream_h
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    goto .ldb_done
+                end
+
+                addr @base, dhcp_log_buf
+                cur := base
+                a0 := cur
+                addr @a1, str_dhcp_pfx
+                a2 = 25
+                invoke mem.copy
+                cur += 25
+
+                a0 := cur
+                addr @t0, cfg_local_ip
+                a1:32 = mem32[t0]
+                invoke fmt_append_ipv4
+                cur := r0
+
+                a0 := cur
+                addr @a1, str_dhcp_gw
+                a2 = 4
+                invoke mem.copy
+                cur += 4
+
+                a0 := cur
+                addr @t0, cfg_gw_ip
+                a1:32 = mem32[t0]
+                invoke fmt_append_ipv4
+                cur := r0
+
+                a0 := cur
+                addr @a1, str_dhcp_dns
+                a2 = 5
+                invoke mem.copy
+                cur += 5
+
+                a0 := cur
+                addr @t0, cfg_dns_ip
+                a1:32 = mem32[t0]
+                invoke fmt_append_ipv4
+                cur := r0
+
+                t0 = 10
+                mem8[cur] = t0
+                cur += 1
+
+                a0 = sc.SYS_STREAM_WRITE
+                addr @t0, log_stream_h
+                a1 = mem64[t0]
+                a2 := base
+                a3 := cur
+                a3 -= base
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+            .ldb_done:
+            end
+            ret
+        end
+
+    // dhcp_send_udp_bcast(arg0=dhcp_pay_len) — wraps dhcp_pkt_buf in broadcast Eth/IPv4(0.0.0.0->255.255.255.255)/UDP(68->67)
+    align 4
+    dhcp_send_udp_bcast:
+        do
+            let plen_s @ abi.s0
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, align 16
+                plen_s := a0
+                if plen_s == 0 then
+                    goto .dsub_done
+                end
+                movi @t0, DHCP_MIN_PAY_LEN
+                if plen_s <u t0 then
+                    plen_s := t0
+                end
+
+                invoke next_ip_id
+                addr @t0, udp_bargs
+                mem16[t0 + tcp.UdpBuildArgs.ip_id] = r0
+                addr @t1, my_mac
+                mem64[t0 + tcp.UdpBuildArgs.my_mac] = t1
+                addr @t1, bcast_mac
+                mem64[t0 + tcp.UdpBuildArgs.dst_mac] = t1
+                addr @t1, dhcp_pkt_buf
+                mem64[t0 + tcp.UdpBuildArgs.payload] = t1
+                t1 = 0
+                mem32[t0 + tcp.UdpBuildArgs.my_ip] = t1:32
+                movi @t1, 0xffffffff
+                mem32[t0 + tcp.UdpBuildArgs.dst_ip] = t1:32
+                mem32[t0 + tcp.UdpBuildArgs.plen] = plen_s:32
+                t1 = DHCP_CLIENT_PORT
+                mem16[t0 + tcp.UdpBuildArgs.sport] = t1
+                t1 = DHCP_SERVER_PORT
+                mem16[t0 + tcp.UdpBuildArgs.dport] = t1
+
+                addr @t1, pkt_va
+                a0 = mem64[t1]
+                movi @t1, 4096
+                a0 += t1
+                addr @a1, udp_bargs
+                invoke tcp.udp_build_frame
+                a0 := r0
+                invoke send_tx
+            .dsub_done:
+            end
+            ret
+        end
+
+    // dhcp_send_discover() — builds & broadcasts RFC 2131 DHCPDISCOVER
+    align 4
+    dhcp_send_discover:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+            let r0 @ abi.ret0, t0 @ abi.t0
+            frame save abi.lr, align 16
+                addr @a0, dhcp_pkt_buf
+                movi @a1, 576
+                invoke mem.zero
+
+                addr @a0, dhcp_pkt_buf
+                movi @a1, 576
+                addr @t0, dhcp_xid
+                a2:32 = mem32[t0]
+                addr @a3, my_mac
+                invoke dhcp4.build_discover
+                if r0 >u 0 then
+                    a0 := r0
+                    invoke dhcp_send_udp_bcast
+                end
+            end
+            ret
+        end
+
+    // dhcp_send_request() — builds & broadcasts RFC 2131 DHCPREQUEST for dhcp_offer_ip / dhcp_server_ip
+    align 4
+    dhcp_send_request:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, t0 @ abi.t0
+            frame save abi.lr, align 16
+                addr @a0, dhcp_pkt_buf
+                movi @a1, 576
+                invoke mem.zero
+
+                addr @a0, dhcp_pkt_buf
+                movi @a1, 576
+                addr @t0, dhcp_xid
+                a2:32 = mem32[t0]
+                addr @a3, my_mac
+                addr @t0, dhcp_offer_ip
+                a4:32 = mem32[t0]
+                addr @t0, dhcp_server_ip
+                a5:32 = mem32[t0]
+                invoke dhcp4.build_request
+                if r0 >u 0 then
+                    a0 := r0
+                    invoke dhcp_send_udp_bcast
+                end
+            end
+            ret
+        end
+
+    // dhcp_start() — seeds XID from MAC + monotonic clock, enters DISCOVERING, transmits DHCPDISCOVER & arms 500 ms timer
+    align 4
+    dhcp_start:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, align 16
+                addr @t0, nic_link_up
+                t1:32 = mem32[t0]
+                if t1:32 == 0 then
+                    goto .dstart_done
+                end
+
+                a0 = sc.SYS_CLOCK_MONOTONIC
+                a1 = 0
+                a2 = 0
+                a3 = 0
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                a2 := r0
+
+                addr @a0, my_mac
+                t0:32 = mem32[a0 + 0]
+                t1 = mem16[a0 + 4]
+                t1 <<= 16
+                t0 ^= t1
+                t0 ^= a2
+                movi @t1, 0xffffffff
+                t0 &= t1
+                if t0:32 == 0 then
+                    movi @t0, 0x52554259
+                end
+                addr @a0, dhcp_xid
+                mem32[a0] = t0:32
+
+                t1 = DHCP_STATE_DISCOVERING
+                addr @a0, dhcp_state
+                mem32[a0] = t1:32
+                t1 = 0
+                addr @a0, dhcp_retries
+                mem32[a0] = t1:32
+                addr @a0, dhcp_offer_ip
+                mem32[a0] = t1:32
+                addr @a0, dhcp_server_ip
+                mem32[a0] = t1:32
+
+                invoke dhcp_send_discover
+                movi @a0, DHCP_RETRY_NS
+                invoke dhcp_arm_timer
+                invoke arm_net_chan_rx_poll
+            .dstart_done:
+            end
+            ret
+        end
+
+    // dhcp_handle_rx(arg0=udp_pay_ptr, arg1=udp_pay_len, arg2=udp_src_ip_nbo) — processes RFC 2131 DHCPOFFER / DHCPACK / DHCPNAK
+    align 4
+    dhcp_handle_rx:
+        do
+            let src_ip_s @ abi.s0, st_s @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                src_ip_s := a2
+
+                addr @t0, dhcp_state
+                st_s:32 = mem32[t0]
+                if st_s:32 ~= DHCP_STATE_DISCOVERING then
+                    if st_s:32 ~= DHCP_STATE_REQUESTING then
+                        goto .drx_done
+                    end
+                end
+
+                addr @a2, dhcp_msg
+                invoke dhcp4.parse
+                if r0 == 0 then
+                    goto .drx_done
+                end
+
+                // Verify op == DHCP_OP_REPLY, xid == dhcp_xid, and 6-byte chaddr == my_mac
+                addr @a0, dhcp_msg
+                t0 = mem8[a0 + dhcp4.Dhcp4Msg.op]
+                if t0 ~= dhcp4.DHCP_OP_REPLY then
+                    goto .drx_done
+                end
+                t0:32 = mem32[a0 + dhcp4.Dhcp4Msg.xid]
+                addr @t1, dhcp_xid
+                t1:32 = mem32[t1]
+                if t0:32 ~= t1:32 then
+                    goto .drx_done
+                end
+                addr @a1, my_mac
+                t0:32 = mem32[a0 + dhcp4.Dhcp4Msg.chaddr + 0]
+                t1:32 = mem32[a1 + 0]
+                if t0:32 ~= t1:32 then
+                    goto .drx_done
+                end
+                t0 = mem16[a0 + dhcp4.Dhcp4Msg.chaddr + 4]
+                t1 = mem16[a1 + 4]
+                if t0 ~= t1 then
+                    goto .drx_done
+                end
+
+                t0 = mem8[a0 + dhcp4.Dhcp4Msg.msg_type]
+                if st_s:32 == DHCP_STATE_DISCOVERING then
+                    if t0 == dhcp4.DHCP_OFFER then
+                        t1:32 = mem32[a0 + dhcp4.Dhcp4Msg.yiaddr]
+                        if t1:32 == 0 then
+                            goto .drx_done
+                        end
+                        addr @a1, dhcp_offer_ip
+                        mem32[a1] = t1:32
+
+                        t1:32 = mem32[a0 + dhcp4.Dhcp4Msg.server_id]
+                        if t1:32 == 0 then
+                            t1:32 = mem32[a0 + dhcp4.Dhcp4Msg.siaddr]
+                        end
+                        if t1:32 == 0 then
+                            t1:32 = src_ip_s:32
+                        end
+                        addr @a1, dhcp_server_ip
+                        mem32[a1] = t1:32
+
+                        t1 = DHCP_STATE_REQUESTING
+                        addr @a1, dhcp_state
+                        mem32[a1] = t1:32
+                        t1 = 0
+                        addr @a1, dhcp_retries
+                        mem32[a1] = t1:32
+
+                        invoke dhcp_send_request
+                        movi @a0, DHCP_RETRY_NS
+                        invoke dhcp_arm_timer
+                        invoke arm_net_chan_rx_poll
+                    end
+                    goto .drx_done
+                end
+
+                // st_s == DHCP_STATE_REQUESTING
+                if t0 == dhcp4.DHCP_ACK then
+                    t1:32 = mem32[a0 + dhcp4.Dhcp4Msg.yiaddr]
+                    if t1:32 == 0 then
+                        goto .drx_done
+                    end
+                    addr @a1, cfg_local_ip
+                    mem32[a1] = t1:32
+
+                    t1:32 = mem32[a0 + dhcp4.Dhcp4Msg.subnet_mask]
+                    if t1:32 ~= 0 then
+                        addr @a1, cfg_mask_ip
+                        mem32[a1] = t1:32
+                    end
+                    t1:32 = mem32[a0 + dhcp4.Dhcp4Msg.router]
+                    if t1:32 ~= 0 then
+                        addr @a1, cfg_gw_ip
+                        mem32[a1] = t1:32
+                    end
+                    t1:32 = mem32[a0 + dhcp4.Dhcp4Msg.dns]
+                    if t1:32 ~= 0 then
+                        addr @a1, cfg_dns_ip
+                        mem32[a1] = t1:32
+                    end
+                    t1:32 = mem32[a0 + dhcp4.Dhcp4Msg.lease_time]
+                    addr @a1, dhcp_lease_s
+                    mem32[a1] = t1:32
+
+                    t1 = DHCP_STATE_BOUND
+                    addr @a1, dhcp_state
+                    mem32[a1] = t1:32
+                    t1 = 0
+                    addr @a1, dhcp_retries
+                    mem32[a1] = t1:32
+
+                    // Disarm retry timer; arm single renewal timer at lease/2 (clamped [60s..86400s]) if lease > 0
+                    invoke dhcp_cancel_timer
+                    addr @a1, dhcp_lease_s
+                    a0:32 = mem32[a1]
+                    if a0:32 ~= 0 then
+                        a0 >>= 1
+                        movi @t1, DHCP_RENEW_MIN_S
+                        if a0 <u t1 then
+                            a0 := t1
+                        end
+                        movi @t1, DHCP_RENEW_MAX_S
+                        if a0 >u t1 then
+                            a0 := t1
+                        end
+                        movi @t1, 1000000000
+                        a0 *= t1
+                        invoke dhcp_arm_timer
+                    end
+                    invoke log_dhcp_bound
+                    goto .drx_done
+                end
+
+                if t0 == dhcp4.DHCP_NAK then
+                    addr @a1, dhcp_retries
+                    t1:32 = mem32[a1]
+                    t1 += 1
+                    mem32[a1] = t1:32
+                    if t1:32 >u DHCP_MAX_RETRIES then
+                        invoke cfg_init_defaults
+                        t1 = DHCP_STATE_FALLBACK
+                        addr @a1, dhcp_state
+                        mem32[a1] = t1:32
+                        invoke dhcp_cancel_timer
+                    else
+                        t1 = DHCP_STATE_DISCOVERING
+                        addr @a1, dhcp_state
+                        mem32[a1] = t1:32
+                        invoke dhcp_send_discover
+                        movi @a0, DHCP_RETRY_NS
+                        invoke dhcp_arm_timer
+                        invoke arm_net_chan_rx_poll
+                    end
+                end
+            .drx_done:
+            end
+            ret
+        end
+
+    // dhcp_on_timer() — handles one-shot KEY_DHCP_TIMER retry expiry or lease renewal
+    align 4
+    dhcp_on_timer:
+        do
+            let st_s @ abi.s0
+            let a0 @ abi.arg0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, align 16
+                addr @t0, dhcp_state
+                st_s:32 = mem32[t0]
+
+                if st_s:32 == DHCP_STATE_DISCOVERING then
+                    addr @t0, dhcp_retries
+                    t1:32 = mem32[t0]
+                    t1 += 1
+                    mem32[t0] = t1:32
+                    if t1:32 >u DHCP_MAX_RETRIES then
+                        invoke cfg_init_defaults
+                        t1 = DHCP_STATE_FALLBACK
+                        addr @t0, dhcp_state
+                        mem32[t0] = t1:32
+                        goto .dtmr_done
+                    end
+                    invoke dhcp_send_discover
+                    movi @a0, DHCP_RETRY_NS
+                    invoke dhcp_arm_timer
+                    invoke arm_net_chan_rx_poll
+                    goto .dtmr_done
+                end
+
+                if st_s:32 == DHCP_STATE_REQUESTING then
+                    addr @t0, dhcp_retries
+                    t1:32 = mem32[t0]
+                    t1 += 1
+                    mem32[t0] = t1:32
+                    if t1:32 >u DHCP_MAX_RETRIES then
+                        invoke cfg_init_defaults
+                        t1 = DHCP_STATE_FALLBACK
+                        addr @t0, dhcp_state
+                        mem32[t0] = t1:32
+                        goto .dtmr_done
+                    end
+                    invoke dhcp_send_request
+                    movi @a0, DHCP_RETRY_NS
+                    invoke dhcp_arm_timer
+                    invoke arm_net_chan_rx_poll
+                    goto .dtmr_done
+                end
+
+                if st_s:32 == DHCP_STATE_BOUND then
+                    // Lease half-life renewal timer fired -> re-run DHCPv4 acquisition cleanly
+                    invoke dhcp_start
+                end
+            .dtmr_done:
             end
             ret
         end
@@ -1187,6 +1997,10 @@ region text, exec, align=16
                     if t0 ~= 0 then
                         a0 = sc.SYS_HANDLE_CLOSE
                         a1 := t0
+                        a2 = 0
+                        a3 = 0
+                        a4 = 0
+                        a5 = 0
                         invoke usys.u_syscall5
                     end
                 end
@@ -1223,6 +2037,16 @@ region text, exec, align=16
                         addr @t0, nic_link_up
                         t1 = 0
                         mem32[t0] = t1:32
+                    else
+                        addr @t0, nic_link_up
+                        t1:32 = mem32[t0]
+                        if t1:32 ~= 0 then
+                            addr @t0, dhcp_state
+                            t1:32 = mem32[t0]
+                            if t1:32 == DHCP_STATE_IDLE then
+                                invoke dhcp_start
+                            end
+                        end
                     end
                 end
 
@@ -1264,9 +2088,11 @@ region text, exec, align=16
                 t1:32 = mem32[a0]
                 mem8[t0 + pnet.NetStatusPayload.link_up] = t1
                 mem8[t0 + pnet.NetStatusPayload.active_tcp] = act_cnt
-                movi @t1, tcp.GUEST_IP_NBO
+                addr @a0, cfg_local_ip
+                t1:32 = mem32[a0]
                 mem32[t0 + pnet.NetStatusPayload.local_ip] = t1:32
-                movi @t1, tcp.GATEWAY_IP_NBO
+                addr @a0, cfg_gw_ip
+                t1:32 = mem32[a0]
                 mem32[t0 + pnet.NetStatusPayload.gw_ip] = t1:32
 
                 addr @a2, chan_desc
@@ -1315,7 +2141,8 @@ region text, exec, align=16
                 t1 += tcp.TcpSock.peer_mac
                 mem64[t0 + tcp.TcpBuildArgs.dst_mac] = t1
                 mem64[t0 + tcp.TcpBuildArgs.payload] = pay_p
-                movi @t1, tcp.GUEST_IP_NBO
+                addr @t1, cfg_local_ip
+                t1:32 = mem32[t1]
                 mem32[t0 + tcp.TcpBuildArgs.my_ip] = t1:32
                 t1:32 = mem32[sk + tcp.TcpSock.remote_ip]
                 mem32[t0 + tcp.TcpBuildArgs.dst_ip] = t1:32
@@ -1377,6 +2204,7 @@ region text, exec, align=16
                     invoke usys.u_syscall5
                     a0 = sc.SYS_HANDLE_CLOSE
                     a1 = mem64[sk + tcp.TcpSock.stream_h]
+                    a2 = 0
                     invoke usys.u_syscall5
                     t1 = 0
                     mem64[sk + tcp.TcpSock.stream_h] = t1
@@ -1503,6 +2331,8 @@ region text, exec, align=16
                         mem32[sk + tcp.TcpSock.snd_nxt] = t1:32
 
                         a0 = sc.SYS_CLOCK_MONOTONIC
+                        a1 = 0
+                        a2 = 0
                         invoke usys.u_syscall5
                         movi @t0, RTO_NS
                         r0 += t0
@@ -1535,6 +2365,8 @@ region text, exec, align=16
                     mem32[sk + tcp.TcpSock.state] = t1:32
 
                     a0 = sc.SYS_CLOCK_MONOTONIC
+                    a1 = 0
+                    a2 = 0
                     invoke usys.u_syscall5
                     movi @t0, RTO_NS
                     r0 += t0
@@ -1585,7 +2417,8 @@ region text, exec, align=16
                 invoke udp_pay_ptr
                 addr @t0, udp_bargs
                 mem64[t0 + tcp.UdpBuildArgs.payload] = r0
-                movi @t1, tcp.GUEST_IP_NBO
+                addr @t1, cfg_local_ip
+                t1:32 = mem32[t1]
                 mem32[t0 + tcp.UdpBuildArgs.my_ip] = t1:32
                 t1:32 = mem32[us + UdpSlot.dst_ip]
                 mem32[t0 + tcp.UdpBuildArgs.dst_ip] = t1:32
@@ -1637,7 +2470,8 @@ region text, exec, align=16
                     movi @t1, 4096
                     a0 += t1
                     addr @a1, my_mac
-                    movi @a2, tcp.GUEST_IP_NBO
+                    addr @t1, cfg_local_ip
+                    a2:32 = mem32[t1]
                     a3:32 = mem32[us + UdpSlot.nh_ip]
                     invoke tcp.arp_build_request
                     a0 := r0
@@ -1843,7 +2677,7 @@ region text, exec, align=16
                     mem16[idx + tcp.TcpSock.remote_port] = t1
                     a0:32 = mem32[t0 + pnet.NetReqHdr.ipv4_be]
                     mem32[idx + tcp.TcpSock.remote_ip] = a0:32
-                    invoke tcp.next_hop_ip
+                    invoke route_next_hop
                     mem32[idx + tcp.TcpSock.next_hop] = r0:32
 
                     // Assign monotonic ISN
@@ -1895,7 +2729,8 @@ region text, exec, align=16
                         movi @t0, 4096
                         a0 += t0
                         addr @a1, my_mac
-                        movi @a2, tcp.GUEST_IP_NBO
+                        addr @t0, cfg_local_ip
+                        a2:32 = mem32[t0]
                         a3:32 = mem32[idx + tcp.TcpSock.next_hop]
                         invoke tcp.arp_build_request
                         a0 := r0
@@ -1968,10 +2803,11 @@ region text, exec, align=16
                     mem16[t0 + UdpSlot.sport] = r0
                     t1 = 53
                     mem16[t0 + UdpSlot.dport] = t1
-                    movi @t1, tcp.DNS_IP_NBO
+                    addr @a0, cfg_dns_ip
+                    t1:32 = mem32[a0]
                     mem32[t0 + UdpSlot.dst_ip] = t1:32
                     a0 := t1
-                    invoke tcp.next_hop_ip
+                    invoke route_next_hop
                     t0 = mem64[stack + frame.sk_s]
                     mem32[t0 + UdpSlot.nh_ip] = r0:32
                     t1 = 0
@@ -2036,10 +2872,11 @@ region text, exec, align=16
                     mem16[t0 + UdpSlot.dport] = t1
                     a0:32 = mem32[a1 + pnet.NetReqHdr.ipv4_be]
                     if a0:32 == 0 then
-                        movi @a0, tcp.GATEWAY_IP_NBO
+                        addr @a1, cfg_gw_ip
+                        a0:32 = mem32[a1]
                     end
                     mem32[t0 + UdpSlot.dst_ip] = a0:32
-                    invoke tcp.next_hop_ip
+                    invoke route_next_hop
                     t0 = mem64[stack + frame.sk_s]
                     mem32[t0 + UdpSlot.nh_ip] = r0:32
                     t1 = 0
@@ -2228,6 +3065,7 @@ region text, exec, align=16
                     a1 = mem64[t0 + hi * 8]
                     if a1 ~= 0 then
                         a0 = sc.SYS_HANDLE_CLOSE
+                        a2 = 0
                         invoke usys.u_syscall5
                     end
                     hi += 1
@@ -2625,6 +3463,20 @@ region text, exec, align=16
                     idx += 1
                 end
             .hrt_done:
+                addr @t0, dhcp_state
+                t0:32 = mem32[t0]
+                if t0:32 == DHCP_STATE_DISCOVERING then
+                    goto .hrt_chk_dhcp
+                end
+                if t0:32 == DHCP_STATE_REQUESTING then
+                .hrt_chk_dhcp:
+                    addr @t0, dhcp_timer_req
+                    t0 = mem64[t0]
+                    if t0 == 0 then
+                        movi @a0, DHCP_RETRY_NS
+                        invoke dhcp_arm_timer
+                    end
+                end
                 addr @t0, net_is_channel
                 t0:32 = mem32[t0]
                 if t0:32 ~= 0 then
@@ -2642,7 +3494,7 @@ region text, exec, align=16
     ho_retire_and_exit:
         do
             let idx @ abi.s0, sk @ abi.s1
-            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
             frame save abi.lr, abi.s0, abi.s1, align 16
                 idx = 0
                 while idx <u tcp.TCP_MAX_SOCKS do
@@ -2655,6 +3507,7 @@ region text, exec, align=16
                         mem64[sk + tcp.TcpSock.stream_h] = t1
                         a0 = sc.SYS_HANDLE_CLOSE
                         a1 := t0
+                        a2 = 0
                         invoke usys.u_syscall5
                     end
                     t0 = mem64[sk + tcp.TcpSock.client_h]
@@ -2663,6 +3516,7 @@ region text, exec, align=16
                         mem64[sk + tcp.TcpSock.client_h] = t1
                         a0 = sc.SYS_HANDLE_CLOSE
                         a1 := t0
+                        a2 = 0
                         invoke usys.u_syscall5
                     end
                     idx += 1
@@ -2673,6 +3527,7 @@ region text, exec, align=16
                 if t1 ~= 0 then
                     a0 = sc.SYS_HANDLE_CLOSE
                     movi @a1, pcon.H_NETD_CTL0
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
                 addr @t0, cli_active
@@ -2680,6 +3535,7 @@ region text, exec, align=16
                 if t1 ~= 0 then
                     a0 = sc.SYS_HANDLE_CLOSE
                     movi @a1, pcon.H_NETD_CTL1
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
                 addr @t0, ho_ctl_h
@@ -2687,6 +3543,15 @@ region text, exec, align=16
                 if t1 ~= 0 then
                     a0 = sc.SYS_HANDLE_CLOSE
                     a1 := t1
+                    a2 = 0
+                    invoke usys.u_syscall5
+                end
+                addr @t0, log_stream_h
+                t1 = mem64[t0]
+                if t1 ~= 0 then
+                    a0 = sc.SYS_HANDLE_CLOSE
+                    a1 := t1
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
                 addr @t0, dma_h
@@ -2694,6 +3559,7 @@ region text, exec, align=16
                 if t1 ~= 0 then
                     a0 = sc.SYS_HANDLE_CLOSE
                     a1 := t1
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
                 addr @t0, net_chan_port_h
@@ -2701,6 +3567,7 @@ region text, exec, align=16
                 if t1 ~= 0 then
                     a0 = sc.SYS_HANDLE_CLOSE
                     a1 := t1
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
                 addr @t0, port_h
@@ -2708,11 +3575,13 @@ region text, exec, align=16
                 if t1 ~= 0 then
                     a0 = sc.SYS_HANDLE_CLOSE
                     a1 := t1
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
 
                 a0 = sc.SYS_PROC_EXIT
                 a1 = 0
+                a2 = 0
                 invoke usys.u_syscall5
             end
             ret
@@ -2878,13 +3747,17 @@ region text, exec, align=16
                 // 5. Populate NetHandoverHeader at blob_va + 48
                 t0 = blob_va
                 t0 += handover.HandoverBlobHeader.SIZE
-                movi @t1, tcp.GUEST_IP_NBO
+                addr @a0, cfg_local_ip
+                t1:32 = mem32[a0]
                 mem32[t0 + handover.NetHandoverHeader.local_ip] = t1:32
-                movi @t1, tcp.GATEWAY_IP_NBO
+                addr @a0, cfg_gw_ip
+                t1:32 = mem32[a0]
                 mem32[t0 + handover.NetHandoverHeader.gw_ip] = t1:32
-                movi @t1, tcp.SUBNET_MASK_NBO
+                addr @a0, cfg_mask_ip
+                t1:32 = mem32[a0]
                 mem32[t0 + handover.NetHandoverHeader.mask_ip] = t1:32
-                movi @t1, tcp.DNS_IP_NBO
+                addr @a0, cfg_dns_ip
+                t1:32 = mem32[a0]
                 mem32[t0 + handover.NetHandoverHeader.dns_ip] = t1:32
                 addr @a0, ip_id_ctr
                 t1:32 = mem32[a0]
@@ -3079,6 +3952,18 @@ region text, exec, align=16
                     mem32[t0] = t1:32
                     goto .prep_wait
                 end
+                movi @t0, KEY_DHCP_TIMER
+                if t1 == t0 then
+                    addr @t0, ev_buf
+                    a0 = mem64[t0 + ipc.PortEvent.req_id]
+                    addr @t1, dhcp_timer_req
+                    a1 = mem64[t1]
+                    if a0 == a1 then
+                        a2 = 0
+                        mem64[t1] = a2
+                    end
+                    goto .prep_wait
+                end
                 movi @t0, KEY_HANDOVER
                 if t1 ~= t0 then
                     goto .prep_wait
@@ -3199,6 +4084,7 @@ region text, exec, align=16
                 if blob_h ~= 0 then
                     a0 = sc.SYS_HANDLE_CLOSE
                     a1 := blob_h
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
                 a0 = 0
@@ -3259,6 +4145,7 @@ region text, exec, align=16
                         a0 = sc.SYS_HANDLE_CLOSE
                         addr @t0, ho_ctl_h
                         a1 = mem64[t0]
+                        a2 = 0
                         t1 = 0
                         mem64[t0] = t1
                         invoke usys.u_syscall5
@@ -3336,6 +4223,7 @@ region text, exec, align=16
                 if r1 ~= err.OK then
                     a0 = sc.SYS_PROC_EXIT
                     a1 = 1
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
                 t0 = r0
@@ -3343,6 +4231,7 @@ region text, exec, align=16
                 if t0 ~= typ.OBJ_CHANNEL_END then
                     a0 = sc.SYS_PROC_EXIT
                     a1 = 1
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
                 addr @t0, ho_ctl_h
@@ -3361,6 +4250,7 @@ region text, exec, align=16
                 if r1 ~= err.OK then
                     a0 = sc.SYS_PROC_EXIT
                     a1 = 1
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
 
@@ -3560,8 +4450,37 @@ region text, exec, align=16
                 movi @a1, tcp.TcpSock.SIZE * tcp.TCP_MAX_SOCKS
                 invoke mem.zero
 
+                // Restore dynamic IPv4 lease configuration from NetHandoverHeader (preserving active lease!)
+                invoke cfg_init_defaults
                 t0 = blob_va
                 t0 += handover.HandoverBlobHeader.SIZE
+                t1:32 = mem32[t0 + handover.NetHandoverHeader.local_ip]
+                if t1:32 ~= 0 then
+                    addr @a0, cfg_local_ip
+                    mem32[a0] = t1:32
+                end
+                t1:32 = mem32[t0 + handover.NetHandoverHeader.gw_ip]
+                if t1:32 ~= 0 then
+                    addr @a0, cfg_gw_ip
+                    mem32[a0] = t1:32
+                end
+                t1:32 = mem32[t0 + handover.NetHandoverHeader.mask_ip]
+                if t1:32 ~= 0 then
+                    addr @a0, cfg_mask_ip
+                    mem32[a0] = t1:32
+                end
+                t1:32 = mem32[t0 + handover.NetHandoverHeader.dns_ip]
+                if t1:32 ~= 0 then
+                    addr @a0, cfg_dns_ip
+                    mem32[a0] = t1:32
+                end
+                t1 = DHCP_STATE_BOUND
+                addr @a0, dhcp_state
+                mem32[a0] = t1:32
+                t1 = 0
+                addr @a0, dhcp_timer_req
+                mem64[a0] = t1
+
                 t1:32 = mem32[t0 + handover.NetHandoverHeader.ip_id_ctr]
                 addr @a0, ip_id_ctr
                 mem32[a0] = t1:32
@@ -3616,6 +4535,7 @@ region text, exec, align=16
 
                 a0 = sc.SYS_HANDLE_CLOSE
                 a1 := blob_h
+                a2 = 0
                 invoke usys.u_syscall5
                 blob_h = 0
 
@@ -3838,6 +4758,7 @@ region text, exec, align=16
                 if blob_h ~= 0 then
                     a0 = sc.SYS_HANDLE_CLOSE
                     a1 := blob_h
+                    a2 = 0
                     invoke usys.u_syscall5
                 end
                 a0 = 0
@@ -3883,7 +4804,8 @@ region text, exec, align=16
                             a2 := acts
                             a3 := tx
                             addr @a4, my_mac
-                            movi @a5, tcp.GUEST_IP_NBO
+                            addr @t0, cfg_local_ip
+                            a5:32 = mem32[t0]
                             invoke tcp.arp_handle_rx
                             if r0 >u 0 then
                                 a0 := r0
@@ -3897,7 +4819,8 @@ region text, exec, align=16
                                 if t0 == tcp.IpProto__Tcp then
                                     a0 := rx
                                     a1 := acts
-                                    movi @a2, tcp.GUEST_IP_NBO
+                                    addr @t1, cfg_local_ip
+                                    a2:32 = mem32[t1]
                                     addr @a3, tcp_parsed
                                     invoke tcp.tcp_parse_frame
                                     if r0 ~= 0 then
@@ -4032,6 +4955,7 @@ region text, exec, align=16
                                                                 if t1 ~= 0 then
                                                                     a0 = sc.SYS_HANDLE_CLOSE
                                                                     a1 := t1
+                                                                    a2 = 0
                                                                     invoke usys.u_syscall5
                                                                     t1 = 0
                                                                     mem64[sk + tcp.TcpSock.client_h] = t1
@@ -4061,6 +4985,7 @@ region text, exec, align=16
                                                                 if t1 ~= 0 then
                                                                     a0 = sc.SYS_HANDLE_CLOSE
                                                                     a1 := t1
+                                                                    a2 = 0
                                                                     invoke usys.u_syscall5
                                                                     t1 = 0
                                                                     mem64[sk + tcp.TcpSock.stream_h] = t1
@@ -4087,68 +5012,108 @@ region text, exec, align=16
                                 elseif t0 == tcp.IpProto__Udp then
                                     a0 := rx
                                     a1 := acts
-                                    movi @a2, tcp.GUEST_IP_NBO
-                                    addr @a3, udp_parsed
-                                    invoke tcp.udp_parse_frame
+                                    addr @a2, udp_parsed
+                                    invoke tcp.udp_parse_frame_any
                                     if r0 ~= 0 then
-                                        idx = 0
-                                        while idx <u UDP_MAX_SLOTS do
-                                            a0 := idx
-                                            invoke udp_slot_ptr
-                                            sk := r0
-                                            t1 = mem8[sk + UdpSlot.op]
-                                            if t1 ~= 0 then
-                                                addr @t0, udp_parsed
-                                                a0 = mem16[t0 + tcp.UdpParsed.dport]
-                                                a1 = mem16[sk + UdpSlot.sport]
-                                                if a0 == a1 then
-                                                    if t1 == 1 then
-                                                        // DNS A-record response!
-                                                        a0:32 = mem32[t0 + tcp.UdpParsed.pay_off]
-                                                        a0 += rx
-                                                        a1:32 = mem32[t0 + tcp.UdpParsed.pay_len]
-                                                        a2 = mem16[sk + UdpSlot.txid]
-                                                        invoke tcp.dns_parse_response_a
-                                                        if r0 ~= 0 then
-                                                            mem64[stack + frame.tmp_v] = r0
-                                                            t1 = 0
-                                                            mem8[sk + UdpSlot.op] = t1
-                                                            mem8[sk + UdpSlot.arp_wait] = t1
-                                                            mem64[sk + UdpSlot.deadline_ns] = t1
-                                                            a0 = mem8[sk + UdpSlot.cli]
-                                                            a1 = pnet.NETD_OP_DNS_A
-                                                            a2:32 = mem32[sk + UdpSlot.req_id]
-                                                            a3 = err.OK
-                                                            a4 = mem64[stack + frame.tmp_v]
-                                                            a5 = 0
-                                                            invoke ctl_send_resp
-                                                            break
-                                                        end
-                                                    elseif t1 == 2 then
-                                                        // SNTP v4 response!
-                                                        a0:32 = mem32[t0 + tcp.UdpParsed.pay_off]
-                                                        a0 += rx
-                                                        a1:32 = mem32[t0 + tcp.UdpParsed.pay_len]
-                                                        invoke tcp.sntp_parse_response
-                                                        if r0 ~= 0 then
-                                                            mem64[stack + frame.tmp_v] = r0
-                                                            t1 = 0
-                                                            mem8[sk + UdpSlot.op] = t1
-                                                            mem8[sk + UdpSlot.arp_wait] = t1
-                                                            mem64[sk + UdpSlot.deadline_ns] = t1
-                                                            a0 = mem8[sk + UdpSlot.cli]
-                                                            a1 = pnet.NETD_OP_SNTP_TIME
-                                                            a2:32 = mem32[sk + UdpSlot.req_id]
-                                                            a3 = err.OK
-                                                            a4 = mem64[stack + frame.tmp_v]
-                                                            a5 = 0
-                                                            invoke ctl_send_resp
-                                                            break
+                                        // 1) Check RFC 2131 DHCPv4 server reply (UDP src=67 -> dst=68)
+                                        addr @t0, udp_parsed
+                                        a0 = mem16[t0 + tcp.UdpParsed.dport]
+                                        if a0 == DHCP_CLIENT_PORT then
+                                            a1 = mem16[t0 + tcp.UdpParsed.sport]
+                                            if a1 == DHCP_SERVER_PORT then
+                                                a2:32 = mem32[t0 + tcp.UdpParsed.dst_ip]
+                                                movi @t1, 0xffffffff
+                                                if a2:32 == t1:32 then
+                                                    goto .udp_is_dhcp
+                                                end
+                                                addr @t1, cfg_local_ip
+                                                t1:32 = mem32[t1]
+                                                if a2:32 == t1:32 then
+                                                    goto .udp_is_dhcp
+                                                end
+                                                addr @t1, dhcp_state
+                                                t1:32 = mem32[t1]
+                                                if t1:32 == DHCP_STATE_DISCOVERING then
+                                                    goto .udp_is_dhcp
+                                                end
+                                                if t1:32 == DHCP_STATE_REQUESTING then
+                                                .udp_is_dhcp:
+                                                    addr @t0, udp_parsed
+                                                    a0:32 = mem32[t0 + tcp.UdpParsed.pay_off]
+                                                    a0 += rx
+                                                    a1:32 = mem32[t0 + tcp.UdpParsed.pay_len]
+                                                    a2:32 = mem32[t0 + tcp.UdpParsed.src_ip]
+                                                    invoke dhcp_handle_rx
+                                                    goto .rx_done
+                                                end
+                                            end
+                                        end
+
+                                        // 2) Normal unicast UDP (DNS / SNTP): require dst_ip == cfg_local_ip
+                                        addr @t0, udp_parsed
+                                        a0:32 = mem32[t0 + tcp.UdpParsed.dst_ip]
+                                        addr @t1, cfg_local_ip
+                                        t1:32 = mem32[t1]
+                                        if a0:32 == t1:32 then
+                                            idx = 0
+                                            while idx <u UDP_MAX_SLOTS do
+                                                a0 := idx
+                                                invoke udp_slot_ptr
+                                                sk := r0
+                                                t1 = mem8[sk + UdpSlot.op]
+                                                if t1 ~= 0 then
+                                                    addr @t0, udp_parsed
+                                                    a0 = mem16[t0 + tcp.UdpParsed.dport]
+                                                    a1 = mem16[sk + UdpSlot.sport]
+                                                    if a0 == a1 then
+                                                        if t1 == 1 then
+                                                            // DNS A-record response!
+                                                            a0:32 = mem32[t0 + tcp.UdpParsed.pay_off]
+                                                            a0 += rx
+                                                            a1:32 = mem32[t0 + tcp.UdpParsed.pay_len]
+                                                            a2 = mem16[sk + UdpSlot.txid]
+                                                            invoke tcp.dns_parse_response_a
+                                                            if r0 ~= 0 then
+                                                                mem64[stack + frame.tmp_v] = r0
+                                                                t1 = 0
+                                                                mem8[sk + UdpSlot.op] = t1
+                                                                mem8[sk + UdpSlot.arp_wait] = t1
+                                                                mem64[sk + UdpSlot.deadline_ns] = t1
+                                                                a0 = mem8[sk + UdpSlot.cli]
+                                                                a1 = pnet.NETD_OP_DNS_A
+                                                                a2:32 = mem32[sk + UdpSlot.req_id]
+                                                                a3 = err.OK
+                                                                a4 = mem64[stack + frame.tmp_v]
+                                                                a5 = 0
+                                                                invoke ctl_send_resp
+                                                                break
+                                                            end
+                                                        elseif t1 == 2 then
+                                                            // SNTP v4 response!
+                                                            a0:32 = mem32[t0 + tcp.UdpParsed.pay_off]
+                                                            a0 += rx
+                                                            a1:32 = mem32[t0 + tcp.UdpParsed.pay_len]
+                                                            invoke tcp.sntp_parse_response
+                                                            if r0 ~= 0 then
+                                                                mem64[stack + frame.tmp_v] = r0
+                                                                t1 = 0
+                                                                mem8[sk + UdpSlot.op] = t1
+                                                                mem8[sk + UdpSlot.arp_wait] = t1
+                                                                mem64[sk + UdpSlot.deadline_ns] = t1
+                                                                a0 = mem8[sk + UdpSlot.cli]
+                                                                a1 = pnet.NETD_OP_SNTP_TIME
+                                                                a2:32 = mem32[sk + UdpSlot.req_id]
+                                                                a3 = err.OK
+                                                                a4 = mem64[stack + frame.tmp_v]
+                                                                a5 = 0
+                                                                invoke ctl_send_resp
+                                                                break
+                                                            end
                                                         end
                                                     end
                                                 end
+                                                idx += 1
                                             end
-                                            idx += 1
                                         end
                                     end
                                 end
@@ -4156,6 +5121,8 @@ region text, exec, align=16
                         end
                     end
                 end
+            .rx_done:
+                r0 = 0
             end
             ret
         end
@@ -4178,6 +5145,15 @@ region text, exec, align=16
                 tx += t0
 
                 if idx == 0 then
+                    // Initialize dynamic IPv4 defaults before backend / DHCP startup
+                    invoke cfg_init_defaults
+                    t1 = DHCP_STATE_IDLE
+                    addr @t0, dhcp_state
+                    mem32[t0] = t1:32
+                    t1 = 0
+                    addr @t0, dhcp_timer_req
+                    mem64[t0] = t1
+
                     // Auto-detect Slot 3 backend (OBJ_CHANNEL_END NET1 vs OBJ_DEVICE DEV_KIND_NET)
                     a0 = 0
                     invoke init_net_backend
@@ -4190,6 +5166,11 @@ region text, exec, align=16
                     movi @t1, 49152
                     mem32[t0] = t1:32
                     a0 = sc.SYS_CLOCK_MONOTONIC
+                    a1 = 0
+                    a2 = 0
+                    a3 = 0
+                    a4 = 0
+                    a5 = 0
                     invoke usys.u_syscall5
                     addr @t0, isn_ctr
                     movi @t1, 0x12345678
@@ -4225,6 +5206,27 @@ region text, exec, align=16
                         end
                     end
 
+                    // Probe optional Slot 7 H_NETD_LOG (OBJ_BYTE_STREAM) for DHCP bound logging
+                    addr @t0, log_stream_h
+                    t1 = 0
+                    mem64[t0] = t1
+                    a0 = sc.SYS_HANDLE_INSPECT
+                    movi @a1, H_NETD_LOG
+                    a2 = 0
+                    a3 = 0
+                    a4 = 0
+                    a5 = 0
+                    invoke usys.u_syscall5
+                    if r1 == err.OK then
+                        t0 = r0
+                        t0 &= 0xffff
+                        if t0 == typ.OBJ_BYTE_STREAM then
+                            addr @t0, log_stream_h
+                            movi @t1, H_NETD_LOG
+                            mem64[t0] = t1
+                        end
+                    end
+
                     // Bind H_NETD_CTL0 (Slot 4 -> KEY_CTL0) and optionally H_NETD_CTL1 (Slot 5 -> KEY_CTL1)
                     a0 = 1
                     invoke ho_bind_client_handles
@@ -4240,6 +5242,9 @@ region text, exec, align=16
                             idx += 1
                         end
                     end
+
+                    // Start live RFC 2131 DHCPv4 client on cold boot (skipped on RHO1 standby handover!)
+                    invoke dhcp_start
                 end
 
             .r0_loop:
@@ -4367,6 +5372,8 @@ region text, exec, align=16
                     mem32[t0] = t1:32
 
                     a0 = sc.SYS_CLOCK_MONOTONIC
+                    a1 = 0
+                    a2 = 0
                     invoke usys.u_syscall5
                     acts := r0                                  // now_ns
 
@@ -4418,6 +5425,7 @@ region text, exec, align=16
                                         if t1 ~= 0 then
                                             a0 = sc.SYS_HANDLE_CLOSE
                                             a1 := t1
+                                            a2 = 0
                                             invoke usys.u_syscall5
                                             t1 = 0
                                             mem64[sk + tcp.TcpSock.stream_h] = t1
@@ -4443,7 +5451,8 @@ region text, exec, align=16
                                         if t0:32 == tcp.TcpState__ArpWait then
                                             a0 := tx
                                             addr @a1, my_mac
-                                            movi @a2, tcp.GUEST_IP_NBO
+                                            addr @t0, cfg_local_ip
+                                            a2:32 = mem32[t0]
                                             a3:32 = mem32[sk + tcp.TcpSock.next_hop]
                                             invoke tcp.arp_build_request
                                             a0 := r0
@@ -4592,10 +5601,30 @@ region text, exec, align=16
                         idx += 1
                     end
 
-                    // Re-arm poll ONLY if active TCP sockets or UDP requests remain in flight!
+                    // Re-arm poll ONLY if active TCP sockets, UDP requests, or DHCPv4 handshake remain in flight!
                     invoke has_active_net_io
                     if r0 ~= 0 then
                         invoke arm_net_chan_rx_poll
+                    end
+                    goto .r0_loop
+                end
+
+                // ---- Event 4c: One-Shot DHCPv4 Retry / Lease Renewal Timer (KEY_DHCP_TIMER == 502) ----
+                movi @t0, KEY_DHCP_TIMER
+                if t1 == t0 then
+                    addr @t0, ev_buf
+                    a0 = mem64[t0 + ipc.PortEvent.req_id]
+                    addr @t1, dhcp_timer_req
+                    a1 = mem64[t1]
+                    if a0 ~= 0 then
+                        if a0 == a1 then
+                            a2 = 0
+                            mem64[t1] = a2
+                            a2:32 = mem32[t0 + ipc.PortEvent.status]
+                            if a2:32 == err.OK then
+                                invoke dhcp_on_timer
+                            end
+                        end
                     end
                 end
 
@@ -5042,6 +6071,7 @@ _start:
             if t0 == '2' then
                 a0 = sc.SYS_PROC_EXIT
                 a1 = 0
+                a2 = 0
                 invoke usys.u_syscall5
             end
         end
@@ -5051,6 +6081,7 @@ _start:
 
 emit mem.text
 emit crc.text
+emit dhcp4.text
 emit handover.text
 emit tcp.text
 emit usys.text
