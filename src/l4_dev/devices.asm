@@ -7685,6 +7685,7 @@ end
                                     a0 = mem64[stack + frame.dr_s]
                                     t0:32 = mem32[a0 + lt.DevRec.backend]
                                     if t0:32 == BLK_BACKEND_NVME then
+                                        r0 = err.OK
                                         addr @t0, hw_drivers_ptr
                                         t0 = mem64[t0]
                                         if t0 ~= 0 then
