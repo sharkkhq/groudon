@@ -1,18 +1,16 @@
 # Ruby bare-metal kernel build & verification Makefile
 # Zero external linker or bootloader dependencies — 100% Kyogre (--emit exe / --emit bin)
 
-# Auto-discover toolchain & firmware across Linux distros and macOS; all remain overridable.
-_KYOGRE_LOCAL := $(firstword $(abspath $(wildcard \
-	.sapphire-pinned/sapphire \
+# Auto-discover latest sapphire/hydro toolchain & firmware across Linux and macOS (unpinned; always overridable).
+_SAPPHIRE_LOCAL := $(firstword $(abspath $(wildcard \
 	../sapphire/sapphire \
 	../kyogre/sapphire \
 	$(HOME)/projects/sapphire/sapphire \
 	$(HOME)/Projects/sapphire/sapphire \
 	$(HOME)/projects/kyogre/sapphire \
 	$(HOME)/Projects/kyogre/sapphire)))
-_KYOGRE_DEFAULT := $(if $(_KYOGRE_LOCAL),$(_KYOGRE_LOCAL),$(firstword $(shell command -v sapphire 2>/dev/null) $(abspath ../kyogre/sapphire)))
+_SAPPHIRE_DEFAULT := $(if $(_SAPPHIRE_LOCAL),$(_SAPPHIRE_LOCAL),$(firstword $(shell command -v sapphire 2>/dev/null) $(abspath ../kyogre/sapphire)))
 _HYDRO_LOCAL := $(firstword $(abspath $(wildcard \
-	.sapphire-pinned/hydro \
 	../sapphire/hydro \
 	../kyogre/hydro \
 	$(HOME)/projects/sapphire/hydro \
@@ -21,8 +19,9 @@ _HYDRO_LOCAL := $(firstword $(abspath $(wildcard \
 	$(HOME)/Projects/kyogre/hydro)))
 _HYDRO_DEFAULT := $(if $(_HYDRO_LOCAL),$(_HYDRO_LOCAL),$(firstword $(shell command -v hydro 2>/dev/null) $(abspath ../kyogre/hydro)))
 
-KYOGRE      ?= $(_KYOGRE_DEFAULT)
-HYDRO       ?= $(_HYDRO_DEFAULT)
+SAPPHIRE      ?= $(_SAPPHIRE_DEFAULT)
+KYOGRE        ?= $(SAPPHIRE)
+HYDRO         ?= $(_HYDRO_DEFAULT)
 SAPPHIRE_ROOT ?= $(patsubst %/,%,$(dir $(KYOGRE)))
 PYTHON      ?= python3
 LD          ?= ld
@@ -164,7 +163,7 @@ OVMF_VARS        ?= $(_OVMF_VARS_DEFAULT)
 AAVMF_CODE       ?= $(_AAVMF_CODE_DEFAULT)
 AAVMF_VARS       ?= $(_AAVMF_VARS_DEFAULT)
 
-export KYOGRE HYDRO OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM64
+export SAPPHIRE KYOGRE HYDRO OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM64
 
 KAHLUA_SENTINEL  := user/kahlua/kahlua/kahlua_lib.asm
 
@@ -355,33 +354,42 @@ $(LUA_X64): user/apps/lua.asm $(KAHLUA_SENTINEL) $(wildcard user/kahlua/kahlua/*
 $(LUA_ARM64): user/apps/lua.asm $(KAHLUA_SENTINEL) $(wildcard user/kahlua/kahlua/*.asm) $(wildcard user/lib/*.asm) $(wildcard src/l0_abi/*.asm) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
 
+user/tools/gcheck/core/check_bins.asm: user/tools/gcheck/core/check_bins.hydro exe/abi/exe.asm
+	$(HYDRO) compile -t portable -I . $< -o $@
+
+user/tools/gcheck/cli/cli_core.asm: user/tools/gcheck/cli/cli_core.hydro user/tools/gcheck/core/check_bins.hydro user/tools/gcheck/core/lint_and_g1.hydro user/tools/gcheck/cli/host_io.asm
+	$(HYDRO) compile -t portable -I . $< -o $@
+
+user/tools/gcheck/tests/test_core.asm: user/tools/gcheck/tests/test_core.hydro user/tools/gcheck/core/check_bins.hydro user/tools/gcheck/core/lint_and_g1.hydro user/tools/gcheck/cli/cli_core.hydro user/tools/gcheck/cli/host_io.asm user/tools/gcheck/tests/test_io.asm
+	$(HYDRO) compile -t portable -I . $< -o $@
+
 $(GCHECK_TOOL): user/tools/gcheck/cli/gcheck_host.asm user/tools/gcheck/cli/host_io.asm user/tools/gcheck/cli/cli_core.asm $(wildcard user/tools/gcheck/core/*.asm) | $(BUILD_DIR)
 	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
 	@chmod +x $@
 
 $(HELLO_X64): user/apps/hello.asm $(wildcard user/lib/*.asm) $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(HELLO_ARM64): user/apps/hello.asm $(wildcard user/lib/*.asm) $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(INFO_X64): user/apps/info.asm $(wildcard user/lib/*.asm) $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(INFO_ARM64): user/apps/info.asm $(wildcard user/lib/*.asm) $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(GLYF_X64): user/glyf/cli/glyf_ruby.asm $(wildcard user/glyf/core/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(GLYF_ARM64): user/glyf/cli/glyf_ruby.asm $(wildcard user/glyf/core/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(GLYF_TOOL): user/glyf/cli/glyf_host.asm user/glyf/cli/host_io.asm user/glyf/cli/cli_core.asm $(wildcard user/glyf/core/*.asm) | $(BUILD_DIR)
 	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
@@ -389,11 +397,11 @@ $(GLYF_TOOL): user/glyf/cli/glyf_host.asm user/glyf/cli/host_io.asm user/glyf/cl
 
 $(GIMG_X64): user/tools/gimg/cli/gimg_ruby.asm $(wildcard user/tools/gimg/core/*.asm) user/lib/gfx/jpeg.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(GIMG_ARM64): user/tools/gimg/cli/gimg_ruby.asm $(wildcard user/tools/gimg/core/*.asm) user/lib/gfx/jpeg.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(GIMG_TOOL): user/tools/gimg/cli/gimg_host.asm user/tools/gimg/cli/host_io.asm user/tools/gimg/cli/cli_core.asm $(wildcard user/tools/gimg/core/*.asm) user/lib/gfx/jpeg.asm | $(BUILD_DIR)
 	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
@@ -401,11 +409,11 @@ $(GIMG_TOOL): user/tools/gimg/cli/gimg_host.asm user/tools/gimg/cli/host_io.asm 
 
 $(VEX_X64): user/vex/cli/vex_ruby.asm $(wildcard user/vex/*.asm) $(wildcard user/vex/pack/*.asm) $(wildcard user/lib/gfx/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(VEX_ARM64): user/vex/cli/vex_ruby.asm $(wildcard user/vex/*.asm) $(wildcard user/vex/pack/*.asm) $(wildcard user/lib/gfx/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(VEX_TOOL): user/vex/cli/vex_host.asm user/vex/cli/host_io.asm user/vex/cli/cli_core.asm $(wildcard user/vex/*.asm) $(wildcard user/vex/pack/*.asm) $(wildcard user/lib/gfx/*.asm) | $(BUILD_DIR)
 	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
@@ -413,11 +421,11 @@ $(VEX_TOOL): user/vex/cli/vex_host.asm user/vex/cli/host_io.asm user/vex/cli/cli
 
 $(PACK_X64): user/tools/pack/cli/pack_ruby.asm user/tools/pack/core/grd1.asm user/tools/pack/core/app_bundle.asm user/tools/pack/core/gex_bridge.asm user/tools/pack/core/ipc_proto.asm $(wildcard exe/*.asm exe/abi/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(PACK_ARM64): user/tools/pack/cli/pack_ruby.asm user/tools/pack/core/grd1.asm user/tools/pack/core/app_bundle.asm user/tools/pack/core/gex_bridge.asm user/tools/pack/core/ipc_proto.asm $(wildcard exe/*.asm exe/abi/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(PACK_TOOL): user/tools/pack/cli/pack_host.asm user/tools/pack/cli/host_io.asm user/tools/pack/cli/cli_core.asm user/tools/pack/core/grd1.asm user/tools/pack/core/app_bundle.asm user/tools/pack/core/gex_bridge.asm $(wildcard exe/*.asm exe/abi/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.asm) | $(BUILD_DIR)
 	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
@@ -425,11 +433,11 @@ $(PACK_TOOL): user/tools/pack/cli/pack_host.asm user/tools/pack/cli/host_io.asm 
 
 $(GFS_X64): user/gfs/cli/gfs_ruby.asm $(wildcard user/gfs/core/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(GFS_ARM64): user/gfs/cli/gfs_ruby.asm $(wildcard user/gfs/core/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(GFS_TOOL): user/gfs/cli/gfs_host.asm user/gfs/cli/host_io.asm user/gfs/cli/cli_core.asm $(wildcard user/gfs/core/*.asm) | $(BUILD_DIR)
 	$(KYOGRE) build --target sysv_x64 -I . -o $@ $<
@@ -437,87 +445,87 @@ $(GFS_TOOL): user/gfs/cli/gfs_host.asm user/gfs/cli/host_io.asm user/gfs/cli/cli
 
 $(SIGNER_X64): user/signer/signer.asm $(wildcard exe/*.asm exe/abi/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(SIGNER_ARM64): user/signer/signer.asm $(wildcard exe/*.asm exe/abi/*.asm) user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(UPDATE_X64): user/updater/updater.asm $(wildcard exe/*.asm exe/abi/*.asm) user/lib/storage.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(UPDATE_ARM64): user/updater/updater.asm $(wildcard exe/*.asm exe/abi/*.asm) user/lib/storage.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(SAPPHIRE_X64): user/toolchain/sapphire_ruby.asm user/toolchain/sapphire_os_ruby.asm user/lib/storage.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/x64
 	$(KYOGRE) build --emit exe --target sysv_x64 --prune -I . -I $(SAPPHIRE_ROOT)/src -o $@ $<
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(SAPPHIRE_ARM64): user/toolchain/sapphire_ruby.asm user/toolchain/sapphire_os_ruby.asm user/lib/storage.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/arm64
 	$(KYOGRE) build --emit exe --target aapcs64 -I . -I $(SAPPHIRE_ROOT)/src -o $@ $<
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(HYDRO_X64): user/toolchain/hydro_ruby.asm user/toolchain/hydro_os_ruby.asm user/lib/storage.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/x64
 	$(KYOGRE) build --emit exe --target sysv_x64 --prune -I . -I $(SAPPHIRE_ROOT)/tools/hydro -o $@ $<
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(HYDRO_ARM64): user/toolchain/hydro_ruby.asm user/toolchain/hydro_os_ruby.asm user/lib/storage.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/arm64
 	$(KYOGRE) build --emit exe --target aapcs64 --prune -I . -I $(SAPPHIRE_ROOT)/tools/hydro -o $@ $<
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(DRV_RNG_X64): user/drivers/virtio_rng/virtio_rng.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(DRV_RNG_ARM64): user/drivers/virtio_rng/virtio_rng.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(DRV_BLK_X64): user/drivers/virtio_blk/virtio_blk.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(DRV_BLK_ARM64): user/drivers/virtio_blk/virtio_blk.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(DRV_NET_X64): user/drivers/virtio_net/virtio_net.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(DRV_NET_ARM64): user/drivers/virtio_net/virtio_net.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(DRV_NVME_X64): user/drivers/nvme/nvme.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(DRV_NVME_ARM64): user/drivers/nvme/nvme.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(DRV_E1000E_X64): user/drivers/e1000e/e1000e.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(DRV_E1000E_ARM64): user/drivers/e1000e/e1000e.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(DRV_XHCI_X64): user/drivers/xhci/xhci.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(DRV_XHCI_ARM64): user/drivers/xhci/xhci.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $@
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
 $(PORYGON_X64): user/emerald/porygon/porygon.asm $(wildcard user/emerald/porygon/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/vex/*.asm) $(wildcard user/lib/emerald/*.asm) user/lib/grd1.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
@@ -630,11 +638,11 @@ $(CODE_APP_ARM64): user/apps/code/app.toml user/apps/code/icon.vex $(CODE_ARM64)
 initrd: $(INITRD_X64) $(INITRD_ARM64)
 
 $(INITRD_X64): $(OVERSEER_X64) $(M4CHK_X64) $(NETWORK_X64) $(STORAGE_X64) $(SHELL_X64) $(AGENT_X64) $(CLOCK_X64) $(LUA_X64) $(EMERALD_X64) $(PORYGON_X64) $(WINGULL_X64) $(PELIPPER_X64) $(MILOTIC_X64) $(TERMINAL_X64) $(EMERALD_GRD) user/boot.toml user/startup.lua $(PACK_TOOL) $(GCHECK_TOOL)
-	./$(GCHECK_TOOL) gex --arch x86_64 --kind user $(OVERSEER_X64) $(M4CHK_X64) $(NETWORK_X64) $(STORAGE_X64) $(SHELL_X64) $(AGENT_X64) $(CLOCK_X64) $(LUA_X64) $(EMERALD_X64) $(PORYGON_X64) $(WINGULL_X64) $(PELIPPER_X64) $(MILOTIC_X64) $(TERMINAL_X64)
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $(OVERSEER_X64) $(M4CHK_X64) $(NETWORK_X64) $(STORAGE_X64) $(SHELL_X64) $(AGENT_X64) $(CLOCK_X64) $(LUA_X64) $(EMERALD_X64) $(PORYGON_X64) $(WINGULL_X64) $(PELIPPER_X64) $(MILOTIC_X64) $(TERMINAL_X64)
 	./$(PACK_TOOL) initrd -o $@ overseer.exe=$(OVERSEER_X64) m4_check.exe=$(M4CHK_X64) network.exe=$(NETWORK_X64) storage.exe=$(STORAGE_X64) shell.exe=$(SHELL_X64) agent.exe=$(AGENT_X64) clock.exe=$(CLOCK_X64) lua.exe=$(LUA_X64) emerald.exe=$(EMERALD_X64) porygon.exe=$(PORYGON_X64) wingull.exe=$(WINGULL_X64) pelipper.exe=$(PELIPPER_X64) milotic.exe=$(MILOTIC_X64) terminal.exe=$(TERMINAL_X64) emerald.grd=$(EMERALD_GRD) boot.toml=user/boot.toml startup.lua=user/startup.lua
 
 $(INITRD_ARM64): $(OVERSEER_ARM64) $(M4CHK_ARM64) $(NETWORK_ARM64) $(STORAGE_ARM64) $(SHELL_ARM64) $(AGENT_ARM64) $(CLOCK_ARM64) $(LUA_ARM64) $(EMERALD_ARM64) $(PORYGON_ARM64) $(WINGULL_ARM64) $(PELIPPER_ARM64) $(MILOTIC_ARM64) $(TERMINAL_ARM64) $(EMERALD_GRD) user/boot.toml user/startup.lua $(PACK_TOOL) $(GCHECK_TOOL)
-	./$(GCHECK_TOOL) gex --arch aarch64 --kind user $(OVERSEER_ARM64) $(M4CHK_ARM64) $(NETWORK_ARM64) $(STORAGE_ARM64) $(SHELL_ARM64) $(AGENT_ARM64) $(CLOCK_ARM64) $(LUA_ARM64) $(EMERALD_ARM64) $(PORYGON_ARM64) $(WINGULL_ARM64) $(PELIPPER_ARM64) $(MILOTIC_ARM64) $(TERMINAL_ARM64)
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $(OVERSEER_ARM64) $(M4CHK_ARM64) $(NETWORK_ARM64) $(STORAGE_ARM64) $(SHELL_ARM64) $(AGENT_ARM64) $(CLOCK_ARM64) $(LUA_ARM64) $(EMERALD_ARM64) $(PORYGON_ARM64) $(WINGULL_ARM64) $(PELIPPER_ARM64) $(MILOTIC_ARM64) $(TERMINAL_ARM64)
 	./$(PACK_TOOL) initrd -o $@ overseer.exe=$(OVERSEER_ARM64) m4_check.exe=$(M4CHK_ARM64) network.exe=$(NETWORK_ARM64) storage.exe=$(STORAGE_ARM64) shell.exe=$(SHELL_ARM64) agent.exe=$(AGENT_ARM64) clock.exe=$(CLOCK_ARM64) lua.exe=$(LUA_ARM64) emerald.exe=$(EMERALD_ARM64) porygon.exe=$(PORYGON_ARM64) wingull.exe=$(WINGULL_ARM64) pelipper.exe=$(PELIPPER_ARM64) milotic.exe=$(MILOTIC_ARM64) terminal.exe=$(TERMINAL_ARM64) emerald.grd=$(EMERALD_GRD) boot.toml=user/boot.toml startup.lua=user/startup.lua
 
 # ---- Static Gates (G0 contracts + --no-simd + [pin-clobber], G3 EXE1 W^X, G5 DAG/LOC/Stdlib) ----
@@ -651,13 +659,13 @@ lint: $(GCHECK_TOOL)
 	./$(GCHECK_TOOL) lint
 
 check: check-toolchain lint kernel $(GCHECK_TOOL)
-	./$(GCHECK_TOOL) g1 --kyogre $(KYOGRE) --spine src/spine.asm
-	$(KYOGRE) check --no-simd --target sysv_x64,aapcs64 --contracts tools/ci/boot_common_check.asm
+	./$(GCHECK_TOOL) g1 --sapphire $(SAPPHIRE) --spine src/spine.asm
+	$(SAPPHIRE) check --no-simd --pin-safe --target sysv_x64,aapcs64 --contracts tools/ci/boot_common_check.asm
 	$(MAKE) wx
 
 wx: $(KERNEL_X64) $(KERNEL_ARM64) $(GCHECK_TOOL)
-	./$(GCHECK_TOOL) gex --arch x86_64 $(KERNEL_X64)
-	./$(GCHECK_TOOL) gex --arch aarch64 $(KERNEL_ARM64)
+	./$(GCHECK_TOOL) exe --arch x86_64 $(KERNEL_X64)
+	./$(GCHECK_TOOL) exe --arch aarch64 $(KERNEL_ARM64)
 
 # ---- Milestone M0 Direct-Boot Tests ----
 test-m0: check direct $(GCHECK_TOOL)
@@ -962,7 +970,7 @@ test-pack: $(PACK_TOOL) $(SETTINGS_APP) $(TERMINAL_APP_X64) $(HELLO_X64) $(PACK_
 	@chmod +x $(BUILD_DIR)/pack_host_test
 	./$(BUILD_DIR)/pack_host_test
 
-test-gcheck: $(GCHECK_TOOL) $(KERNEL_X64) $(KERNEL_ARM64) $(UEFI_X64) $(UEFI_ARM64) $(IMG_ARM64) $(OVERSEER_X64) $(OVERSEER_ARM64) | $(BUILD_DIR)
+test-gcheck: $(GCHECK_TOOL) $(KERNEL_X64) $(KERNEL_ARM64) $(UEFI_X64) $(UEFI_ARM64) $(IMG_ARM64) $(OVERSEER_X64) $(OVERSEER_ARM64) user/tools/gcheck/tests/test_core.asm | $(BUILD_DIR)
 	$(KYOGRE) check --no-simd --contracts --target sysv_x64,aapcs64 -I . user/tools/gcheck/core/check_all.asm
 	$(KYOGRE) build --target sysv_x64 -I . -o $(BUILD_DIR)/gcheck_host_test user/tools/gcheck/tests/gcheck_host_test.asm
 	@chmod +x $(BUILD_DIR)/gcheck_host_test

@@ -2124,9 +2124,25 @@ cmd_gex:
             t0 = 2
             mem64[stack + frame.l4] = t0
             else
+            t0 := r_s2
+            mem64[stack + frame.e0] = t0
+            t0 := r_s1
+            t0 <<= 3
+            t1 = mem64[stack + frame.e0]
+            t0 += t1
+            t0 = mem64[t0]
+            a0 := t0
+            addr.near @t0, _hstr_1674
+            a1 := t0
+            invoke cstr_eq
+            t0 := r0
+            if t0 ~= 0 then
+            t0 = 3
+            mem64[stack + frame.l4] = t0
+            else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_1673
+            addr.near @t0, _hstr_1684
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2142,12 +2158,13 @@ cmd_gex:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_1685
+            addr.near @t0, _hstr_1696
             a1 := t0
             invoke out_cstr
             t0 = 1
             r0 := t0
             goto .ret
+            end
             end
             end
             else
@@ -2161,7 +2178,7 @@ cmd_gex:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_1700
+            addr.near @t0, _hstr_1712
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2171,7 +2188,7 @@ cmd_gex:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_1710
+            addr.near @t0, _hstr_1722
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2183,7 +2200,7 @@ cmd_gex:
             if t0 >=u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_1722
+            addr.near @t0, _hstr_1734
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2233,7 +2250,7 @@ cmd_gex:
             if t0 ~= 0 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_1753
+            addr.near @t0, _hstr_1765
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2275,7 +2292,7 @@ cmd_gex:
             if t0 <s t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_1791
+            addr.near @t0, _hstr_1803
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2285,7 +2302,7 @@ cmd_gex:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_1801
+            addr.near @t0, _hstr_1813
             a1 := t0
             invoke out_cstr
             t0 = mem64[stack + frame.l9]
@@ -2322,7 +2339,7 @@ cmd_gex:
             else
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1842
+            addr.near @t0, _hstr_1854
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2332,7 +2349,7 @@ cmd_gex:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1852
+            addr.near @t0, _hstr_1864
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2346,7 +2363,7 @@ cmd_gex:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1864
+            addr.near @t0, _hstr_1876
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2360,7 +2377,7 @@ cmd_gex:
             invoke out_hex_fixed
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1878
+            addr.near @t0, _hstr_1890
             a1 := t0
             invoke out_cstr
             t0 = 0
@@ -2382,7 +2399,7 @@ cmd_gex:
             if t0 >u t1 then
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1897
+            addr.near @t0, _hstr_1909
             a1 := t0
             invoke out_cstr
             end
@@ -2406,7 +2423,7 @@ cmd_gex:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1914
+            addr.near @t0, _hstr_1926
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2424,7 +2441,7 @@ cmd_gex:
             invoke out_hex_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1928
+            addr.near @t0, _hstr_1940
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2443,7 +2460,7 @@ cmd_gex:
             invoke out_hex_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1944
+            addr.near @t0, _hstr_1956
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2462,7 +2479,7 @@ cmd_gex:
             invoke out_hex_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1958
+            addr.near @t0, _hstr_1970
             a1 := t0
             invoke out_cstr
             t0 := r_s0
@@ -2473,7 +2490,7 @@ cmd_gex:
             .L33:
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1967
+            addr.near @t0, _hstr_1979
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2485,7 +2502,7 @@ cmd_gex:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1980
+            addr.near @t0, _hstr_1992
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2504,7 +2521,7 @@ cmd_gex:
             invoke out_hex_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_1994
+            addr.near @t0, _hstr_2006
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -2514,7 +2531,7 @@ cmd_gex:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2006
+            addr.near @t0, _hstr_2018
             a1 := t0
             invoke out_cstr
             end
@@ -2551,7 +2568,7 @@ print_uefi_err:
             r_s1 := a1
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2035
+            addr.near @t0, _hstr_2047
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2561,7 +2578,7 @@ print_uefi_err:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2045
+            addr.near @t0, _hstr_2057
             a1 := t0
             invoke out_cstr
             t0 := r_s1
@@ -2572,7 +2589,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2059
+            addr.near @t0, _hstr_2071
             a1 := t0
             invoke out_cstr
             else
@@ -2581,7 +2598,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2069
+            addr.near @t0, _hstr_2081
             a1 := t0
             invoke out_cstr
             else
@@ -2590,7 +2607,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2079
+            addr.near @t0, _hstr_2091
             a1 := t0
             invoke out_cstr
             else
@@ -2599,7 +2616,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2089
+            addr.near @t0, _hstr_2101
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2613,7 +2630,7 @@ print_uefi_err:
             invoke out_hex_fixed
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2103
+            addr.near @t0, _hstr_2115
             a1 := t0
             invoke out_cstr
             else
@@ -2622,7 +2639,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2113
+            addr.near @t0, _hstr_2125
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2634,7 +2651,7 @@ print_uefi_err:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2126
+            addr.near @t0, _hstr_2138
             a1 := t0
             invoke out_cstr
             else
@@ -2643,7 +2660,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2136
+            addr.near @t0, _hstr_2148
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2657,7 +2674,7 @@ print_uefi_err:
             invoke out_hex_fixed
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2150
+            addr.near @t0, _hstr_2162
             a1 := t0
             invoke out_cstr
             else
@@ -2666,7 +2683,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2160
+            addr.near @t0, _hstr_2172
             a1 := t0
             invoke out_cstr
             else
@@ -2675,7 +2692,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2170
+            addr.near @t0, _hstr_2182
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2687,7 +2704,7 @@ print_uefi_err:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2183
+            addr.near @t0, _hstr_2195
             a1 := t0
             invoke out_cstr
             else
@@ -2696,7 +2713,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2193
+            addr.near @t0, _hstr_2205
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2710,7 +2727,7 @@ print_uefi_err:
             invoke out_hex_fixed
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2207
+            addr.near @t0, _hstr_2219
             a1 := t0
             invoke out_cstr
             else
@@ -2719,7 +2736,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2217
+            addr.near @t0, _hstr_2229
             a1 := t0
             invoke out_cstr
             else
@@ -2728,7 +2745,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2227
+            addr.near @t0, _hstr_2239
             a1 := t0
             invoke out_cstr
             else
@@ -2737,7 +2754,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2237
+            addr.near @t0, _hstr_2249
             a1 := t0
             invoke out_cstr
             else
@@ -2746,7 +2763,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2247
+            addr.near @t0, _hstr_2259
             a1 := t0
             invoke out_cstr
             else
@@ -2755,7 +2772,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2257
+            addr.near @t0, _hstr_2269
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2767,7 +2784,7 @@ print_uefi_err:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2270
+            addr.near @t0, _hstr_2282
             a1 := t0
             invoke out_cstr
             else
@@ -2776,7 +2793,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2280
+            addr.near @t0, _hstr_2292
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2788,7 +2805,7 @@ print_uefi_err:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2293
+            addr.near @t0, _hstr_2305
             a1 := t0
             invoke out_cstr
             else
@@ -2797,7 +2814,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2303
+            addr.near @t0, _hstr_2315
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2809,7 +2826,7 @@ print_uefi_err:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2316
+            addr.near @t0, _hstr_2328
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2823,7 +2840,7 @@ print_uefi_err:
             invoke out_hex_fixed
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2330
+            addr.near @t0, _hstr_2342
             a1 := t0
             invoke out_cstr
             else
@@ -2832,7 +2849,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2340
+            addr.near @t0, _hstr_2352
             a1 := t0
             invoke out_cstr
             else
@@ -2841,7 +2858,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2350
+            addr.near @t0, _hstr_2362
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2853,7 +2870,7 @@ print_uefi_err:
             invoke out_hex_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2363
+            addr.near @t0, _hstr_2375
             a1 := t0
             invoke out_cstr
             else
@@ -2862,7 +2879,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2373
+            addr.near @t0, _hstr_2385
             a1 := t0
             invoke out_cstr
             else
@@ -2871,7 +2888,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2383
+            addr.near @t0, _hstr_2395
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2883,7 +2900,7 @@ print_uefi_err:
             invoke out_hex_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2396
+            addr.near @t0, _hstr_2408
             a1 := t0
             invoke out_cstr
             else
@@ -2892,7 +2909,7 @@ print_uefi_err:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2406
+            addr.near @t0, _hstr_2418
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2904,7 +2921,7 @@ print_uefi_err:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2419
+            addr.near @t0, _hstr_2431
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2916,13 +2933,13 @@ print_uefi_err:
             invoke out_hex_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2432
+            addr.near @t0, _hstr_2444
             a1 := t0
             invoke out_cstr
             else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2438
+            addr.near @t0, _hstr_2450
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -2932,7 +2949,7 @@ print_uefi_err:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2450
+            addr.near @t0, _hstr_2462
             a1 := t0
             invoke out_cstr
             end
@@ -2994,7 +3011,7 @@ cmd_uefi:
             r_s2 := t0
             t0 := r_s2
             a0 := t0
-            addr.near @t0, _hstr_2512
+            addr.near @t0, _hstr_2524
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -3005,7 +3022,7 @@ cmd_uefi:
             if t0 >=u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2523
+            addr.near @t0, _hstr_2535
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3031,7 +3048,7 @@ cmd_uefi:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2545
+            addr.near @t0, _hstr_2557
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3047,7 +3064,7 @@ cmd_uefi:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2557
+            addr.near @t0, _hstr_2569
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3065,7 +3082,7 @@ cmd_uefi:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2571
+            addr.near @t0, _hstr_2583
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3075,7 +3092,7 @@ cmd_uefi:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2581
+            addr.near @t0, _hstr_2593
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3087,7 +3104,7 @@ cmd_uefi:
             if t0 >=u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2593
+            addr.near @t0, _hstr_2605
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3136,7 +3153,7 @@ cmd_uefi:
             if t0 ~= 0 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2623
+            addr.near @t0, _hstr_2635
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3178,7 +3195,7 @@ cmd_uefi:
             if t0 <s t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2661
+            addr.near @t0, _hstr_2673
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3188,7 +3205,7 @@ cmd_uefi:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2671
+            addr.near @t0, _hstr_2683
             a1 := t0
             invoke out_cstr
             t0 = mem64[stack + frame.l8]
@@ -3223,7 +3240,7 @@ cmd_uefi:
             else
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2711
+            addr.near @t0, _hstr_2723
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3233,7 +3250,7 @@ cmd_uefi:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2721
+            addr.near @t0, _hstr_2733
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3247,7 +3264,7 @@ cmd_uefi:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2733
+            addr.near @t0, _hstr_2745
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3261,7 +3278,7 @@ cmd_uefi:
             invoke out_hex_fixed
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2747
+            addr.near @t0, _hstr_2759
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3273,7 +3290,7 @@ cmd_uefi:
             invoke out_hex_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2760
+            addr.near @t0, _hstr_2772
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3285,7 +3302,7 @@ cmd_uefi:
             invoke out_hex_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2773
+            addr.near @t0, _hstr_2785
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3297,7 +3314,7 @@ cmd_uefi:
             invoke out_hex_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2786
+            addr.near @t0, _hstr_2798
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3309,7 +3326,7 @@ cmd_uefi:
             invoke out_hex_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2799
+            addr.near @t0, _hstr_2811
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3321,7 +3338,7 @@ cmd_uefi:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2812
+            addr.near @t0, _hstr_2824
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3333,7 +3350,7 @@ cmd_uefi:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2825
+            addr.near @t0, _hstr_2837
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3343,7 +3360,7 @@ cmd_uefi:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_2837
+            addr.near @t0, _hstr_2849
             a1 := t0
             invoke out_cstr
             end
@@ -3401,7 +3418,7 @@ cmd_arm64_image:
             r_s1 := t0
             t0 := r_s1
             a0 := t0
-            addr.near @t0, _hstr_2890
+            addr.near @t0, _hstr_2902
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -3412,7 +3429,7 @@ cmd_arm64_image:
             if t0 >=u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2901
+            addr.near @t0, _hstr_2913
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3433,7 +3450,7 @@ cmd_arm64_image:
             else
             t0 := r_s1
             a0 := t0
-            addr.near @t0, _hstr_2917
+            addr.near @t0, _hstr_2929
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -3444,7 +3461,7 @@ cmd_arm64_image:
             if t0 >=u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2928
+            addr.near @t0, _hstr_2940
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3465,7 +3482,7 @@ cmd_arm64_image:
             else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2945
+            addr.near @t0, _hstr_2957
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3475,7 +3492,7 @@ cmd_arm64_image:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2955
+            addr.near @t0, _hstr_2967
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3509,7 +3526,7 @@ cmd_arm64_image:
             if t0 ~= 0 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2976
+            addr.near @t0, _hstr_2988
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3533,7 +3550,7 @@ cmd_arm64_image:
             if t0 <s t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_2998
+            addr.near @t0, _hstr_3010
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3543,7 +3560,7 @@ cmd_arm64_image:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3008
+            addr.near @t0, _hstr_3020
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3568,7 +3585,7 @@ cmd_arm64_image:
             if t0 <s t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3030
+            addr.near @t0, _hstr_3042
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3578,7 +3595,7 @@ cmd_arm64_image:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3040
+            addr.near @t0, _hstr_3052
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3606,7 +3623,7 @@ cmd_arm64_image:
             if t0 ~= t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3073
+            addr.near @t0, _hstr_3085
             a1 := t0
             invoke out_cstr
             t0 = mem64[stack + frame.l10]
@@ -3614,7 +3631,7 @@ cmd_arm64_image:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3083
+            addr.near @t0, _hstr_3095
             a1 := t0
             invoke out_cstr
             else
@@ -3623,7 +3640,7 @@ cmd_arm64_image:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3093
+            addr.near @t0, _hstr_3105
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3635,7 +3652,7 @@ cmd_arm64_image:
             invoke out_hex_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3106
+            addr.near @t0, _hstr_3118
             a1 := t0
             invoke out_cstr
             else
@@ -3644,7 +3661,7 @@ cmd_arm64_image:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3116
+            addr.near @t0, _hstr_3128
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3656,7 +3673,7 @@ cmd_arm64_image:
             invoke out_hex_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3129
+            addr.near @t0, _hstr_3141
             a1 := t0
             invoke out_cstr
             else
@@ -3665,7 +3682,7 @@ cmd_arm64_image:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3139
+            addr.near @t0, _hstr_3151
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3677,7 +3694,7 @@ cmd_arm64_image:
             invoke out_hex_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3150
+            addr.near @t0, _hstr_3162
             a1 := t0
             invoke out_cstr
             else
@@ -3686,7 +3703,7 @@ cmd_arm64_image:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3160
+            addr.near @t0, _hstr_3172
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3698,7 +3715,7 @@ cmd_arm64_image:
             invoke out_hex_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3171
+            addr.near @t0, _hstr_3183
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3708,7 +3725,7 @@ cmd_arm64_image:
             invoke out_hex_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3183
+            addr.near @t0, _hstr_3195
             a1 := t0
             invoke out_cstr
             else
@@ -3717,7 +3734,7 @@ cmd_arm64_image:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3193
+            addr.near @t0, _hstr_3205
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3729,7 +3746,7 @@ cmd_arm64_image:
             invoke out_hex_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3204
+            addr.near @t0, _hstr_3216
             a1 := t0
             invoke out_cstr
             else
@@ -3738,7 +3755,7 @@ cmd_arm64_image:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3214
+            addr.near @t0, _hstr_3226
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3748,7 +3765,7 @@ cmd_arm64_image:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3224
+            addr.near @t0, _hstr_3236
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3758,13 +3775,13 @@ cmd_arm64_image:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3234
+            addr.near @t0, _hstr_3246
             a1 := t0
             invoke out_cstr
             else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3240
+            addr.near @t0, _hstr_3252
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3774,7 +3791,7 @@ cmd_arm64_image:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3252
+            addr.near @t0, _hstr_3264
             a1 := t0
             invoke out_cstr
             end
@@ -3790,7 +3807,7 @@ cmd_arm64_image:
             end
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3267
+            addr.near @t0, _hstr_3279
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3800,7 +3817,7 @@ cmd_arm64_image:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3277
+            addr.near @t0, _hstr_3289
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3810,7 +3827,7 @@ cmd_arm64_image:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3289
+            addr.near @t0, _hstr_3301
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3822,7 +3839,7 @@ cmd_arm64_image:
             invoke out_hex_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3300
+            addr.near @t0, _hstr_3312
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3832,7 +3849,7 @@ cmd_arm64_image:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3310
+            addr.near @t0, _hstr_3322
             a1 := t0
             invoke out_cstr
             t0 = 0
@@ -3854,7 +3871,7 @@ print_g1_pass:
             r_s0 := a1
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3326
+            addr.near @t0, _hstr_3338
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3864,7 +3881,7 @@ print_g1_pass:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3336
+            addr.near @t0, _hstr_3348
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3876,7 +3893,7 @@ print_g1_pass:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3347
+            addr.near @t0, _hstr_3359
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3888,7 +3905,7 @@ print_g1_pass:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3358
+            addr.near @t0, _hstr_3370
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3900,7 +3917,7 @@ print_g1_pass:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3369
+            addr.near @t0, _hstr_3381
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3912,7 +3929,7 @@ print_g1_pass:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3380
+            addr.near @t0, _hstr_3392
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3924,7 +3941,7 @@ print_g1_pass:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3391
+            addr.near @t0, _hstr_3403
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3936,7 +3953,7 @@ print_g1_pass:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3402
+            addr.near @t0, _hstr_3414
             a1 := t0
             invoke out_cstr
         .ret:
@@ -3957,7 +3974,7 @@ print_g1_fail:
             r_s0 := a2
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3418
+            addr.near @t0, _hstr_3430
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3967,7 +3984,7 @@ print_g1_fail:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3428
+            addr.near @t0, _hstr_3440
             a1 := t0
             invoke out_cstr
             t0 := r_s0
@@ -3976,7 +3993,7 @@ print_g1_fail:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3439
+            addr.near @t0, _hstr_3451
             a1 := t0
             invoke out_cstr
             else
@@ -3986,7 +4003,7 @@ print_g1_fail:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3450
+            addr.near @t0, _hstr_3462
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3998,7 +4015,7 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3461
+            addr.near @t0, _hstr_3473
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4010,7 +4027,7 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3472
+            addr.near @t0, _hstr_3484
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4022,7 +4039,7 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3483
+            addr.near @t0, _hstr_3495
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4034,7 +4051,7 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3494
+            addr.near @t0, _hstr_3506
             a1 := t0
             invoke out_cstr
             else
@@ -4044,7 +4061,7 @@ print_g1_fail:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3505
+            addr.near @t0, _hstr_3517
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4056,7 +4073,7 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3518
+            addr.near @t0, _hstr_3530
             a1 := t0
             invoke out_cstr
             else
@@ -4066,7 +4083,7 @@ print_g1_fail:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3529
+            addr.near @t0, _hstr_3541
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4080,13 +4097,13 @@ print_g1_fail:
             if t0 ~= 0 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3544
+            addr.near @t0, _hstr_3556
             a1 := t0
             invoke out_cstr
             else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3550
+            addr.near @t0, _hstr_3562
             a1 := t0
             invoke out_cstr
             end
@@ -4097,7 +4114,7 @@ print_g1_fail:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3562
+            addr.near @t0, _hstr_3574
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4109,7 +4126,7 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3573
+            addr.near @t0, _hstr_3585
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4121,7 +4138,7 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3584
+            addr.near @t0, _hstr_3596
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4133,7 +4150,7 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3595
+            addr.near @t0, _hstr_3607
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4145,13 +4162,13 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3606
+            addr.near @t0, _hstr_3618
             a1 := t0
             invoke out_cstr
             else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3612
+            addr.near @t0, _hstr_3624
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4162,7 +4179,7 @@ print_g1_fail:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3625
+            addr.near @t0, _hstr_3637
             a1 := t0
             invoke out_cstr
             end
@@ -4205,7 +4222,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3665
+            addr.near @t0, _hstr_3677
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4215,7 +4232,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3675
+            addr.near @t0, _hstr_3687
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4225,7 +4242,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3685
+            addr.near @t0, _hstr_3697
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4235,7 +4252,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3695
+            addr.near @t0, _hstr_3707
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4245,7 +4262,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3705
+            addr.near @t0, _hstr_3717
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4255,7 +4272,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3715
+            addr.near @t0, _hstr_3727
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4265,7 +4282,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3725
+            addr.near @t0, _hstr_3737
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4275,7 +4292,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3735
+            addr.near @t0, _hstr_3747
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4285,7 +4302,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3745
+            addr.near @t0, _hstr_3757
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4295,7 +4312,7 @@ run_g1_check:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3755
+            addr.near @t0, _hstr_3767
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l5
@@ -4361,13 +4378,13 @@ run_g1_check:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3808
+            addr.near @t0, _hstr_3820
             a1 := t0
             invoke out_cstr
             else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3814
+            addr.near @t0, _hstr_3826
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4377,7 +4394,7 @@ run_g1_check:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3824
+            addr.near @t0, _hstr_3836
             a1 := t0
             invoke out_cstr
             end
@@ -4438,7 +4455,7 @@ run_g1_check:
             end
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3875
+            addr.near @t0, _hstr_3887
             a1 := t0
             invoke out_cstr
             t0 = mem64[stack + frame.l8]
@@ -4461,7 +4478,7 @@ run_g1_check:
             end
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3902
+            addr.near @t0, _hstr_3914
             a1 := t0
             invoke out_cstr
             end
@@ -4495,7 +4512,7 @@ run_g1_check:
             t0 = mem32[t0]
             t1 = 0
             if t0 == t1 then
-            addr.near @t0, _hstr_3934
+            addr.near @t0, _hstr_3946
             a0 := t0
             t0 = 0
             a1 := t0
@@ -4504,7 +4521,7 @@ run_g1_check:
             a2 := t0
             invoke print_g1_fail
             else
-            addr.near @t0, _hstr_3943
+            addr.near @t0, _hstr_3955
             a0 := t0
             t0 = 1
             a1 := t0
@@ -4525,13 +4542,13 @@ run_g1_check:
                 t0 = 0
             end
             if t0 ~= 0 then
-            addr.near @t0, _hstr_3959
+            addr.near @t0, _hstr_3971
             a0 := t0
             t0 := r_s0
             t0 += 8
             a1 := t0
             invoke print_g1_pass
-            addr.near @t0, _hstr_3966
+            addr.near @t0, _hstr_3978
             a0 := t0
             t0 := r_s0
             t0 += 144
@@ -4556,9 +4573,9 @@ cmd_g1:
             r_s2 := a0
             r_s3 := a1
             mem64[stack + frame.l2] = a2
-            addr.near @t0, _hstr_3989
+            addr.near @t0, _hstr_4001
             r_s4 := t0
-            addr.near @t0, _hstr_3993
+            addr.near @t0, _hstr_4005
             mem64[stack + frame.l4] = t0
             t0 = 2
             r_s0 := t0
@@ -4578,10 +4595,20 @@ cmd_g1:
             r_s1 := t0
             t0 := r_s1
             a0 := t0
-            addr.near @t0, _hstr_4010
+            addr.near @t0, _hstr_4022
             a1 := t0
             invoke cstr_eq
             t0 := r0
+            if t0 ~= 0 then
+                goto .L45
+            end
+            t0 := r_s1
+            a0 := t0
+            addr.near @t0, _hstr_4026
+            a1 := t0
+            invoke cstr_eq
+            t0 := r0
+            .L45:
             if t0 ~= 0 then
             t0 := r_s0
             t0 += 1
@@ -4589,7 +4616,7 @@ cmd_g1:
             if t0 >=u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_4021
+            addr.near @t0, _hstr_4038
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4610,7 +4637,7 @@ cmd_g1:
             else
             t0 := r_s1
             a0 := t0
-            addr.near @t0, _hstr_4037
+            addr.near @t0, _hstr_4054
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4621,7 +4648,7 @@ cmd_g1:
             if t0 >=u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_4048
+            addr.near @t0, _hstr_4065
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4642,7 +4669,7 @@ cmd_g1:
             else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_4065
+            addr.near @t0, _hstr_4082
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4652,7 +4679,7 @@ cmd_g1:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_4075
+            addr.near @t0, _hstr_4092
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4725,7 +4752,7 @@ path_list_push:
                 t0 = 0
             end
             if t0 ~= 0 then
-                goto .L45
+                goto .L46
             end
             t0 := r_s0
             t0 += 32
@@ -4747,7 +4774,7 @@ path_list_push:
             else
                 t0 = 0
             end
-            .L45:
+            .L46:
             if t0 ~= 0 then
             t0 := r_s0
             t0 += 40
@@ -4849,7 +4876,7 @@ sort_path_list:
             r_s1 := a0
             t0 = 1
             mem64[stack + frame.l1] = t0
-            .L46:
+            .L47:
             t0 = mem64[stack + frame.l1]
             mem64[stack + frame.e0] = t0
             t0 := r_s1
@@ -4858,7 +4885,7 @@ sort_path_list:
             t1 := t0
             t0 = mem64[stack + frame.e0]
             if t0 >=u t1 then
-                goto .L47
+                goto .L48
             end
             t0 := r_s1
             t0 = mem64[t0]
@@ -4889,11 +4916,11 @@ sort_path_list:
             mem64[stack + frame.l4] = t0
             t0 = mem64[stack + frame.l1]
             r_s0 := t0
-            .L48:
+            .L49:
             t0 := r_s0
             t1 = 0
             if t0 <=u t1 then
-                goto .L49
+                goto .L50
             end
             t0 := r_s1
             t0 = mem64[t0]
@@ -4938,7 +4965,7 @@ sort_path_list:
             t0 := r0
             t1 = 0
             if t0 <=s t1 then
-            goto .L49
+            goto .L50
             end
             t0 := r_s1
             t0 = mem64[t0]
@@ -4967,8 +4994,8 @@ sort_path_list:
             t0 -= 1
             t0:32 := t0:32
             r_s0 := t0
-            goto .L48
-            .L49:
+            goto .L49
+            .L50:
             t0 := r_s1
             t0 = mem64[t0]
             mem64[stack + frame.e0] = t0
@@ -4996,8 +5023,8 @@ sort_path_list:
             t0 += 1
             t0:32 := t0:32
             mem64[stack + frame.l1] = t0
-            goto .L46
-            .L47:
+            goto .L47
+            .L48:
         .ret:
         end
         ret
@@ -5063,7 +5090,7 @@ dir_queue_push:
                 t0 = 0
             end
             if t0 ~= 0 then
-                goto .L50
+                goto .L51
             end
             t0 := r_s0
             t0 += 40
@@ -5085,7 +5112,7 @@ dir_queue_push:
             else
                 t0 = 0
             end
-            .L50:
+            .L51:
             if t0 ~= 0 then
             t0 := r_s0
             t0 += 20
@@ -5263,7 +5290,7 @@ collect_asm_tree:
                 t0 = 0
             end
             if t0 ~= 0 then
-                goto .L51
+                goto .L52
             end
             t0 = mem64[stack + frame.l6]
             t1 = 512
@@ -5272,7 +5299,7 @@ collect_asm_tree:
             else
                 t0 = 0
             end
-            .L51:
+            .L52:
             if t0 ~= 0 then
             t0 = 0
             r0 := t0
@@ -5300,7 +5327,7 @@ collect_asm_tree:
             end
             t0 = 1
             mem64[stack + frame.l7] = t0
-            .L52:
+            .L53:
             t0 = mem64[stack + frame.l4]
             t0 += 8
             t0 = mem32[t0]
@@ -5311,7 +5338,7 @@ collect_asm_tree:
             t1 := t0
             t0 = mem64[stack + frame.e0]
             if t0 >=u t1 then
-                goto .L53
+                goto .L54
             end
             t0 = mem64[stack + frame.l4]
             t0 += 8
@@ -5380,10 +5407,10 @@ collect_asm_tree:
             t0 = 0
             mem64[stack + frame.l7] = t0
             else
-            .L54:
+            .L55:
             t0 = 1
             if t0 == 0 then
-                goto .L55
+                goto .L56
             end
             t0 = mem64[stack + frame.l13]
             a0 := t0
@@ -5399,23 +5426,23 @@ collect_asm_tree:
             if t0 <s t1 then
             t0 = 0
             mem64[stack + frame.l7] = t0
-            goto .L55
+            goto .L56
             else
             t0 = mem64[stack + frame.l14]
             t1 = 0
             if t0 == t1 then
-            goto .L55
+            goto .L56
             end
             end
             t0 = 0
             r_s2 := t0
             t0 = mem64[stack + frame.l14]
             mem64[stack + frame.l16] = t0
-            .L56:
+            .L57:
             t0 := r_s2
             t1 = mem64[stack + frame.l16]
             if t0 >=u t1 then
-                goto .L57
+                goto .L58
             end
             t0 = mem64[stack + frame.l2]
             mem64[stack + frame.e0] = t0
@@ -5435,7 +5462,7 @@ collect_asm_tree:
                 t0 = 0
             end
             if t0 ~= 0 then
-                goto .L58
+                goto .L59
             end
             t0 := r_s2
             t1 = mem64[stack + frame.l17]
@@ -5446,11 +5473,11 @@ collect_asm_tree:
             else
                 t0 = 0
             end
-            .L58:
+            .L59:
             if t0 ~= 0 then
             t0 = 0
             mem64[stack + frame.l7] = t0
-            goto .L57
+            goto .L58
             end
             t0 = mem64[stack + frame.l2]
             mem64[stack + frame.e0] = t0
@@ -5480,7 +5507,7 @@ collect_asm_tree:
                 t0 = 0
             end
             if t0 == 0 then
-                goto .L60
+                goto .L61
             end
             t0 := r_s0
             mem64[stack + frame.e0] = t0
@@ -5494,9 +5521,9 @@ collect_asm_tree:
             else
                 t0 = 0
             end
-            .L60:
+            .L61:
             if t0 ~= 0 then
-                goto .L59
+                goto .L60
             end
             t0 := r_s1
             t1 = 2
@@ -5506,7 +5533,7 @@ collect_asm_tree:
                 t0 = 0
             end
             if t0 == 0 then
-                goto .L62
+                goto .L63
             end
             t0 := r_s0
             mem64[stack + frame.e0] = t0
@@ -5520,9 +5547,9 @@ collect_asm_tree:
             else
                 t0 = 0
             end
-            .L62:
+            .L63:
             if t0 == 0 then
-                goto .L61
+                goto .L62
             end
             t0 := r_s0
             mem64[stack + frame.e0] = t0
@@ -5536,8 +5563,8 @@ collect_asm_tree:
             else
                 t0 = 0
             end
-            .L61:
-            .L59:
+            .L62:
+            .L60:
             mem64[stack + frame.l21] = t0
             t0 = mem64[stack + frame.l21]
             if t0 == 0 then
@@ -5546,7 +5573,7 @@ collect_asm_tree:
                 t0 = 0
             end
             if t0 == 0 then
-                goto .L63
+                goto .L64
             end
             t0 := r_s1
             t1 = 0
@@ -5555,7 +5582,7 @@ collect_asm_tree:
             else
                 t0 = 0
             end
-            .L63:
+            .L64:
             if t0 ~= 0 then
             t0 = mem64[stack + frame.l10]
             t0 += 1
@@ -5646,7 +5673,7 @@ collect_asm_tree:
                 t0 = 0
             end
             if t0 ~= 0 then
-                goto .L64
+                goto .L65
             end
             t0 := r_s4
             t1 = 10
@@ -5655,7 +5682,7 @@ collect_asm_tree:
             else
                 t0 = 0
             end
-            .L64:
+            .L65:
             if t0 ~= 0 then
             t0 := r_s0
             a0 := t0
@@ -5754,19 +5781,19 @@ collect_asm_tree:
             t1 = mem64[stack + frame.l17]
             t0 += t1
             r_s2 := t0
-            goto .L56
-            .L57:
-            goto .L54
-            .L55:
+            goto .L57
+            .L58:
+            goto .L55
+            .L56:
             t0 = mem64[stack + frame.l13]
             a0 := t0
             invoke io.close_fd
             end
-            goto .L52
-            .L53:
+            goto .L53
+            .L54:
             t0 = mem64[stack + frame.l7]
             if t0 == 0 then
-                goto .L66
+                goto .L67
             end
             t0 = mem64[stack + frame.l4]
             t0 += 20
@@ -5777,9 +5804,9 @@ collect_asm_tree:
             else
                 t0 = 0
             end
-            .L66:
+            .L67:
             if t0 == 0 then
-                goto .L65
+                goto .L66
             end
             t0 = mem64[stack + frame.l5]
             t0 += 40
@@ -5790,7 +5817,7 @@ collect_asm_tree:
             else
                 t0 = 0
             end
-            .L65:
+            .L66:
             r0 := t0
         .ret:
         end
@@ -5809,46 +5836,46 @@ bucket_label:
             t0 := r_s0
             t1 = 0
             if t0 == t1 then
-            addr.near @t0, _hstr_4887
+            addr.near @t0, _hstr_4904
             r0 := t0
             goto .ret
             end
             t0 := r_s0
             t1 = 1
             if t0 == t1 then
-            addr.near @t0, _hstr_4894
+            addr.near @t0, _hstr_4911
             r0 := t0
             goto .ret
             end
             t0 := r_s0
             t1 = 2
             if t0 == t1 then
-            addr.near @t0, _hstr_4901
+            addr.near @t0, _hstr_4918
             r0 := t0
             goto .ret
             end
             t0 := r_s0
             t1 = 3
             if t0 == t1 then
-            addr.near @t0, _hstr_4908
+            addr.near @t0, _hstr_4925
             r0 := t0
             goto .ret
             end
             t0 := r_s0
             t1 = 4
             if t0 == t1 then
-            addr.near @t0, _hstr_4915
+            addr.near @t0, _hstr_4932
             r0 := t0
             goto .ret
             end
             t0 := r_s0
             t1 = 5
             if t0 == t1 then
-            addr.near @t0, _hstr_4922
+            addr.near @t0, _hstr_4939
             r0 := t0
             goto .ret
             end
-            addr.near @t0, _hstr_4925
+            addr.near @t0, _hstr_4942
             r0 := t0
         .ret:
         end
@@ -5906,7 +5933,7 @@ print_pct:
             invoke out_u64_width
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4975
+            addr.near @t0, _hstr_4992
             a1 := t0
             invoke out_cstr
             t0 := r_s0
@@ -5916,7 +5943,7 @@ print_pct:
             invoke out_u64
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4985
+            addr.near @t0, _hstr_5002
             a1 := t0
             invoke out_cstr
         .ret:
@@ -5946,7 +5973,7 @@ print_lint_error:
             r_s0 := t0
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5007
+            addr.near @t0, _hstr_5024
             a1 := t0
             invoke out_cstr
             t0 := r_s0
@@ -5974,7 +6001,7 @@ print_lint_error:
             end
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5034
+            addr.near @t0, _hstr_5051
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -5986,7 +6013,7 @@ print_lint_error:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5047
+            addr.near @t0, _hstr_5064
             a1 := t0
             invoke out_cstr
             t0 := r_s3
@@ -6009,7 +6036,7 @@ print_lint_error:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5075
+            addr.near @t0, _hstr_5092
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6021,7 +6048,7 @@ print_lint_error:
             invoke out_bytes
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5086
+            addr.near @t0, _hstr_5103
             a1 := t0
             invoke out_cstr
             else
@@ -6031,7 +6058,7 @@ print_lint_error:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5097
+            addr.near @t0, _hstr_5114
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6043,7 +6070,7 @@ print_lint_error:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5110
+            addr.near @t0, _hstr_5127
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6055,7 +6082,7 @@ print_lint_error:
             invoke out_bytes
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5121
+            addr.near @t0, _hstr_5138
             a1 := t0
             invoke out_cstr
             else
@@ -6065,7 +6092,7 @@ print_lint_error:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5132
+            addr.near @t0, _hstr_5149
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6077,7 +6104,7 @@ print_lint_error:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5145
+            addr.near @t0, _hstr_5162
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6089,7 +6116,7 @@ print_lint_error:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5158
+            addr.near @t0, _hstr_5175
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6101,7 +6128,7 @@ print_lint_error:
             invoke out_bytes
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5169
+            addr.near @t0, _hstr_5186
             a1 := t0
             invoke out_cstr
             else
@@ -6111,7 +6138,7 @@ print_lint_error:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5180
+            addr.near @t0, _hstr_5197
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6123,7 +6150,7 @@ print_lint_error:
             invoke out_bytes
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5191
+            addr.near @t0, _hstr_5208
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6135,7 +6162,7 @@ print_lint_error:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5204
+            addr.near @t0, _hstr_5221
             a1 := t0
             invoke out_cstr
             else
@@ -6145,7 +6172,7 @@ print_lint_error:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5215
+            addr.near @t0, _hstr_5232
             a1 := t0
             invoke out_cstr
             else
@@ -6155,7 +6182,7 @@ print_lint_error:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5226
+            addr.near @t0, _hstr_5243
             a1 := t0
             invoke out_cstr
             else
@@ -6165,7 +6192,7 @@ print_lint_error:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5237
+            addr.near @t0, _hstr_5254
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6177,7 +6204,7 @@ print_lint_error:
             invoke out_bytes
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5248
+            addr.near @t0, _hstr_5265
             a1 := t0
             invoke out_cstr
             else
@@ -6187,7 +6214,7 @@ print_lint_error:
             if t0 == t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5259
+            addr.near @t0, _hstr_5276
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6199,13 +6226,13 @@ print_lint_error:
             invoke out_bytes
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5270
+            addr.near @t0, _hstr_5287
             a1 := t0
             invoke out_cstr
             else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5276
+            addr.near @t0, _hstr_5293
             a1 := t0
             invoke out_cstr
             end
@@ -6252,7 +6279,7 @@ run_lint_repo:
             if t0 ~= 0 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5314
+            addr.near @t0, _hstr_5331
             a1 := t0
             invoke out_cstr
             end
@@ -6451,7 +6478,7 @@ run_lint_repo:
             if t0 ~= 0 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5500
+            addr.near @t0, _hstr_5517
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6461,7 +6488,7 @@ run_lint_repo:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5510
+            addr.near @t0, _hstr_5527
             a1 := t0
             invoke out_cstr
             end
@@ -6471,7 +6498,7 @@ run_lint_repo:
             end
             t0 = mem64[stack + frame.l16]
             a0 := t0
-            addr.near @t0, _hstr_5520
+            addr.near @t0, _hstr_5537
             a1 := t0
             t0 = mem64[stack + frame.l8]
             a2 := t0
@@ -6486,7 +6513,7 @@ run_lint_repo:
             mem64[stack + frame.l17] = t0
             t0 = mem64[stack + frame.l16]
             a0 := t0
-            addr.near @t0, _hstr_5532
+            addr.near @t0, _hstr_5549
             a1 := t0
             t0 = mem64[stack + frame.l8]
             a2 := t0
@@ -6506,7 +6533,7 @@ run_lint_repo:
                 t0 = 0
             end
             if t0 ~= 0 then
-                goto .L67
+                goto .L68
             end
             t0 = mem64[stack + frame.l18]
             if t0 == 0 then
@@ -6514,7 +6541,7 @@ run_lint_repo:
             else
                 t0 = 0
             end
-            .L67:
+            .L68:
             if t0 ~= 0 then
             t0 = mem64[stack + frame.l16]
             a0 := t0
@@ -6528,7 +6555,7 @@ run_lint_repo:
             if t0 ~= 0 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5557
+            addr.near @t0, _hstr_5574
             a1 := t0
             invoke out_cstr
             end
@@ -6541,7 +6568,7 @@ run_lint_repo:
             invoke sort_path_list
             t0 = 0
             r_s2 := t0
-            .L68:
+            .L69:
             t0 := r_s2
             mem64[stack + frame.e0] = t0
             addr_stack @t0, frame.l15
@@ -6550,7 +6577,7 @@ run_lint_repo:
             t1 := t0
             t0 = mem64[stack + frame.e0]
             if t0 >=u t1 then
-                goto .L69
+                goto .L70
             end
             addr_stack @t0, frame.l15
             t0 = mem64[t0]
@@ -6608,7 +6635,7 @@ run_lint_repo:
             if t0 ~= 0 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5628
+            addr.near @t0, _hstr_5645
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6620,7 +6647,7 @@ run_lint_repo:
             invoke out_bytes
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5639
+            addr.near @t0, _hstr_5656
             a1 := t0
             invoke out_cstr
             end
@@ -6645,8 +6672,8 @@ run_lint_repo:
             t0 += 1
             t0:32 := t0:32
             r_s2 := t0
-            goto .L68
-            .L69:
+            goto .L69
+            .L70:
             t0 = mem64[stack + frame.l16]
             a0 := t0
             invoke io.close_fd
@@ -6654,11 +6681,11 @@ run_lint_repo:
             mem64[stack + frame.l24] = t0
             t0 = 0
             r_s0 := t0
-            .L70:
+            .L71:
             t0 := r_s0
             t1 = 7
             if t0 >=u t1 then
-                goto .L71
+                goto .L72
             end
             t0 := r_s1
             mem64[stack + frame.e0] = t0
@@ -6675,8 +6702,8 @@ run_lint_repo:
             t0 += 1
             t0:32 := t0:32
             r_s0 := t0
-            goto .L70
-            .L71:
+            goto .L71
+            .L72:
             t0 = mem64[stack + frame.l3]
             if t0 == 0 then
                 t0 = 1
@@ -6686,20 +6713,20 @@ run_lint_repo:
             if t0 ~= 0 then
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_5693
+            addr.near @t0, _hstr_5710
             a1 := t0
             invoke out_cstr
             t0 = 0
             r_s0 := t0
-            .L72:
+            .L73:
             t0 := r_s0
             t1 = 7
             if t0 >=u t1 then
-                goto .L73
+                goto .L74
             end
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_5706
+            addr.near @t0, _hstr_5723
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -6713,7 +6740,7 @@ run_lint_repo:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_5718
+            addr.near @t0, _hstr_5735
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -6731,7 +6758,7 @@ run_lint_repo:
             invoke out_u64_width
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_5732
+            addr.near @t0, _hstr_5749
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -6749,18 +6776,18 @@ run_lint_repo:
             invoke print_pct
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_5746
+            addr.near @t0, _hstr_5763
             a1 := t0
             invoke out_cstr
             t0 := r_s0
             t0 += 1
             t0:32 := t0:32
             r_s0 := t0
-            goto .L72
-            .L73:
+            goto .L73
+            .L74:
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_5755
+            addr.near @t0, _hstr_5772
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -6772,7 +6799,7 @@ run_lint_repo:
             invoke out_u64_width
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_5766
+            addr.near @t0, _hstr_5783
             a1 := t0
             invoke out_cstr
             end
@@ -6786,7 +6813,7 @@ run_lint_repo:
                 t0 = 0
             end
             if t0 ~= 0 then
-                goto .L74
+                goto .L75
             end
             t0 := r_s1
             t0 += 60
@@ -6797,7 +6824,7 @@ run_lint_repo:
             else
                 t0 = 0
             end
-            .L74:
+            .L75:
             if t0 ~= 0 then
             t0 = mem64[stack + frame.l3]
             if t0 == 0 then
@@ -6808,7 +6835,7 @@ run_lint_repo:
             if t0 ~= 0 then
             t0 = 0
             r_s3 := t0
-            .L75:
+            .L76:
             t0 := r_s3
             mem64[stack + frame.e0] = t0
             t0 := r_s1
@@ -6817,7 +6844,7 @@ run_lint_repo:
             t1 := t0
             t0 = mem64[stack + frame.e0]
             if t0 >=u t1 then
-                goto .L76
+                goto .L77
             end
             t0 := r_s1
             a0 := t0
@@ -6828,8 +6855,8 @@ run_lint_repo:
             t0 += 1
             t0:32 := t0:32
             r_s3 := t0
-            goto .L75
-            .L76:
+            goto .L76
+            .L77:
             t0 := r_s1
             t0 += 60
             t0 = mem32[t0]
@@ -6837,7 +6864,7 @@ run_lint_repo:
             if t0 >u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5807
+            addr.near @t0, _hstr_5824
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6849,7 +6876,7 @@ run_lint_repo:
             invoke out_u64
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5820
+            addr.near @t0, _hstr_5837
             a1 := t0
             invoke out_cstr
             end
@@ -6867,7 +6894,7 @@ run_lint_repo:
             if t0 ~= 0 then
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_5833
+            addr.near @t0, _hstr_5850
             a1 := t0
             invoke out_cstr
             end
@@ -6889,15 +6916,15 @@ cmd_lint:
             r_s2 := a0
             r_s3 := a1
             mem64[stack + frame.l2] = a2
-            addr.near @t0, _hstr_5853
+            addr.near @t0, _hstr_5870
             r_s4 := t0
             t0 = 2
             r_s0 := t0
-            .L77:
+            .L78:
             t0 := r_s0
             t1 := r_s2
             if t0 >=u t1 then
-                goto .L78
+                goto .L79
             end
             t0 := r_s3
             mem64[stack + frame.e0] = t0
@@ -6909,7 +6936,7 @@ cmd_lint:
             r_s1 := t0
             t0 := r_s1
             a0 := t0
-            addr.near @t0, _hstr_5870
+            addr.near @t0, _hstr_5887
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -6920,7 +6947,7 @@ cmd_lint:
             if t0 >=u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5881
+            addr.near @t0, _hstr_5898
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -6941,7 +6968,7 @@ cmd_lint:
             else
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5898
+            addr.near @t0, _hstr_5915
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -6951,7 +6978,7 @@ cmd_lint:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5908
+            addr.near @t0, _hstr_5925
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -6961,8 +6988,8 @@ cmd_lint:
             t0 := r_s0
             t0 += 1
             r_s0 := t0
-            goto .L77
-            .L78:
+            goto .L78
+            .L79:
             t0 := r_s4
             a0 := t0
             t0 = mem64[stack + frame.l2]
@@ -6986,37 +7013,37 @@ print_usage:
         frame save abi.lr, align 16
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5933
+            addr.near @t0, _hstr_5950
             a1 := t0
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5938
+            addr.near @t0, _hstr_5955
             a1 := t0
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5943
+            addr.near @t0, _hstr_5960
             a1 := t0
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5948
+            addr.near @t0, _hstr_5965
             a1 := t0
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5953
+            addr.near @t0, _hstr_5970
             a1 := t0
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5958
+            addr.near @t0, _hstr_5975
             a1 := t0
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_5963
+            addr.near @t0, _hstr_5980
             a1 := t0
             invoke out_cstr
         .ret:
@@ -7053,10 +7080,20 @@ run_cli:
             r_s0 := t0
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_5996
+            addr.near @t0, _hstr_6013
             a1 := t0
             invoke cstr_eq
             t0 := r0
+            if t0 ~= 0 then
+                goto .L80
+            end
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_6017
+            a1 := t0
+            invoke cstr_eq
+            t0 := r0
+            .L80:
             if t0 ~= 0 then
             t0 := r_s1
             a0 := t0
@@ -7065,38 +7102,6 @@ run_cli:
             t0 := r_s3
             a2 := t0
             invoke cmd_gex
-            goto .ret
-            else
-            t0 := r_s0
-            a0 := t0
-            addr.near @t0, _hstr_6007
-            a1 := t0
-            invoke cstr_eq
-            t0 := r0
-            if t0 ~= 0 then
-            t0 := r_s1
-            a0 := t0
-            t0 := r_s2
-            a1 := t0
-            t0 := r_s3
-            a2 := t0
-            invoke cmd_uefi
-            goto .ret
-            else
-            t0 := r_s0
-            a0 := t0
-            addr.near @t0, _hstr_6018
-            a1 := t0
-            invoke cstr_eq
-            t0 := r0
-            if t0 ~= 0 then
-            t0 := r_s1
-            a0 := t0
-            t0 := r_s2
-            a1 := t0
-            t0 := r_s3
-            a2 := t0
-            invoke cmd_arm64_image
             goto .ret
             else
             t0 := r_s0
@@ -7112,7 +7117,7 @@ run_cli:
             a1 := t0
             t0 := r_s3
             a2 := t0
-            invoke cmd_g1
+            invoke cmd_uefi
             goto .ret
             else
             t0 := r_s0
@@ -7128,7 +7133,7 @@ run_cli:
             a1 := t0
             t0 := r_s3
             a2 := t0
-            invoke cmd_lint
+            invoke cmd_arm64_image
             goto .ret
             else
             t0 := r_s0
@@ -7138,25 +7143,57 @@ run_cli:
             invoke cstr_eq
             t0 := r0
             if t0 ~= 0 then
-                goto .L80
-            end
+            t0 := r_s1
+            a0 := t0
+            t0 := r_s2
+            a1 := t0
+            t0 := r_s3
+            a2 := t0
+            invoke cmd_g1
+            goto .ret
+            else
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_6055
+            addr.near @t0, _hstr_6062
             a1 := t0
             invoke cstr_eq
             t0 := r0
-            .L80:
             if t0 ~= 0 then
-                goto .L79
-            end
+            t0 := r_s1
+            a0 := t0
+            t0 := r_s2
+            a1 := t0
+            t0 := r_s3
+            a2 := t0
+            invoke cmd_lint
+            goto .ret
+            else
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_6060
+            addr.near @t0, _hstr_6073
             a1 := t0
             invoke cstr_eq
             t0 := r0
-            .L79:
+            if t0 ~= 0 then
+                goto .L82
+            end
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_6077
+            a1 := t0
+            invoke cstr_eq
+            t0 := r0
+            .L82:
+            if t0 ~= 0 then
+                goto .L81
+            end
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_6082
+            a1 := t0
+            invoke cstr_eq
+            t0 := r0
+            .L81:
             if t0 ~= 0 then
             invoke print_usage
             t0 = 0
@@ -7170,7 +7207,7 @@ run_cli:
             end
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_6077
+            addr.near @t0, _hstr_6099
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -7180,7 +7217,7 @@ run_cli:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_6087
+            addr.near @t0, _hstr_6109
             a1 := t0
             invoke out_cstr
             invoke print_usage
@@ -7331,498 +7368,505 @@ _hstr_1620:
 _hstr_1628:
     byte "--kind", 0
 _hstr_1639:
-    byte "[G3 EXE1 FAIL] --kind requires a value (kernel|user)", 10, 0
+    byte "[G3 EXE1 FAIL] --kind requires a value (kernel|user|lib)", 10, 0
 _hstr_1652:
     byte "kernel", 0
 _hstr_1663:
     byte "user", 0
-_hstr_1673:
+_hstr_1674:
+    byte "lib", 0
+_hstr_1684:
     byte "[G3 EXE1 FAIL] unknown --kind value: ", 0
-_hstr_1685:
+_hstr_1696:
     byte 10, 0
-_hstr_1700:
+_hstr_1712:
     byte "[G3 EXE1 FAIL] unknown option: ", 0
-_hstr_1710:
-    byte 10, 0
 _hstr_1722:
+    byte 10, 0
+_hstr_1734:
     byte "[G3 EXE1 FAIL] too many input files (max 64)", 10, 0
-_hstr_1753:
-    byte "usage: gcheck gex --arch <x86_64|aarch64> [--kind <kernel|user>] <file.exe> [...]", 10, 0
-_hstr_1791:
+_hstr_1765:
+    byte "usage: gcheck exe --arch <x86_64|aarch64> [--kind <kernel|user|lib>] <file.exe> [...]", 10, 0
+_hstr_1803:
     byte "[G3 EXE1 FAIL] ", 0
-_hstr_1801:
+_hstr_1813:
     byte ": failed to read file", 10, 0
-_hstr_1842:
+_hstr_1854:
     byte "[G3 EXE1 PASS] ", 0
-_hstr_1852:
-    byte " (", 0
 _hstr_1864:
-    byte "): crc32c=", 0
-_hstr_1878:
-    byte ", segs=[", 0
-_hstr_1897:
-    byte ", ", 0
-_hstr_1914:
-    byte "@", 0
-_hstr_1928:
-    byte "(", 0
-_hstr_1944:
-    byte "/", 0
-_hstr_1958:
-    byte ")", 0
-_hstr_1967:
-    byte "], exts=", 0
-_hstr_1980:
-    byte ", entry=", 0
-_hstr_1994:
-    byte ", size=", 0
-_hstr_2006:
-    byte " B", 10, 0
-_hstr_2035:
-    byte "[UEFI-PE FAIL] ", 0
-_hstr_2045:
-    byte ": ", 0
-_hstr_2059:
-    byte "invalid file size (must be >= 4096 and 4 KiB-aligned)", 10, 0
-_hstr_2069:
-    byte "missing DOS MZ signature", 10, 0
-_hstr_2079:
-    byte "missing PE signature", 10, 0
-_hstr_2089:
-    byte "wrong Machine ", 0
-_hstr_2103:
-    byte 10, 0
-_hstr_2113:
-    byte "expected 4 sections (.text/.rdata/.data/.reloc), got ", 0
-_hstr_2126:
-    byte 10, 0
-_hstr_2136:
-    byte "invalid COFF Characteristics=", 0
-_hstr_2150:
-    byte 10, 0
-_hstr_2160:
-    byte "not PE32+ optional header", 10, 0
-_hstr_2170:
-    byte "Subsystem=", 0
-_hstr_2183:
-    byte ", expected 10 (EFI_APPLICATION)", 10, 0
-_hstr_2193:
-    byte "DllCharacteristics=", 0
-_hstr_2207:
-    byte " missing HIGH_ENTROPY_VA|DYNAMIC_BASE|NX_COMPAT", 10, 0
-_hstr_2217:
-    byte "non-identity section/file/header alignment", 10, 0
-_hstr_2227:
-    byte "SizeOfImage mismatch with file size", 10, 0
-_hstr_2237:
-    byte "NumberOfRvaAndSizes < 16", 10, 0
-_hstr_2247:
-    byte "UEFI loader must have 0 imports", 10, 0
-_hstr_2257:
-    byte "section[", 0
-_hstr_2270:
-    byte "] unexpected name", 10, 0
-_hstr_2280:
-    byte "section[", 0
-_hstr_2293:
-    byte "] bad identity layout", 10, 0
-_hstr_2303:
-    byte "section[", 0
-_hstr_2316:
-    byte "] violates W^X flags=", 0
-_hstr_2330:
-    byte 10, 0
-_hstr_2340:
-    byte "sections end != SizeOfImage", 10, 0
-_hstr_2350:
-    byte "EntryPoint ", 0
-_hstr_2363:
-    byte " outside .text", 10, 0
-_hstr_2373:
-    byte "BASERELOC dir outside .reloc", 10, 0
-_hstr_2383:
-    byte "invalid .reloc block at ", 0
-_hstr_2396:
-    byte 10, 0
-_hstr_2406:
-    byte "non-PIC relocation type=", 0
-_hstr_2419:
-    byte " found at ", 0
-_hstr_2432:
-    byte 10, 0
-_hstr_2438:
-    byte "error code ", 0
-_hstr_2450:
-    byte 10, 0
-_hstr_2512:
-    byte "--arch", 0
-_hstr_2523:
-    byte "[UEFI-PE FAIL] --arch requires a value (x86_64|aarch64)", 10, 0
-_hstr_2545:
-    byte "[UEFI-PE FAIL] unknown --arch value: ", 0
-_hstr_2557:
-    byte 10, 0
-_hstr_2571:
-    byte "[UEFI-PE FAIL] unknown option: ", 0
-_hstr_2581:
-    byte 10, 0
-_hstr_2593:
-    byte "[UEFI-PE FAIL] too many input files", 10, 0
-_hstr_2623:
-    byte "usage: gcheck uefi --arch <x86_64|aarch64> <BOOT.EFI>", 10, 0
-_hstr_2661:
-    byte "[UEFI-PE FAIL] ", 0
-_hstr_2671:
-    byte ": failed to read file", 10, 0
-_hstr_2711:
-    byte "[UEFI-PE PASS] ", 0
-_hstr_2721:
     byte " (", 0
-_hstr_2733:
-    byte "): machine=", 0
-_hstr_2747:
-    byte ", subsystem=10 (EFI_APP), entry=", 0
-_hstr_2760:
-    byte ", sections=[.text@", 0
-_hstr_2773:
+_hstr_1876:
+    byte "): crc32c=", 0
+_hstr_1890:
+    byte ", segs=[", 0
+_hstr_1909:
+    byte ", ", 0
+_hstr_1926:
+    byte "@", 0
+_hstr_1940:
     byte "(", 0
-_hstr_2786:
-    byte ") .rdata .data .reloc@", 0
-_hstr_2799:
-    byte "], relocs=0 (", 0
-_hstr_2812:
-    byte " no-op block, dir=", 0
-_hstr_2825:
-    byte " B), size=", 0
-_hstr_2837:
+_hstr_1956:
+    byte "/", 0
+_hstr_1970:
+    byte ")", 0
+_hstr_1979:
+    byte "], exts=", 0
+_hstr_1992:
+    byte ", entry=", 0
+_hstr_2006:
+    byte ", size=", 0
+_hstr_2018:
     byte " B", 10, 0
-_hstr_2890:
+_hstr_2047:
+    byte "[UEFI-PE FAIL] ", 0
+_hstr_2057:
+    byte ": ", 0
+_hstr_2071:
+    byte "invalid file size (must be >= 4096 and 4 KiB-aligned)", 10, 0
+_hstr_2081:
+    byte "missing DOS MZ signature", 10, 0
+_hstr_2091:
+    byte "missing PE signature", 10, 0
+_hstr_2101:
+    byte "wrong Machine ", 0
+_hstr_2115:
+    byte 10, 0
+_hstr_2125:
+    byte "expected 4 sections (.text/.rdata/.data/.reloc), got ", 0
+_hstr_2138:
+    byte 10, 0
+_hstr_2148:
+    byte "invalid COFF Characteristics=", 0
+_hstr_2162:
+    byte 10, 0
+_hstr_2172:
+    byte "not PE32+ optional header", 10, 0
+_hstr_2182:
+    byte "Subsystem=", 0
+_hstr_2195:
+    byte ", expected 10 (EFI_APPLICATION)", 10, 0
+_hstr_2205:
+    byte "DllCharacteristics=", 0
+_hstr_2219:
+    byte " missing HIGH_ENTROPY_VA|DYNAMIC_BASE|NX_COMPAT", 10, 0
+_hstr_2229:
+    byte "non-identity section/file/header alignment", 10, 0
+_hstr_2239:
+    byte "SizeOfImage mismatch with file size", 10, 0
+_hstr_2249:
+    byte "NumberOfRvaAndSizes < 16", 10, 0
+_hstr_2259:
+    byte "UEFI loader must have 0 imports", 10, 0
+_hstr_2269:
+    byte "section[", 0
+_hstr_2282:
+    byte "] unexpected name", 10, 0
+_hstr_2292:
+    byte "section[", 0
+_hstr_2305:
+    byte "] bad identity layout", 10, 0
+_hstr_2315:
+    byte "section[", 0
+_hstr_2328:
+    byte "] violates W^X flags=", 0
+_hstr_2342:
+    byte 10, 0
+_hstr_2352:
+    byte "sections end != SizeOfImage", 10, 0
+_hstr_2362:
+    byte "EntryPoint ", 0
+_hstr_2375:
+    byte " outside .text", 10, 0
+_hstr_2385:
+    byte "BASERELOC dir outside .reloc", 10, 0
+_hstr_2395:
+    byte "invalid .reloc block at ", 0
+_hstr_2408:
+    byte 10, 0
+_hstr_2418:
+    byte "non-PIC relocation type=", 0
+_hstr_2431:
+    byte " found at ", 0
+_hstr_2444:
+    byte 10, 0
+_hstr_2450:
+    byte "error code ", 0
+_hstr_2462:
+    byte 10, 0
+_hstr_2524:
+    byte "--arch", 0
+_hstr_2535:
+    byte "[UEFI-PE FAIL] --arch requires a value (x86_64|aarch64)", 10, 0
+_hstr_2557:
+    byte "[UEFI-PE FAIL] unknown --arch value: ", 0
+_hstr_2569:
+    byte 10, 0
+_hstr_2583:
+    byte "[UEFI-PE FAIL] unknown option: ", 0
+_hstr_2593:
+    byte 10, 0
+_hstr_2605:
+    byte "[UEFI-PE FAIL] too many input files", 10, 0
+_hstr_2635:
+    byte "usage: gcheck uefi --arch <x86_64|aarch64> <BOOT.EFI>", 10, 0
+_hstr_2673:
+    byte "[UEFI-PE FAIL] ", 0
+_hstr_2683:
+    byte ": failed to read file", 10, 0
+_hstr_2723:
+    byte "[UEFI-PE PASS] ", 0
+_hstr_2733:
+    byte " (", 0
+_hstr_2745:
+    byte "): machine=", 0
+_hstr_2759:
+    byte ", subsystem=10 (EFI_APP), entry=", 0
+_hstr_2772:
+    byte ", sections=[.text@", 0
+_hstr_2785:
+    byte "(", 0
+_hstr_2798:
+    byte ") .rdata .data .reloc@", 0
+_hstr_2811:
+    byte "], relocs=0 (", 0
+_hstr_2824:
+    byte " no-op block, dir=", 0
+_hstr_2837:
+    byte " B), size=", 0
+_hstr_2849:
+    byte " B", 10, 0
+_hstr_2902:
     byte "--image", 0
-_hstr_2901:
+_hstr_2913:
     byte "[ARM64-IMAGE FAIL] --image requires a path", 10, 0
-_hstr_2917:
+_hstr_2929:
     byte "--kernel-elf", 0
-_hstr_2928:
+_hstr_2940:
     byte "[ARM64-IMAGE FAIL] --kernel-elf requires a path", 10, 0
-_hstr_2945:
+_hstr_2957:
     byte "[ARM64-IMAGE FAIL] unknown argument: ", 0
-_hstr_2955:
+_hstr_2967:
     byte 10, 0
-_hstr_2976:
+_hstr_2988:
     byte "usage: gcheck arm64-image --image <Image> --kernel-elf <ruby-arm64.exe>", 10, 0
-_hstr_2998:
+_hstr_3010:
     byte "[ARM64-IMAGE FAIL] failed to read ", 0
-_hstr_3008:
+_hstr_3020:
     byte 10, 0
-_hstr_3030:
+_hstr_3042:
     byte "[ARM64-IMAGE FAIL] failed to read ", 0
-_hstr_3040:
+_hstr_3052:
     byte 10, 0
-_hstr_3073:
+_hstr_3085:
     byte "[ARM64-IMAGE FAIL] ", 0
-_hstr_3083:
+_hstr_3095:
     byte "Image smaller than 64 bytes", 10, 0
-_hstr_3093:
+_hstr_3105:
     byte "code0 (", 0
-_hstr_3106:
+_hstr_3118:
     byte ") is not an AArch64 unconditional branch `b`", 10, 0
-_hstr_3116:
+_hstr_3128:
     byte "bad ARM64 Image magic ", 0
-_hstr_3129:
+_hstr_3141:
     byte " (expected 0x644d5241)", 10, 0
-_hstr_3139:
+_hstr_3151:
     byte "expected text_offset=0, got ", 0
-_hstr_3150:
+_hstr_3162:
     byte 10, 0
-_hstr_3160:
+_hstr_3172:
     byte "image_size (", 0
-_hstr_3171:
-    byte ") must cover trailing BSS beyond file size (", 0
 _hstr_3183:
+    byte ") must cover trailing BSS beyond file size (", 0
+_hstr_3195:
     byte ")", 10, 0
-_hstr_3193:
+_hstr_3205:
     byte "expected flags=0x0a (LE, 4K, anywhere), got ", 0
-_hstr_3204:
+_hstr_3216:
     byte 10, 0
-_hstr_3214:
+_hstr_3226:
     byte "embedded kernel ", 0
-_hstr_3224:
+_hstr_3236:
     byte " bytes not found verbatim inside ", 0
-_hstr_3234:
+_hstr_3246:
     byte 10, 0
-_hstr_3240:
-    byte "error code ", 0
 _hstr_3252:
-    byte 10, 0
-_hstr_3267:
-    byte "[ARM64-IMAGE PASS] ", 0
-_hstr_3277:
-    byte ": magic=ARMd, file=", 0
-_hstr_3289:
-    byte " B, image_size=", 0
-_hstr_3300:
-    byte ", flags=0x0a, embedded ", 0
-_hstr_3310:
-    byte " verified verbatim.", 10, 0
-_hstr_3326:
-    byte "[G1 PASS] ", 0
-_hstr_3336:
-    byte ": ", 0
-_hstr_3347:
-    byte " proven, 0 findings | fg=", 0
-_hstr_3358:
-    byte " B + irq=", 0
-_hstr_3369:
-    byte " B + 2*TF=", 0
-_hstr_3380:
-    byte " B = ", 0
-_hstr_3391:
-    byte " B <= 12288 B (headroom=", 0
-_hstr_3402:
-    byte " B + 4096 B hard reserve)", 10, 0
-_hstr_3418:
-    byte "[G1 FAIL] ", 0
-_hstr_3428:
-    byte ": ", 0
-_hstr_3439:
-    byte "missing check summary for target", 10, 0
-_hstr_3450:
-    byte "non-zero violations/unproven/findings (proven=", 0
-_hstr_3461:
-    byte ", violated=", 0
-_hstr_3472:
-    byte ", unproven=", 0
-_hstr_3483:
-    byte ", findings=", 0
-_hstr_3494:
-    byte ")", 10, 0
-_hstr_3505:
-    byte "required foreground root missing from contract proof (idx=", 0
-_hstr_3518:
-    byte ")", 10, 0
-_hstr_3529:
-    byte "required trap/IRQ root missing from contract proof (idx=", 0
-_hstr_3544:
-    byte ", arm64)", 10, 0
-_hstr_3550:
-    byte ", x64)", 10, 0
-_hstr_3562:
-    byte "G1 stack bound EXCEEDED: fg(", 0
-_hstr_3573:
-    byte ") + irq(", 0
-_hstr_3584:
-    byte ") + 2*TF(", 0
-_hstr_3595:
-    byte ") = ", 0
-_hstr_3606:
-    byte " B > 12288 B", 10, 0
-_hstr_3612:
     byte "error code ", 0
-_hstr_3625:
+_hstr_3264:
     byte 10, 0
-_hstr_3665:
-    byte "check", 0
-_hstr_3675:
-    byte "--emit", 0
-_hstr_3685:
-    byte "exe", 0
-_hstr_3695:
-    byte "--prune", 0
-_hstr_3705:
-    byte "--no-simd", 0
-_hstr_3715:
-    byte "-I", 0
-_hstr_3725:
-    byte "build", 0
-_hstr_3735:
-    byte "--target", 0
-_hstr_3745:
-    byte "sysv_x64,aapcs64", 0
-_hstr_3755:
-    byte "--contracts", 0
-_hstr_3808:
-    byte "[G1 FAIL] kyogre output exceeded buffer capacity", 10, 0
-_hstr_3814:
-    byte "[G1 FAIL] failed to spawn kyogre binary: ", 0
-_hstr_3824:
-    byte 10, 0
-_hstr_3875:
-    byte "[G1 FAIL] kyogre check exited ", 0
-_hstr_3902:
-    byte 10, 0
-_hstr_3934:
-    byte "sysv_x64", 0
-_hstr_3943:
-    byte "aapcs64", 0
-_hstr_3959:
-    byte "sysv_x64", 0
-_hstr_3966:
-    byte "aapcs64 ", 0
-_hstr_3989:
-    byte ".kyogre-pinned/kyogre", 0
-_hstr_3993:
-    byte "src/spine.asm", 0
-_hstr_4010:
-    byte "--kyogre", 0
-_hstr_4021:
-    byte "[G1 FAIL] --kyogre requires a path", 10, 0
-_hstr_4037:
-    byte "--spine", 0
-_hstr_4048:
-    byte "[G1 FAIL] --spine requires a path", 10, 0
-_hstr_4065:
-    byte "[G1 FAIL] unknown argument: ", 0
-_hstr_4075:
-    byte 10, 0
-_hstr_4887:
-    byte "boot              ", 0
-_hstr_4894:
-    byte "src/l0_abi        ", 0
-_hstr_4901:
-    byte "src/l1_hal        ", 0
-_hstr_4908:
-    byte "src/l2_mm         ", 0
-_hstr_4915:
-    byte "src/l3_core       ", 0
-_hstr_4922:
-    byte "src/l4_dev        ", 0
-_hstr_4925:
-    byte "src/l5_sys+spine  ", 0
-_hstr_4975:
-    byte ".", 0
-_hstr_4985:
-    byte "%", 0
-_hstr_5007:
-    byte "[G5 FAIL] ", 0
-_hstr_5034:
-    byte ":", 0
-_hstr_5047:
+_hstr_3279:
+    byte "[ARM64-IMAGE PASS] ", 0
+_hstr_3289:
+    byte ": magic=ARMd, file=", 0
+_hstr_3301:
+    byte " B, image_size=", 0
+_hstr_3312:
+    byte ", flags=0x0a, embedded ", 0
+_hstr_3322:
+    byte " verified verbatim.", 10, 0
+_hstr_3338:
+    byte "[G1 PASS] ", 0
+_hstr_3348:
     byte ": ", 0
-_hstr_5075:
-    byte "forbidden stdlib import `", 0
-_hstr_5086:
-    byte "` (G5)", 10, 0
-_hstr_5097:
-    byte "L0 module cannot import kernel layer L", 0
-_hstr_5110:
-    byte " (`", 0
-_hstr_5121:
-    byte "`)", 10, 0
-_hstr_5132:
-    byte "acyclic DAG violation: L", 0
-_hstr_5145:
-    byte " cannot import L", 0
-_hstr_5158:
-    byte " (`", 0
-_hstr_5169:
-    byte "`)", 10, 0
-_hstr_5180:
-    byte "relative/unlayered import `", 0
-_hstr_5191:
-    byte "` disallowed in L", 0
-_hstr_5204:
+_hstr_3359:
+    byte " proven, 0 findings | fg=", 0
+_hstr_3370:
+    byte " B + irq=", 0
+_hstr_3381:
+    byte " B + 2*TF=", 0
+_hstr_3392:
+    byte " B = ", 0
+_hstr_3403:
+    byte " B <= 12288 B (headroom=", 0
+_hstr_3414:
+    byte " B + 4096 B hard reserve)", 10, 0
+_hstr_3430:
+    byte "[G1 FAIL] ", 0
+_hstr_3440:
+    byte ": ", 0
+_hstr_3451:
+    byte "missing check summary for target", 10, 0
+_hstr_3462:
+    byte "non-zero violations/unproven/findings (proven=", 0
+_hstr_3473:
+    byte ", violated=", 0
+_hstr_3484:
+    byte ", unproven=", 0
+_hstr_3495:
+    byte ", findings=", 0
+_hstr_3506:
+    byte ")", 10, 0
+_hstr_3517:
+    byte "required foreground root missing from contract proof (idx=", 0
+_hstr_3530:
+    byte ")", 10, 0
+_hstr_3541:
+    byte "required trap/IRQ root missing from contract proof (idx=", 0
+_hstr_3556:
+    byte ", arm64)", 10, 0
+_hstr_3562:
+    byte ", x64)", 10, 0
+_hstr_3574:
+    byte "G1 stack bound EXCEEDED: fg(", 0
+_hstr_3585:
+    byte ") + irq(", 0
+_hstr_3596:
+    byte ") + 2*TF(", 0
+_hstr_3607:
+    byte ") = ", 0
+_hstr_3618:
+    byte " B > 12288 B", 10, 0
+_hstr_3624:
+    byte "error code ", 0
+_hstr_3637:
     byte 10, 0
-_hstr_5215:
+_hstr_3677:
+    byte "check", 0
+_hstr_3687:
+    byte "--emit", 0
+_hstr_3697:
+    byte "exe", 0
+_hstr_3707:
+    byte "--prune", 0
+_hstr_3717:
+    byte "--no-simd", 0
+_hstr_3727:
+    byte "-I", 0
+_hstr_3737:
+    byte "build", 0
+_hstr_3747:
+    byte "--target", 0
+_hstr_3757:
+    byte "sysv_x64,aapcs64", 0
+_hstr_3767:
+    byte "--contracts", 0
+_hstr_3820:
+    byte "[G1 FAIL] kyogre output exceeded buffer capacity", 10, 0
+_hstr_3826:
+    byte "[G1 FAIL] failed to spawn kyogre binary: ", 0
+_hstr_3836:
+    byte 10, 0
+_hstr_3887:
+    byte "[G1 FAIL] kyogre check exited ", 0
+_hstr_3914:
+    byte 10, 0
+_hstr_3946:
+    byte "sysv_x64", 0
+_hstr_3955:
+    byte "aapcs64", 0
+_hstr_3971:
+    byte "sysv_x64", 0
+_hstr_3978:
+    byte "aapcs64 ", 0
+_hstr_4001:
+    byte "../kyogre/sapphire", 0
+_hstr_4005:
+    byte "src/spine.asm", 0
+_hstr_4022:
+    byte "--sapphire", 0
+_hstr_4026:
+    byte "--kyogre", 0
+_hstr_4038:
+    byte "[G1 FAIL] --sapphire requires a path", 10, 0
+_hstr_4054:
+    byte "--spine", 0
+_hstr_4065:
+    byte "[G1 FAIL] --spine requires a path", 10, 0
+_hstr_4082:
+    byte "[G1 FAIL] unknown argument: ", 0
+_hstr_4092:
+    byte 10, 0
+_hstr_4904:
+    byte "boot              ", 0
+_hstr_4911:
+    byte "src/l0_abi        ", 0
+_hstr_4918:
+    byte "src/l1_hal        ", 0
+_hstr_4925:
+    byte "src/l2_mm         ", 0
+_hstr_4932:
+    byte "src/l3_core       ", 0
+_hstr_4939:
+    byte "src/l4_dev        ", 0
+_hstr_4942:
+    byte "src/l5_sys+spine  ", 0
+_hstr_4992:
+    byte ".", 0
+_hstr_5002:
+    byte "%", 0
+_hstr_5024:
+    byte "[G5 FAIL] ", 0
+_hstr_5051:
+    byte ":", 0
+_hstr_5064:
+    byte ": ", 0
+_hstr_5092:
+    byte "forbidden stdlib import `", 0
+_hstr_5103:
+    byte "` (G5)", 10, 0
+_hstr_5114:
+    byte "L0 module cannot import kernel layer L", 0
+_hstr_5127:
+    byte " (`", 0
+_hstr_5138:
+    byte "`)", 10, 0
+_hstr_5149:
+    byte "acyclic DAG violation: L", 0
+_hstr_5162:
+    byte " cannot import L", 0
+_hstr_5175:
+    byte " (`", 0
+_hstr_5186:
+    byte "`)", 10, 0
+_hstr_5197:
+    byte "relative/unlayered import `", 0
+_hstr_5208:
+    byte "` disallowed in L", 0
+_hstr_5221:
+    byte 10, 0
+_hstr_5232:
     byte "forbidden std/slab `linux` region emission (G5)", 10, 0
-_hstr_5226:
+_hstr_5243:
     byte "L0 ABI module must emit 0 bytes (region disallowed)", 10, 0
-_hstr_5237:
+_hstr_5254:
     byte "zero-byte-on-import violation outside region/struct/contract: `", 0
-_hstr_5248:
-    byte "`", 10, 0
-_hstr_5259:
-    byte "block nesting depth exceeded maximum (128): `", 0
-_hstr_5270:
+_hstr_5265:
     byte "`", 10, 0
 _hstr_5276:
+    byte "block nesting depth exceeded maximum (128): `", 0
+_hstr_5287:
+    byte "`", 10, 0
+_hstr_5293:
     byte "line exceeded scratch buffer limit", 10, 0
-_hstr_5314:
+_hstr_5331:
     byte "[G5 FAIL] scratch buffer too small", 10, 0
-_hstr_5500:
+_hstr_5517:
     byte "[G5 FAIL] failed to open repo root: ", 0
-_hstr_5510:
+_hstr_5527:
     byte 10, 0
-_hstr_5520:
+_hstr_5537:
     byte "src", 0
-_hstr_5532:
+_hstr_5549:
     byte "boot", 0
-_hstr_5557:
+_hstr_5574:
     byte "[G5 FAIL] failed to enumerate src/ and boot/ .asm files", 10, 0
-_hstr_5628:
+_hstr_5645:
     byte "[G5 FAIL] failed to read ", 0
-_hstr_5639:
+_hstr_5656:
     byte 10, 0
-_hstr_5693:
+_hstr_5710:
     byte "[G5] Kernel LOC stewardship telemetry (non-blocking visibility):", 10, 0
-_hstr_5706:
+_hstr_5723:
     byte "  ", 0
-_hstr_5718:
+_hstr_5735:
     byte ": ", 0
-_hstr_5732:
+_hstr_5749:
     byte " LOC (", 0
-_hstr_5746:
+_hstr_5763:
     byte ")", 10, 0
-_hstr_5755:
+_hstr_5772:
     byte "  TOTAL             : ", 0
-_hstr_5766:
+_hstr_5783:
     byte " LOC (100.0%)", 10, 0
-_hstr_5807:
+_hstr_5824:
     byte "[G5 FAIL] ... plus ", 0
-_hstr_5820:
+_hstr_5837:
     byte " additional errors truncated", 10, 0
-_hstr_5833:
+_hstr_5850:
     byte "[G5 PASS] Acyclic L0-L5 DAG, zero-byte-on-import, and stdlib isolation OK.", 10, 0
-_hstr_5853:
-    byte ".", 0
 _hstr_5870:
+    byte ".", 0
+_hstr_5887:
     byte "--root", 0
-_hstr_5881:
-    byte "[G5 FAIL] --root requires a path", 10, 0
 _hstr_5898:
+    byte "[G5 FAIL] --root requires a path", 10, 0
+_hstr_5915:
     byte "[G5 FAIL] unknown argument: ", 0
-_hstr_5908:
+_hstr_5925:
     byte 10, 0
-_hstr_5933:
+_hstr_5950:
     byte "gcheck ", 226, 128, 148, " Ruby Native Static Verification Gate Suite", 10, 0
-_hstr_5938:
+_hstr_5955:
     byte "Usage:", 10, 0
-_hstr_5943:
-    byte "  gcheck gex --arch <x86_64|aarch64> [--kind <kernel|user>] <file.exe> [...]", 10, 0
-_hstr_5948:
+_hstr_5960:
+    byte "  gcheck exe --arch <x86_64|aarch64> [--kind <kernel|user|lib>] <file.exe> [...]", 10, 0
+_hstr_5965:
     byte "  gcheck uefi --arch <x86_64|aarch64> <BOOT.EFI>", 10, 0
-_hstr_5953:
+_hstr_5970:
     byte "  gcheck arm64-image --image <Image> --kernel-elf <ruby-arm64.exe>", 10, 0
-_hstr_5958:
-    byte "  gcheck g1 [--kyogre <path>] [--spine <src/spine.asm>]", 10, 0
-_hstr_5963:
+_hstr_5975:
+    byte "  gcheck g1 [--sapphire <path>] [--spine <src/spine.asm>]", 10, 0
+_hstr_5980:
     byte "  gcheck lint [--root <dir>]", 10, 0
-_hstr_5996:
+_hstr_6013:
+    byte "exe", 0
+_hstr_6017:
     byte "gex", 0
-_hstr_6007:
-    byte "uefi", 0
-_hstr_6018:
-    byte "arm64-image", 0
 _hstr_6029:
-    byte "g1", 0
+    byte "uefi", 0
 _hstr_6040:
-    byte "lint", 0
+    byte "arm64-image", 0
 _hstr_6051:
+    byte "g1", 0
+_hstr_6062:
+    byte "lint", 0
+_hstr_6073:
     byte "-h", 0
-_hstr_6055:
-    byte "--help", 0
-_hstr_6060:
-    byte "help", 0
 _hstr_6077:
+    byte "--help", 0
+_hstr_6082:
+    byte "help", 0
+_hstr_6099:
     byte "[gcheck] unknown subcommand: ", 0
-_hstr_6087:
+_hstr_6109:
     byte 10, 0
 end
 // @hydro-provenance v1
 // @hydro-tool ver=0.1.0 commit=dev blake3=c97f9c720504d7c6581ead65c4ddb8bc336112354b922c5eb7b0d8c4760a961d target=portable
-// @hydro-input kind=hydro path=cli_core.hydro ver=0.0.0 blake3=c713e34e73ede46adaee9c8fbdeb5e5430d1fa53d20eec7205397f66ee50a121
+// @hydro-input kind=hydro path=cli_core.hydro ver=0.0.0 blake3=53e65901da129f102c77e8fb0af6092e69eae9c7e9ae5c975e4908a7dd4583c5
+// @hydro-input kind=asm path=exe/abi/exe.asm ver=1.0.0 blake3=759d3f1af429c6b435c66d38c5c1611ecb67a7094b28982e1479dbef4aab54c2
 // @hydro-input kind=asm path=host_io.asm ver=0.0.0 blake3=bfdf5e20fab515282aeabe224de87cc384b20a9598f0928b7b3db9e8d62cf897
 // @hydro-input kind=asm path=std/abi/linux.asm ver=1.0.0 blake3=5eb1359f6282540833b14300655d5fd335c8f5942cb6d9476b5e6257b0993c30
 // @hydro-input kind=asm path=std/hash/crc32c.asm ver=1.0.0 blake3=8730223c4a1f9972d5d9bc300ef8a3a4d15f17d902c58921819d2c5f8c38a6db
-// @hydro-input kind=hydro path=user/tools/gcheck/core/check_bins.hydro ver=0.0.0 blake3=9ea222cc83b10b11497ce3dd8fb7b81f44901dd4e299a5e6422ec17a20824d2e
+// @hydro-input kind=hydro path=user/tools/gcheck/core/check_bins.hydro ver=0.0.0 blake3=386e8ffe14367b9234245301109d66ac275d57dafcf15013d1aecff852c2307c
 // @hydro-input kind=hydro path=user/tools/gcheck/core/lint_and_g1.hydro ver=0.0.0 blake3=44b7d58e118f2929bc631dad5e7ec0f17cb55c20f59b064010519119d8de6aac
 // @hydro-provenance-end

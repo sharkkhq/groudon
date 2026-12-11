@@ -238,7 +238,7 @@ def main() -> int:
             kyogre, "build", "--emit", "exe", "--target", "sysv_x64", "--prune",
             "-o", str(agent_exe), str(agent_test_src),
         ], check=True)
-        subprocess.run(["build/gcheck", "gex", "--arch", "x86_64", "--kind", "user", str(agent_exe)], check=True)
+        subprocess.run(["build/gcheck", "exe", "--arch", "x86_64", "--kind", "user", str(agent_exe)], check=True)
 
         test_initrd = tmp / "initrd_https_e2e.img"
         subprocess.run([

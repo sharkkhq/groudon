@@ -129,7 +129,7 @@ def run_arch_suite(arch: str, work_dir: Path, kyogre: Path) -> None:
         f"build fullstack_driver_swap_probe.exe ({arch})",
     )
     run_checked(
-        [str(gcheck_tool), "gex", "--arch", arch, "--kind", "user", str(probe_exe)],
+        [str(gcheck_tool), "exe", "--arch", arch, "--kind", "user", str(probe_exe)],
         f"gcheck fullstack_driver_swap_probe.exe ({arch})",
     )
 

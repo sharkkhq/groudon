@@ -1,6 +1,6 @@
 // user/tools/gcheck/cli/cli_core.hydro — Freestanding Dual-Arch CLI Logic for `gcheck`
-// Subcommands: gex, uefi, arm64-image, g1, lint
-// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gcheck/cli/cli_core.hydro -o user/tools/gcheck/cli/cli_core.asm
+// Subcommands: exe (alias: gex), uefi, arm64-image, g1, lint
+// Compiled by: hydro compile -t portable -I . user/tools/gcheck/cli/cli_core.hydro -o user/tools/gcheck/cli/cli_core.asm
 
 import "user/tools/gcheck/core/check_bins.hydro" as bins
 import "user/tools/gcheck/core/lint_and_g1.hydro" as lg1
@@ -405,7 +405,7 @@ region text
                 end
             elseif cstr_eq(arg, "--kind") then
                 if (i + 1) >= argc then
-                    out_cstr(2, "[G3 EXE1 FAIL] --kind requires a value (kernel|user)\n")
+                    out_cstr(2, "[G3 EXE1 FAIL] --kind requires a value (kernel|user|lib)\n")
                     return 1
                 end
                 i += 1
@@ -413,6 +413,8 @@ region text
                     kind = bins.KIND_KERNEL
                 elseif cstr_eq(argv[i], "user") then
                     kind = bins.KIND_USER
+                elseif cstr_eq(argv[i], "lib") then
+                    kind = bins.KIND_LIB
                 else
                     out_cstr(2, "[G3 EXE1 FAIL] unknown --kind value: ")
                     out_cstr(2, argv[i])
@@ -436,7 +438,7 @@ region text
         end
 
         if arch == 0 or nfiles == 0 then
-            out_cstr(2, "usage: gcheck gex --arch <x86_64|aarch64> [--kind <kernel|user>] <file.exe> [...]\n")
+            out_cstr(2, "usage: gcheck exe --arch <x86_64|aarch64> [--kind <kernel|user|lib>] <file.exe> [...]\n")
             return 1
         end
 
@@ -923,15 +925,15 @@ region text
     end
 
     function cmd_g1(argc: u64, argv: *const *const u8, bufs: *CliBuffers): i64
-        local kyogre_path: *const u8 = ".kyogre-pinned/kyogre"
+        local kyogre_path: *const u8 = "../kyogre/sapphire"
         local spine_path: *const u8  = "src/spine.asm"
 
         local i: u64 = 2
         while i < argc do
             local arg: *const u8 = argv[i]
-            if cstr_eq(arg, "--kyogre") then
+            if cstr_eq(arg, "--sapphire") or cstr_eq(arg, "--kyogre") then
                 if (i + 1) >= argc then
-                    out_cstr(2, "[G1 FAIL] --kyogre requires a path\n")
+                    out_cstr(2, "[G1 FAIL] --sapphire requires a path\n")
                     return 1
                 end
                 i += 1
@@ -1384,10 +1386,10 @@ region text
     function print_usage()
         out_cstr(2, "gcheck — Ruby Native Static Verification Gate Suite\n")
         out_cstr(2, "Usage:\n")
-        out_cstr(2, "  gcheck gex --arch <x86_64|aarch64> [--kind <kernel|user>] <file.exe> [...]\n")
+        out_cstr(2, "  gcheck exe --arch <x86_64|aarch64> [--kind <kernel|user|lib>] <file.exe> [...]\n")
         out_cstr(2, "  gcheck uefi --arch <x86_64|aarch64> <BOOT.EFI>\n")
         out_cstr(2, "  gcheck arm64-image --image <Image> --kernel-elf <ruby-arm64.exe>\n")
-        out_cstr(2, "  gcheck g1 [--kyogre <path>] [--spine <src/spine.asm>]\n")
+        out_cstr(2, "  gcheck g1 [--sapphire <path>] [--spine <src/spine.asm>]\n")
         out_cstr(2, "  gcheck lint [--root <dir>]\n")
     end
 
@@ -1397,7 +1399,7 @@ region text
             return 1
         end
         local cmd: *const u8 = argv[1]
-        if cstr_eq(cmd, "gex") then
+        if cstr_eq(cmd, "exe") or cstr_eq(cmd, "gex") then
             return cmd_gex(argc, argv, bufs)
         elseif cstr_eq(cmd, "uefi") then
             return cmd_uefi(argc, argv, bufs)

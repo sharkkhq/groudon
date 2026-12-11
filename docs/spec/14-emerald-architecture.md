@@ -40,7 +40,7 @@ overseer.exe (PID 1, Kyogre .asm) — reads /boot.toml, opens raw hardware once
 
 ## 3. Language Stratum & Kyogre Ergonomics
 
-1. **Kyogre Assembly (`.asm`) — Foundation (`sysv_x64` + `aapcs64`, 100% PIC, W^X `GEX1`):**
+1. **Sapphire Assembly (`.asm`) — Foundation (`sysv_x64` + `aapcs64`, 100% PIC, W^X `EXE1`):**
    - `user/overseer/overseer.asm`
    - `user/lib/gfx/`: `math.asm` (Q16.16 Retina + Q32.16 CORDIC), `color.asm` (12-bit linear-light sRGB LUT + Aqua accent ramps), `surface.asm` (clipped ARGB8888, 16× AA SDF rounded boxes, crisp 1px translucent borders, destination-anchored Retina blitter), `blur_shadow.asm` (separable backdrop blur & multi-layer elevation shadows), `font.asm` (`GLYF` outline + MTSDF + linear gamma), `user/vex/vector.asm` (VEX v1 parser + linear-light analytic rasterizer).
    - `user/lib/emerald/`: `protocol.asm` (frozen wire structs, 0 bytes emitted), `client.asm` (double-buffered RO-VMO surface pool, damage commit, event pump).
@@ -139,4 +139,4 @@ The finite, authoritative UIML grammar, tag set, selector syntax, CSS property a
 - **Phase 3:** Hydro **Milotic** framework (UIML parser, Flex/Grid CSS engine, 1:1 elementary stylesheet, standard components, Kahlua runner) + **`Showcase.app`**.
 - **Phase 4:** Standalone Hydro shell processes (**`wingull.exe`** & **`pelipper.exe`**) + **`emerald.exe`** session coordinator.
 - **Phase 5:** Standalone core `.app` suite (**`Terminal.app`**, **`Settings.app`** / Klink, **`Files.app`**, **`Code.app`**) + drag-and-drop `.app` discovery in `overseer` → `emerald`.
-- **Phase 6:** Full E2E verification, dual-arch (`x86_64` + `aarch64`) W^X `GEX1` proofs, and QMP `screendump` visual validation.
+- **Phase 6:** Full E2E verification, dual-arch (`x86_64` + `aarch64`) W^X `EXE1` proofs, and QMP `screendump` visual validation.

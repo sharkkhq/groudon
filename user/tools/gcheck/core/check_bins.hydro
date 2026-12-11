@@ -1,30 +1,32 @@
 // user/tools/gcheck/core/check_bins.hydro — Pure Dual-Arch Ruby Binary Verifiers for gcheck
 // Enforces 100% of:
-//   1. tools/ci/check_gex_wx.py   (G3 EXE1/EXE strict W^X + CRC32C + segment/entry verification)
-//   2. tools/ci/check_pe_uefi.py  (M2 100% PIC PE32+ UEFI Application strict W^X + 0 imports + 0 abs relocs)
-//   3. tools/ci/check_arm64_image.py (Linux ARM64 Image header + verbatim embedded Ruby kernel EXE/EXE1)
+//   1. G3 EXE1 strict W^X + CRC32C + segment/entry verification (using sharkkhq/exe ABI constants)
+//   2. M2 100% PIC PE32+ UEFI Application strict W^X + 0 imports + 0 abs relocs
+//   3. Linux ARM64 Image header + verbatim embedded Ruby kernel EXE1
 // Zero OS dependencies, --no-simd, contract-proven on sysv_x64 & aapcs64.
-// Compiled by: .kyogre-pinned/hydro compile -t portable -I . user/tools/gcheck/core/check_bins.hydro -o user/tools/gcheck/core/check_bins.asm
+// Compiled by: hydro compile -t portable -I . user/tools/gcheck/core/check_bins.hydro -o user/tools/gcheck/core/check_bins.asm
 
 import "std/hash/crc32c.asm" as crc32c
+import "exe/abi/exe.asm" as exe_abi
 
-// ---- Architecture & Image Kind Constants ----
-export const ARCH_X86_64: u32        = 1
-export const ARCH_AARCH64: u32       = 2
-export const KIND_KERNEL: u32        = 1
-export const KIND_USER: u32          = 2
+// ---- Architecture & Image Kind Constants (from sharkkhq/exe) ----
+export const ARCH_X86_64: u32        = exe_abi.EXE_ARCH_X64 as u32
+export const ARCH_AARCH64: u32       = exe_abi.EXE_ARCH_ARM64 as u32
+export const KIND_KERNEL: u32        = exe_abi.EXE_KIND_KERNEL as u32
+export const KIND_USER: u32          = exe_abi.EXE_KIND_USER as u32
+export const KIND_LIB: u32           = exe_abi.EXE_KIND_LIB as u32
 
-// ---- EXE1 Constants ----
-export const EXE_MAGIC: u32          = 0x31455845  // "EXE1"
+// ---- EXE1 Constants (single source of truth from sharkkhq/exe) ----
+export const EXE_MAGIC: u32          = exe_abi.EXE_MAGIC as u32
 export const KERNEL_VBASE: u64       = 0xFFFFFFFF80000000
 export const PAGE_SIZE: u64          = 4096
 export const PAGE_MASK: u64          = 4095
-export const SEG_RX: u8              = 1
-export const SEG_RO: u8              = 2
-export const SEG_RO_REL: u8          = 3
-export const SEG_RW: u8              = 4
-export const EXE_MAX_SEGS: u32       = 8
-export const EXE_MAX_EXTS: u32       = 8
+export const SEG_RX: u8              = exe_abi.SEG_RX as u8
+export const SEG_RO: u8              = exe_abi.SEG_RO as u8
+export const SEG_RO_REL: u8          = exe_abi.SEG_RO_REL as u8
+export const SEG_RW: u8              = exe_abi.SEG_RW as u8
+export const EXE_MAX_SEGS: u32       = exe_abi.EXE_MAX_SEGS as u32
+export const EXE_MAX_EXTS: u32       = exe_abi.EXE_MAX_EXTS as u32
 
 // ---- PE32+ UEFI Constants ----
 const PE_MACHINE_X64: u16            = 0x8664
@@ -237,7 +239,7 @@ region text
             if out_report ~= nil then out_report.err = ERR_INVALID_ARG end
             return ERR_INVALID_ARG
         end
-        if kind ~= KIND_KERNEL and kind ~= KIND_USER then
+        if kind ~= KIND_KERNEL and kind ~= KIND_USER and kind ~= KIND_LIB then
             if out_report ~= nil then out_report.err = ERR_INVALID_ARG end
             return ERR_INVALID_ARG
         end
@@ -330,8 +332,8 @@ region text
             return ERR_EXE_NONZERO_RESERVED
         end
 
-        local exp_flags: u32 = 2
-        if kind == KIND_KERNEL then exp_flags = 1 end
+        local exp_flags: u32 = exe_abi.EXE_F_PIC as u32
+        if kind == KIND_KERNEL then exp_flags = exe_abi.EXE_F_FIXED as u32 end
         if flags ~= exp_flags then
             if out_report ~= nil then
                 out_report.err = ERR_EXE_BAD_FLAGS
@@ -505,6 +507,9 @@ region text
             i += 1
         end
 
+        if kind == KIND_LIB and entry_rva == 0 then
+            entry_ok = true
+        end
         if not entry_ok then
             if out_report ~= nil then
                 out_report.err = ERR_EXE_ENTRY_OUTSIDE_RX

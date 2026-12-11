@@ -840,7 +840,7 @@ test_gex_suite:
         let r0 @ abi.ret0, r1 @ abi.ret1
         let t0 @ abi.t0, t1 @ abi.t1
         let r_s0 @ abi.s0, r_s1 @ abi.s1, r_s2 @ abi.s2, r_s3 @ abi.s3, r_s4 @ abi.s4
-        frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l2: u8[320], l6: u64, l7: u64, l8: u64, e0: u64, e1: u64, e2: u64), align 16
+        frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l2: u8[320], l6: u64, l7: u64, l8: u64, l9: u64, e0: u64, e1: u64, e2: u64), align 16
             r_s2 := a0
             r_s0 := a1
             addr.near @t0, _hstr_552
@@ -1115,13 +1115,37 @@ test_gex_suite:
             t0 := r_s3
             a2 := t0
             invoke copy_bytes
+            addr_stack @t0, frame.l2
+            t0 += 64
+            mem64[stack + frame.e0] = t0
+            t0 = 0
+            t1 = 32
+            t0 *= t1
+            t1 = mem64[stack + frame.e0]
+            t0 += t1
+            t0 = mem64[t0]
+            mem64[stack + frame.e0] = t0
+            addr_stack @t0, frame.l2
+            t0 += 64
+            mem64[stack + frame.e1] = t0
+            t0 = 0
+            t1 = 32
+            t0 *= t1
+            t1 = mem64[stack + frame.e1]
+            t0 += t1
+            t0 += 8
+            t0 = mem64[t0]
+            t1 := t0
+            t0 = mem64[stack + frame.e0]
+            t0 += t1
+            mem64[stack + frame.l6] = t0
             t0 := r_s1
             mem64[stack + frame.e0] = t0
             t0 = 32
             t1 = mem64[stack + frame.e0]
             t0 += t1
             a0 := t0
-            movi @t0, 139264
+            t0 = mem64[stack + frame.l6]
             a1 := t0
             invoke write_le64
             t0 := r_s1
@@ -1144,7 +1168,7 @@ test_gex_suite:
             mem64[stack + frame.e1] = t0
             t0 = 29
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_806
+            addr.near @t0, _hstr_819
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1188,7 +1212,7 @@ test_gex_suite:
             mem64[stack + frame.e1] = t0
             t0 = 27
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_845
+            addr.near @t0, _hstr_858
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1231,7 +1255,7 @@ test_gex_suite:
             mem64[stack + frame.e1] = t0
             t0 = 25
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_882
+            addr.near @t0, _hstr_895
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1274,67 +1298,14 @@ test_gex_suite:
             mem64[stack + frame.e1] = t0
             t0 = 16
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_919
+            addr.near @t0, _hstr_932
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             a2 = mem64[stack + frame.e2]
             invoke check_eq_u32
             end
-            addr.near @t0, _hstr_926
-            a0 := t0
-            t0 := r_s0
-            t0 = mem64[t0]
-            a1 := t0
-            t0 := r_s0
-            t0 += 8
-            t0 = mem64[t0]
-            a2 := t0
-            invoke io.read_entire_file
-            t0 := r0
-            mem64[stack + frame.l6] = t0
-            t0 := r_s2
-            a0 := t0
-            t0 = mem64[stack + frame.l6]
-            t1 = 64
-            if t0 >s t1 then
-                t0 = 1
-            else
-                t0 = 0
-            end
-            a1 := t0
-            addr.near @t0, _hstr_938
-            a2 := t0
-            invoke check
-            t0 = mem64[stack + frame.l6]
-            t1 = 64
-            if t0 >s t1 then
-            t0 := r_s2
-            mem64[stack + frame.e0] = t0
-            t0 := r_s0
-            t0 = mem64[t0]
-            a0 := t0
-            t0 = mem64[stack + frame.l6]
-            a1 := t0
-            t0 = 2
-            a2 := t0
-            t0 = 1
-            a3 := t0
-            addr_stack @t0, frame.l2
-            a4 := t0
-            invoke bins.check_gex_wx
-            t0 := r0
-            mem64[stack + frame.e1] = t0
-            t0 = 0
-            mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_963
-            a3 := t0
-            a0 = mem64[stack + frame.e0]
-            a1 = mem64[stack + frame.e1]
-            a2 = mem64[stack + frame.e2]
-            invoke check_eq_u32
-            end
-            addr.near @t0, _hstr_970
+            addr.near @t0, _hstr_939
             a0 := t0
             t0 := r_s0
             t0 = mem64[t0]
@@ -1356,7 +1327,7 @@ test_gex_suite:
                 t0 = 0
             end
             a1 := t0
-            addr.near @t0, _hstr_982
+            addr.near @t0, _hstr_951
             a2 := t0
             invoke check
             t0 = mem64[stack + frame.l7]
@@ -1369,6 +1340,59 @@ test_gex_suite:
             a0 := t0
             t0 = mem64[stack + frame.l7]
             a1 := t0
+            t0 = 2
+            a2 := t0
+            t0 = 1
+            a3 := t0
+            addr_stack @t0, frame.l2
+            a4 := t0
+            invoke bins.check_gex_wx
+            t0 := r0
+            mem64[stack + frame.e1] = t0
+            t0 = 0
+            mem64[stack + frame.e2] = t0
+            addr.near @t0, _hstr_976
+            a3 := t0
+            a0 = mem64[stack + frame.e0]
+            a1 = mem64[stack + frame.e1]
+            a2 = mem64[stack + frame.e2]
+            invoke check_eq_u32
+            end
+            addr.near @t0, _hstr_983
+            a0 := t0
+            t0 := r_s0
+            t0 = mem64[t0]
+            a1 := t0
+            t0 := r_s0
+            t0 += 8
+            t0 = mem64[t0]
+            a2 := t0
+            invoke io.read_entire_file
+            t0 := r0
+            mem64[stack + frame.l8] = t0
+            t0 := r_s2
+            a0 := t0
+            t0 = mem64[stack + frame.l8]
+            t1 = 64
+            if t0 >s t1 then
+                t0 = 1
+            else
+                t0 = 0
+            end
+            a1 := t0
+            addr.near @t0, _hstr_995
+            a2 := t0
+            invoke check
+            t0 = mem64[stack + frame.l8]
+            t1 = 64
+            if t0 >s t1 then
+            t0 := r_s2
+            mem64[stack + frame.e0] = t0
+            t0 := r_s0
+            t0 = mem64[t0]
+            a0 := t0
+            t0 = mem64[stack + frame.l8]
+            a1 := t0
             t0 = 1
             a2 := t0
             t0 = 2
@@ -1380,7 +1404,7 @@ test_gex_suite:
             mem64[stack + frame.e1] = t0
             t0 = 0
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1007
+            addr.near @t0, _hstr_1020
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1393,7 +1417,7 @@ test_gex_suite:
             t0 := r_s0
             t0 = mem64[t0]
             a1 := t0
-            t0 = mem64[stack + frame.l7]
+            t0 = mem64[stack + frame.l8]
             a2 := t0
             invoke copy_bytes
             t0 := r_s0
@@ -1418,7 +1442,7 @@ test_gex_suite:
             t0 += 16
             t0 = mem64[t0]
             a0 := t0
-            t0 = mem64[stack + frame.l7]
+            t0 = mem64[stack + frame.l8]
             a1 := t0
             t0 = 1
             a2 := t0
@@ -1431,14 +1455,14 @@ test_gex_suite:
             mem64[stack + frame.e1] = t0
             t0 = 20
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1052
+            addr.near @t0, _hstr_1065
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             a2 = mem64[stack + frame.e2]
             invoke check_eq_u32
             end
-            addr.near @t0, _hstr_1059
+            addr.near @t0, _hstr_1072
             a0 := t0
             t0 := r_s0
             t0 = mem64[t0]
@@ -1449,10 +1473,10 @@ test_gex_suite:
             a2 := t0
             invoke io.read_entire_file
             t0 := r0
-            mem64[stack + frame.l8] = t0
+            mem64[stack + frame.l9] = t0
             t0 := r_s2
             a0 := t0
-            t0 = mem64[stack + frame.l8]
+            t0 = mem64[stack + frame.l9]
             t1 = 64
             if t0 >s t1 then
                 t0 = 1
@@ -1460,10 +1484,10 @@ test_gex_suite:
                 t0 = 0
             end
             a1 := t0
-            addr.near @t0, _hstr_1071
+            addr.near @t0, _hstr_1084
             a2 := t0
             invoke check
-            t0 = mem64[stack + frame.l8]
+            t0 = mem64[stack + frame.l9]
             t1 = 64
             if t0 >s t1 then
             t0 := r_s2
@@ -1471,7 +1495,7 @@ test_gex_suite:
             t0 := r_s0
             t0 = mem64[t0]
             a0 := t0
-            t0 = mem64[stack + frame.l8]
+            t0 = mem64[stack + frame.l9]
             a1 := t0
             t0 = 2
             a2 := t0
@@ -1484,7 +1508,7 @@ test_gex_suite:
             mem64[stack + frame.e1] = t0
             t0 = 0
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1096
+            addr.near @t0, _hstr_1109
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1506,10 +1530,10 @@ test_uefi_suite:
         frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l2: u8[56], l3: u64, l4: u64, l6: u64, l8: u64, l9: u64, l10: u64, l11: u64, l13: u64, l14: u64, l15: u64, l16: u64, l17: u64, e0: u64, e1: u64, e2: u64), align 16
             r_s3 := a0
             r_s1 := a1
-            addr.near @t0, _hstr_1110
+            addr.near @t0, _hstr_1123
             a0 := t0
             invoke out_cstr
-            addr.near @t0, _hstr_1119
+            addr.near @t0, _hstr_1132
             a0 := t0
             t0 := r_s1
             t0 = mem64[t0]
@@ -1529,10 +1553,10 @@ test_uefi_suite:
                 t0 = 0
             end
             a1 := t0
-            addr.near @t0, _hstr_1130
+            addr.near @t0, _hstr_1143
             a2 := t0
             invoke check
-            addr.near @t0, _hstr_1136
+            addr.near @t0, _hstr_1149
             a0 := t0
             t0 := r_s1
             t0 = mem64[t0]
@@ -1554,7 +1578,7 @@ test_uefi_suite:
                 t0 = 0
             end
             a1 := t0
-            addr.near @t0, _hstr_1148
+            addr.near @t0, _hstr_1161
             a2 := t0
             invoke check
             t0 = mem64[stack + frame.l4]
@@ -1578,7 +1602,7 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 0
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1174
+            addr.near @t0, _hstr_1187
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1596,7 +1620,7 @@ test_uefi_suite:
                 t0 = 0
             end
             a1 := t0
-            addr.near @t0, _hstr_1183
+            addr.near @t0, _hstr_1196
             a2 := t0
             invoke check
             t0 := r_s3
@@ -1615,7 +1639,7 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 43
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1200
+            addr.near @t0, _hstr_1213
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1710,7 +1734,7 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 52
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1300
+            addr.near @t0, _hstr_1313
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1761,7 +1785,7 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 55
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1345
+            addr.near @t0, _hstr_1358
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1814,7 +1838,7 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 55
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1394
+            addr.near @t0, _hstr_1407
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1853,7 +1877,7 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 60
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1427
+            addr.near @t0, _hstr_1440
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1892,7 +1916,7 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 57
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1460
+            addr.near @t0, _hstr_1473
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1943,7 +1967,7 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 45
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1505
+            addr.near @t0, _hstr_1518
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -1994,14 +2018,14 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 48
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1550
+            addr.near @t0, _hstr_1563
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             a2 = mem64[stack + frame.e2]
             invoke check_eq_u32
             end
-            addr.near @t0, _hstr_1557
+            addr.near @t0, _hstr_1570
             a0 := t0
             t0 := r_s1
             t0 = mem64[t0]
@@ -2023,7 +2047,7 @@ test_uefi_suite:
                 t0 = 0
             end
             a1 := t0
-            addr.near @t0, _hstr_1569
+            addr.near @t0, _hstr_1582
             a2 := t0
             invoke check
             t0 = mem64[stack + frame.l17]
@@ -2045,7 +2069,7 @@ test_uefi_suite:
             mem64[stack + frame.e1] = t0
             t0 = 0
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1592
+            addr.near @t0, _hstr_1605
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -2067,10 +2091,10 @@ test_arm64_image_suite:
         frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l2: u8[48], l3: u64, l4: u64, l7: u64, e0: u64, e1: u64, e2: u64), align 16
             r_s3 := a0
             r_s0 := a1
-            addr.near @t0, _hstr_1606
+            addr.near @t0, _hstr_1619
             a0 := t0
             invoke out_cstr
-            addr.near @t0, _hstr_1615
+            addr.near @t0, _hstr_1628
             a0 := t0
             t0 := r_s0
             t0 = mem64[t0]
@@ -2082,7 +2106,7 @@ test_arm64_image_suite:
             invoke io.read_entire_file
             t0 := r0
             mem64[stack + frame.l3] = t0
-            addr.near @t0, _hstr_1625
+            addr.near @t0, _hstr_1638
             a0 := t0
             t0 := r_s0
             t0 += 16
@@ -2116,7 +2140,7 @@ test_arm64_image_suite:
             end
             .L8:
             a1 := t0
-            addr.near @t0, _hstr_1641
+            addr.near @t0, _hstr_1654
             a2 := t0
             invoke check
             t0 = mem64[stack + frame.l3]
@@ -2162,7 +2186,7 @@ test_arm64_image_suite:
             mem64[stack + frame.e1] = t0
             t0 = 0
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1677
+            addr.near @t0, _hstr_1690
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -2212,7 +2236,7 @@ test_arm64_image_suite:
             mem64[stack + frame.e1] = t0
             t0 = 72
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1718
+            addr.near @t0, _hstr_1731
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -2254,7 +2278,7 @@ test_arm64_image_suite:
             mem64[stack + frame.e1] = t0
             t0 = 71
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1750
+            addr.near @t0, _hstr_1763
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -2296,7 +2320,7 @@ test_arm64_image_suite:
             mem64[stack + frame.e1] = t0
             t0 = 75
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1782
+            addr.near @t0, _hstr_1795
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -2338,7 +2362,7 @@ test_arm64_image_suite:
             mem64[stack + frame.e1] = t0
             t0 = 74
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1814
+            addr.near @t0, _hstr_1827
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -2389,7 +2413,7 @@ test_arm64_image_suite:
             mem64[stack + frame.e1] = t0
             t0 = 76
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_1851
+            addr.near @t0, _hstr_1864
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -2523,10 +2547,10 @@ test_lint_suite:
         frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l2: u8[136], l3: u64, l6: u64, e0: u64), align 16
             r_s2 := a0
             r_s3 := a1
-            addr.near @t0, _hstr_1958
+            addr.near @t0, _hstr_1971
             a0 := t0
             invoke out_cstr
-            addr.near @t0, _hstr_1967
+            addr.near @t0, _hstr_1980
             a0 := t0
             t0 := r_s3
             a1 := t0
@@ -2560,7 +2584,7 @@ test_lint_suite:
             end
             .L10:
             a1 := t0
-            addr.near @t0, _hstr_1984
+            addr.near @t0, _hstr_1997
             a2 := t0
             invoke check
             t0 = 0
@@ -2634,7 +2658,7 @@ test_lint_suite:
             end
             .L13:
             a1 := t0
-            addr.near @t0, _hstr_2027
+            addr.near @t0, _hstr_2040
             a2 := t0
             invoke check
             t0 = 0
@@ -2643,9 +2667,9 @@ test_lint_suite:
             r_s1 := t0
             t0 := r_s3
             a0 := t0
-            addr.near @t0, _hstr_2039
+            addr.near @t0, _hstr_2052
             a1 := t0
-            addr.near @t0, _hstr_2040
+            addr.near @t0, _hstr_2053
             a2 := t0
             addr_stack @t0, frame.l6
             a3 := t0
@@ -2673,14 +2697,14 @@ test_lint_suite:
             end
             .L15:
             a1 := t0
-            addr.near @t0, _hstr_2055
+            addr.near @t0, _hstr_2068
             a2 := t0
             invoke check
             t0 := r_s3
             a0 := t0
-            addr.near @t0, _hstr_2061
+            addr.near @t0, _hstr_2074
             a1 := t0
-            addr.near @t0, _hstr_2062
+            addr.near @t0, _hstr_2075
             a2 := t0
             addr_stack @t0, frame.l6
             a3 := t0
@@ -2708,14 +2732,14 @@ test_lint_suite:
             end
             .L16:
             a1 := t0
-            addr.near @t0, _hstr_2077
+            addr.near @t0, _hstr_2090
             a2 := t0
             invoke check
             t0 := r_s3
             a0 := t0
-            addr.near @t0, _hstr_2083
+            addr.near @t0, _hstr_2096
             a1 := t0
-            addr.near @t0, _hstr_2084
+            addr.near @t0, _hstr_2097
             a2 := t0
             addr_stack @t0, frame.l6
             a3 := t0
@@ -2743,14 +2767,14 @@ test_lint_suite:
             end
             .L17:
             a1 := t0
-            addr.near @t0, _hstr_2099
+            addr.near @t0, _hstr_2112
             a2 := t0
             invoke check
             t0 := r_s3
             a0 := t0
-            addr.near @t0, _hstr_2105
+            addr.near @t0, _hstr_2118
             a1 := t0
-            addr.near @t0, _hstr_2106
+            addr.near @t0, _hstr_2119
             a2 := t0
             addr_stack @t0, frame.l6
             a3 := t0
@@ -2778,14 +2802,14 @@ test_lint_suite:
             end
             .L18:
             a1 := t0
-            addr.near @t0, _hstr_2121
+            addr.near @t0, _hstr_2134
             a2 := t0
             invoke check
             t0 := r_s3
             a0 := t0
-            addr.near @t0, _hstr_2127
+            addr.near @t0, _hstr_2140
             a1 := t0
-            addr.near @t0, _hstr_2128
+            addr.near @t0, _hstr_2141
             a2 := t0
             addr_stack @t0, frame.l6
             a3 := t0
@@ -2813,14 +2837,14 @@ test_lint_suite:
             end
             .L19:
             a1 := t0
-            addr.near @t0, _hstr_2143
+            addr.near @t0, _hstr_2156
             a2 := t0
             invoke check
             t0 := r_s3
             a0 := t0
-            addr.near @t0, _hstr_2149
+            addr.near @t0, _hstr_2162
             a1 := t0
-            addr.near @t0, _hstr_2150
+            addr.near @t0, _hstr_2163
             a2 := t0
             addr_stack @t0, frame.l6
             a3 := t0
@@ -2848,14 +2872,14 @@ test_lint_suite:
             end
             .L20:
             a1 := t0
-            addr.near @t0, _hstr_2165
+            addr.near @t0, _hstr_2178
             a2 := t0
             invoke check
             t0 := r_s3
             a0 := t0
-            addr.near @t0, _hstr_2171
+            addr.near @t0, _hstr_2184
             a1 := t0
-            addr.near @t0, _hstr_2172
+            addr.near @t0, _hstr_2185
             a2 := t0
             addr_stack @t0, frame.l6
             a3 := t0
@@ -2883,14 +2907,14 @@ test_lint_suite:
             end
             .L21:
             a1 := t0
-            addr.near @t0, _hstr_2187
+            addr.near @t0, _hstr_2200
             a2 := t0
             invoke check
             t0 := r_s3
             a0 := t0
-            addr.near @t0, _hstr_2193
+            addr.near @t0, _hstr_2206
             a1 := t0
-            addr.near @t0, _hstr_2194
+            addr.near @t0, _hstr_2207
             a2 := t0
             addr_stack @t0, frame.l6
             a3 := t0
@@ -2907,7 +2931,7 @@ test_lint_suite:
                 t0 = 0
             end
             a1 := t0
-            addr.near @t0, _hstr_2204
+            addr.near @t0, _hstr_2217
             a2 := t0
             invoke check
         .ret:
@@ -2970,7 +2994,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2260
+            addr.near @t0, _hstr_2273
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -2979,7 +3003,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2267
+            addr.near @t0, _hstr_2280
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -2997,7 +3021,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2281
+            addr.near @t0, _hstr_2294
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3006,7 +3030,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2288
+            addr.near @t0, _hstr_2301
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3015,7 +3039,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2295
+            addr.near @t0, _hstr_2308
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3024,7 +3048,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2302
+            addr.near @t0, _hstr_2315
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3042,7 +3066,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2316
+            addr.near @t0, _hstr_2329
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3051,7 +3075,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2323
+            addr.near @t0, _hstr_2336
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3069,7 +3093,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2337
+            addr.near @t0, _hstr_2350
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3078,7 +3102,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2344
+            addr.near @t0, _hstr_2357
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3087,7 +3111,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2351
+            addr.near @t0, _hstr_2364
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3096,7 +3120,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2358
+            addr.near @t0, _hstr_2371
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3105,7 +3129,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2365
+            addr.near @t0, _hstr_2378
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3116,7 +3140,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2374
+            addr.near @t0, _hstr_2387
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3126,7 +3150,7 @@ build_g1_fixture:
             a0 := t0
             t0 := r_s0
             a1 := t0
-            addr.near @t0, _hstr_2382
+            addr.near @t0, _hstr_2395
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3148,12 +3172,12 @@ test_g1_suite:
         frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l2: u8[280], l6: u64, l7: u64, l8: u64, l9: u64, l10: u64, l11: u64, l12: u64, e0: u64, e1: u64, e2: u64), align 16
             r_s1 := a0
             r_s0 := a1
-            addr.near @t0, _hstr_2397
+            addr.near @t0, _hstr_2410
             a0 := t0
             invoke out_cstr
-            addr.near @t0, _hstr_2406
+            addr.near @t0, _hstr_2419
             a0 := t0
-            addr.near @t0, _hstr_2407
+            addr.near @t0, _hstr_2420
             a1 := t0
             t0 := r_s0
             a2 := t0
@@ -3167,9 +3191,9 @@ test_g1_suite:
             t0 := r_s3
             t1 = 0
             if t0 ~= t1 then
-            addr.near @t0, _hstr_2421
+            addr.near @t0, _hstr_2434
             a0 := t0
-            addr.near @t0, _hstr_2422
+            addr.near @t0, _hstr_2435
             a1 := t0
             t0 := r_s0
             a2 := t0
@@ -3191,7 +3215,7 @@ test_g1_suite:
                 t0 = 0
             end
             a1 := t0
-            addr.near @t0, _hstr_2435
+            addr.near @t0, _hstr_2448
             a2 := t0
             invoke check
             t0 := r_s1
@@ -3249,20 +3273,20 @@ test_g1_suite:
             end
             .L22:
             a1 := t0
-            addr.near @t0, _hstr_2465
+            addr.near @t0, _hstr_2478
             a2 := t0
             invoke check
-            addr.near @t0, _hstr_2470
+            addr.near @t0, _hstr_2483
             r_s2 := t0
-            addr.near @t0, _hstr_2474
+            addr.near @t0, _hstr_2487
             r_s4 := t0
             t0 := r_s0
             t0 += 32
             t0 = mem64[t0]
             a0 := t0
-            addr.near @t0, _hstr_2480
+            addr.near @t0, _hstr_2493
             a1 := t0
-            addr.near @t0, _hstr_2481
+            addr.near @t0, _hstr_2494
             a2 := t0
             t0 := r_s2
             a3 := t0
@@ -3286,7 +3310,7 @@ test_g1_suite:
             mem64[stack + frame.e1] = t0
             t0 = 5
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2498
+            addr.near @t0, _hstr_2511
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3296,9 +3320,9 @@ test_g1_suite:
             t0 += 32
             t0 = mem64[t0]
             a0 := t0
-            addr.near @t0, _hstr_2505
+            addr.near @t0, _hstr_2518
             a1 := t0
-            addr.near @t0, _hstr_2506
+            addr.near @t0, _hstr_2519
             a2 := t0
             t0 := r_s4
             a3 := t0
@@ -3322,7 +3346,7 @@ test_g1_suite:
             mem64[stack + frame.e1] = t0
             t0 = 2
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2523
+            addr.near @t0, _hstr_2536
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3332,9 +3356,9 @@ test_g1_suite:
             t0 += 32
             t0 = mem64[t0]
             a0 := t0
-            addr.near @t0, _hstr_2530
+            addr.near @t0, _hstr_2543
             a1 := t0
-            addr.near @t0, _hstr_2531
+            addr.near @t0, _hstr_2544
             a2 := t0
             t0 := r_s2
             a3 := t0
@@ -3358,21 +3382,21 @@ test_g1_suite:
             mem64[stack + frame.e1] = t0
             t0 = 4
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2548
+            addr.near @t0, _hstr_2561
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             a2 = mem64[stack + frame.e2]
             invoke check_eq_u32
-            addr.near @t0, _hstr_2553
+            addr.near @t0, _hstr_2566
             mem64[stack + frame.l9] = t0
             t0 := r_s0
             t0 += 32
             t0 = mem64[t0]
             a0 := t0
-            addr.near @t0, _hstr_2559
+            addr.near @t0, _hstr_2572
             a1 := t0
-            addr.near @t0, _hstr_2560
+            addr.near @t0, _hstr_2573
             a2 := t0
             t0 = mem64[stack + frame.l9]
             a3 := t0
@@ -3396,7 +3420,7 @@ test_g1_suite:
             mem64[stack + frame.e1] = t0
             t0 = 2
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2577
+            addr.near @t0, _hstr_2590
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3406,9 +3430,9 @@ test_g1_suite:
             t0 += 32
             t0 = mem64[t0]
             a0 := t0
-            addr.near @t0, _hstr_2584
+            addr.near @t0, _hstr_2597
             a1 := t0
-            addr.near @t0, _hstr_2585
+            addr.near @t0, _hstr_2598
             a2 := t0
             t0 := r_s2
             a3 := t0
@@ -3432,7 +3456,7 @@ test_g1_suite:
             mem64[stack + frame.e1] = t0
             t0 = 5
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2602
+            addr.near @t0, _hstr_2615
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3442,9 +3466,9 @@ test_g1_suite:
             t0 += 32
             t0 = mem64[t0]
             a0 := t0
-            addr.near @t0, _hstr_2609
+            addr.near @t0, _hstr_2622
             a1 := t0
-            addr.near @t0, _hstr_2610
+            addr.near @t0, _hstr_2623
             a2 := t0
             t0 := r_s2
             a3 := t0
@@ -3468,7 +3492,7 @@ test_g1_suite:
             mem64[stack + frame.e1] = t0
             t0 = 5
             mem64[stack + frame.e2] = t0
-            addr.near @t0, _hstr_2627
+            addr.near @t0, _hstr_2640
             a3 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3496,7 +3520,7 @@ make_sib_path:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_2646
+            addr.near @t0, _hstr_2659
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3559,7 +3583,7 @@ make_sib_path:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_2696
+            addr.near @t0, _hstr_2709
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3589,26 +3613,26 @@ test_regressions_suite:
         frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(l4: u64, l5: u64, l6: u8[256], l7: u64, l9: u8[136], l10: u64, l11: u64, l12: u64, l13: u64, l14: u64, l15: u64, l16: u64, l17: u8[48], l18: u64, l19: u64, l20: u64, l21: u64, l22: u64, e0: u64, e1: u64), align 16
             r_s4 := a0
             r_s1 := a1
-            addr.near @t0, _hstr_2715
+            addr.near @t0, _hstr_2728
             a0 := t0
             invoke out_cstr
             t0 := r_s4
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2722
+            addr.near @t0, _hstr_2735
             a0 := t0
             t0 = 4
             a1 := t0
             invoke cli.ends_with_asm
             t0 := r0
             mem64[stack + frame.e1] = t0
-            addr.near @t0, _hstr_2725
+            addr.near @t0, _hstr_2738
             a2 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
             invoke check
             t0 := r_s4
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_2732
+            addr.near @t0, _hstr_2745
             a0 := t0
             t0 = 3
             a1 := t0
@@ -3620,7 +3644,7 @@ test_regressions_suite:
                 t0 = 0
             end
             mem64[stack + frame.e1] = t0
-            addr.near @t0, _hstr_2736
+            addr.near @t0, _hstr_2749
             a2 := t0
             a0 = mem64[stack + frame.e0]
             a1 = mem64[stack + frame.e1]
@@ -3640,7 +3664,7 @@ test_regressions_suite:
             a0 := t0
             t0 := r_s3
             a1 := t0
-            addr.near @t0, _hstr_2754
+            addr.near @t0, _hstr_2767
             a2 := t0
             invoke append_cstr
             t0 := r0
@@ -3665,7 +3689,7 @@ test_regressions_suite:
             mem64[stack + frame.l4] = t0
             t0 := r_s1
             a0 := t0
-            addr.near @t0, _hstr_2773
+            addr.near @t0, _hstr_2786
             a1 := t0
             t0 := r_s1
             t0 = mem64[t0]
@@ -3696,46 +3720,46 @@ test_regressions_suite:
             end
             .L29:
             a1 := t0
-            addr.near @t0, _hstr_2790
+            addr.near @t0, _hstr_2803
             a2 := t0
             invoke check
-            addr.near @t0, _hstr_2795
+            addr.near @t0, _hstr_2808
             a0 := t0
             invoke tio.mkdir_one
             t0 := r0
-            addr.near @t0, _hstr_2800
+            addr.near @t0, _hstr_2813
             a0 := t0
             invoke tio.mkdir_one
             t0 := r0
-            addr.near @t0, _hstr_2805
+            addr.near @t0, _hstr_2818
             a0 := t0
             invoke tio.mkdir_one
             t0 := r0
-            addr.near @t0, _hstr_2810
+            addr.near @t0, _hstr_2823
             a0 := t0
             invoke tio.mkdir_one
             t0 := r0
-            addr.near @t0, _hstr_2815
+            addr.near @t0, _hstr_2828
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
-            addr.near @t0, _hstr_2820
+            addr.near @t0, _hstr_2833
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
-            addr.near @t0, _hstr_2825
+            addr.near @t0, _hstr_2838
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
-            addr.near @t0, _hstr_2830
+            addr.near @t0, _hstr_2843
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
-            addr.near @t0, _hstr_2835
+            addr.near @t0, _hstr_2848
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
-            addr.near @t0, _hstr_2844
+            addr.near @t0, _hstr_2857
             mem64[stack + frame.l7] = t0
             t0 = 0
             r_s0 := t0
@@ -3798,21 +3822,21 @@ test_regressions_suite:
             r_s0 := t0
             goto .L30
             .L31:
-            addr.near @t0, _hstr_2897
+            addr.near @t0, _hstr_2910
             a0 := t0
-            addr.near @t0, _hstr_2898
+            addr.near @t0, _hstr_2911
             a1 := t0
             t0 = 12
             a2 := t0
             invoke tio.write_file
             t0 := r0
-            addr.near @t0, _hstr_2904
+            addr.near @t0, _hstr_2917
             a0 := t0
-            addr.near @t0, _hstr_2905
+            addr.near @t0, _hstr_2918
             a1 := t0
             invoke tio.symlink_one
             t0 := r0
-            addr.near @t0, _hstr_2914
+            addr.near @t0, _hstr_2927
             a0 := t0
             t0 := r_s1
             a1 := t0
@@ -3863,12 +3887,12 @@ test_regressions_suite:
             end
             .L32:
             a1 := t0
-            addr.near @t0, _hstr_2938
+            addr.near @t0, _hstr_2951
             a2 := t0
             invoke check
-            addr.near @t0, _hstr_2943
+            addr.near @t0, _hstr_2956
             mem64[stack + frame.l11] = t0
-            addr.near @t0, _hstr_2947
+            addr.near @t0, _hstr_2960
             mem64[stack + frame.e0] = t0
             t0 = mem64[stack + frame.l11]
             mem64[stack + frame.e1] = t0
@@ -3881,13 +3905,13 @@ test_regressions_suite:
             a1 = mem64[stack + frame.e1]
             invoke tio.write_file
             t0 := r0
-            addr.near @t0, _hstr_2956
+            addr.near @t0, _hstr_2969
             a0 := t0
-            addr.near @t0, _hstr_2957
+            addr.near @t0, _hstr_2970
             a1 := t0
             invoke tio.symlink_one
             t0 := r0
-            addr.near @t0, _hstr_2963
+            addr.near @t0, _hstr_2976
             a0 := t0
             t0 := r_s1
             a1 := t0
@@ -3941,10 +3965,10 @@ test_regressions_suite:
             end
             .L34:
             a1 := t0
-            addr.near @t0, _hstr_2989
+            addr.near @t0, _hstr_3002
             a2 := t0
             invoke check
-            addr.near @t0, _hstr_2995
+            addr.near @t0, _hstr_3008
             a0 := t0
             invoke tio.mkfifo_one
             t0 := r0
@@ -3959,7 +3983,7 @@ test_regressions_suite:
                 t0 = 0
             end
             a1 := t0
-            addr.near @t0, _hstr_3003
+            addr.near @t0, _hstr_3016
             a2 := t0
             invoke check
             t0 = mem64[stack + frame.l13]
@@ -3968,7 +3992,7 @@ test_regressions_suite:
             invoke io.clock_monotonic_ns
             t0 := r0
             mem64[stack + frame.l14] = t0
-            addr.near @t0, _hstr_3018
+            addr.near @t0, _hstr_3031
             a0 := t0
             t0 := r_s1
             t0 = mem64[t0]
@@ -4004,7 +4028,7 @@ test_regressions_suite:
             end
             .L36:
             a1 := t0
-            addr.near @t0, _hstr_3040
+            addr.near @t0, _hstr_3053
             a2 := t0
             invoke check
             addr_stack @t0, frame.l17
@@ -4014,7 +4038,7 @@ test_regressions_suite:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3050
+            addr.near @t0, _hstr_3063
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l17
@@ -4024,7 +4048,7 @@ test_regressions_suite:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3060
+            addr.near @t0, _hstr_3073
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l17
@@ -4034,7 +4058,7 @@ test_regressions_suite:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3070
+            addr.near @t0, _hstr_3083
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l17
@@ -4044,7 +4068,7 @@ test_regressions_suite:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3080
+            addr.near @t0, _hstr_3093
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l17
@@ -4054,7 +4078,7 @@ test_regressions_suite:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_3090
+            addr.near @t0, _hstr_3103
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l17
@@ -4072,7 +4096,7 @@ test_regressions_suite:
             invoke io.clock_monotonic_ns
             t0 := r0
             mem64[stack + frame.l19] = t0
-            addr.near @t0, _hstr_3113
+            addr.near @t0, _hstr_3126
             a0 := t0
             addr_stack @t0, frame.l17
             mem64[stack + frame.e0] = t0
@@ -4139,27 +4163,27 @@ test_regressions_suite:
             end
             .L37:
             a1 := t0
-            addr.near @t0, _hstr_3156
+            addr.near @t0, _hstr_3169
             a2 := t0
             invoke check
             end
-            addr.near @t0, _hstr_3162
+            addr.near @t0, _hstr_3175
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
-            addr.near @t0, _hstr_3167
+            addr.near @t0, _hstr_3180
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
-            addr.near @t0, _hstr_3172
+            addr.near @t0, _hstr_3185
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
-            addr.near @t0, _hstr_3177
+            addr.near @t0, _hstr_3190
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
-            addr.near @t0, _hstr_3182
+            addr.near @t0, _hstr_3195
             a0 := t0
             invoke tio.unlink_one
             t0 := r0
@@ -4215,19 +4239,19 @@ test_regressions_suite:
             r_s0 := t0
             goto .L39
             .L40:
-            addr.near @t0, _hstr_3232
+            addr.near @t0, _hstr_3245
             a0 := t0
             invoke tio.rmdir_one
             t0 := r0
-            addr.near @t0, _hstr_3237
+            addr.near @t0, _hstr_3250
             a0 := t0
             invoke tio.rmdir_one
             t0 := r0
-            addr.near @t0, _hstr_3242
+            addr.near @t0, _hstr_3255
             a0 := t0
             invoke tio.rmdir_one
             t0 := r0
-            addr.near @t0, _hstr_3247
+            addr.near @t0, _hstr_3260
             a0 := t0
             invoke tio.rmdir_one
             t0 := r0
@@ -4256,7 +4280,7 @@ run_all_tests:
             t0 = 0
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
-            addr.near @t0, _hstr_3268
+            addr.near @t0, _hstr_3281
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
@@ -4289,14 +4313,14 @@ run_all_tests:
             t0 := r_s0
             a1 := t0
             invoke test_regressions_suite
-            addr.near @t0, _hstr_3308
+            addr.near @t0, _hstr_3321
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
             t0 = mem64[t0]
             a0 := t0
             invoke out_u64
-            addr.near @t0, _hstr_3317
+            addr.near @t0, _hstr_3330
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
@@ -4304,7 +4328,7 @@ run_all_tests:
             t0 = mem64[t0]
             a0 := t0
             invoke out_u64
-            addr.near @t0, _hstr_3326
+            addr.near @t0, _hstr_3339
             a0 := t0
             invoke out_cstr
             addr_stack @t0, frame.l1
@@ -4366,353 +4390,354 @@ _hstr_733:
     byte "corrupted EXE1 CRC32C rejected", 0
 _hstr_769:
     byte "forged RWX segment kind (re-signed) rejected", 0
-_hstr_806:
+_hstr_819:
     byte "entry_rva outside SEG_RX (re-signed) rejected", 0
-_hstr_845:
+_hstr_858:
     byte "SEG_RX header-isolation violation (file_off=0) rejected", 0
-_hstr_882:
+_hstr_895:
     byte "unaligned EXE1 segment rejected", 0
-_hstr_919:
+_hstr_932:
     byte "non-zero reserved0 rejected", 0
-_hstr_926:
+_hstr_939:
     byte "build/ruby-arm64.exe", 0
-_hstr_938:
+_hstr_951:
     byte "read build/ruby-arm64.exe", 0
-_hstr_963:
+_hstr_976:
     byte "valid aarch64 kernel EXE1 passes", 0
-_hstr_970:
+_hstr_983:
     byte "build/x64/overseer.exe", 0
-_hstr_982:
+_hstr_995:
     byte "read build/x64/overseer.exe", 0
-_hstr_1007:
+_hstr_1020:
     byte "valid x86_64 user EXE1 (overseer.exe) passes", 0
-_hstr_1052:
+_hstr_1065:
     byte "user PIC EXE1 with non-zero image_base rejected", 0
-_hstr_1059:
+_hstr_1072:
     byte "build/arm64/overseer.exe", 0
-_hstr_1071:
+_hstr_1084:
     byte "read build/arm64/overseer.exe", 0
-_hstr_1096:
+_hstr_1109:
     byte "valid aarch64 user EXE1 (overseer.exe) passes", 0
-_hstr_1110:
+_hstr_1123:
     byte 10, "[Suite 2] M2 PE32+ UEFI Application verifier", 10, 0
-_hstr_1119:
+_hstr_1132:
     byte "build/BOOTX64.EFI", 0
-_hstr_1130:
+_hstr_1143:
     byte "read_entire_file refuses silent truncation (cap=4096 < 36864)", 0
-_hstr_1136:
+_hstr_1149:
     byte "build/BOOTX64.EFI", 0
-_hstr_1148:
+_hstr_1161:
     byte "read build/BOOTX64.EFI", 0
-_hstr_1174:
+_hstr_1187:
     byte "valid build/BOOTX64.EFI passes", 0
-_hstr_1183:
+_hstr_1196:
     byte "BOOTX64.EFI has >= 1 valid no-op reloc block", 0
-_hstr_1200:
+_hstr_1213:
     byte "BOOTX64.EFI rejected when expecting aarch64", 0
-_hstr_1300:
+_hstr_1313:
     byte "forged PE import directory rejected", 0
-_hstr_1345:
+_hstr_1358:
     byte "PE .text RWX violation rejected", 0
-_hstr_1394:
+_hstr_1407:
     byte "PE .data RWX violation rejected", 0
-_hstr_1427:
+_hstr_1440:
     byte "forged PE absolute relocation (DIR64) rejected", 0
-_hstr_1460:
+_hstr_1473:
     byte "PE EntryPoint outside .text rejected", 0
-_hstr_1505:
+_hstr_1518:
     byte "PE RELOCS_STRIPPED rejected", 0
-_hstr_1550:
+_hstr_1563:
     byte "PE missing NX_COMPAT rejected", 0
-_hstr_1557:
+_hstr_1570:
     byte "build/BOOTAA64.EFI", 0
-_hstr_1569:
+_hstr_1582:
     byte "read build/BOOTAA64.EFI", 0
-_hstr_1592:
+_hstr_1605:
     byte "valid build/BOOTAA64.EFI passes", 0
-_hstr_1606:
+_hstr_1619:
     byte 10, "[Suite 3] ARM64 Linux Image verifier", 10, 0
-_hstr_1615:
+_hstr_1628:
     byte "build/Image", 0
-_hstr_1625:
+_hstr_1638:
     byte "build/ruby-arm64.exe", 0
-_hstr_1641:
+_hstr_1654:
     byte "read build/Image and build/ruby-arm64.exe", 0
-_hstr_1677:
+_hstr_1690:
     byte "valid build/Image + verbatim ruby-arm64.exe passes", 0
-_hstr_1718:
+_hstr_1731:
     byte "ARM64 Image bad magic rejected", 0
-_hstr_1750:
+_hstr_1763:
     byte "ARM64 Image non-branch code0 rejected", 0
-_hstr_1782:
+_hstr_1795:
     byte "ARM64 Image bad flags rejected", 0
-_hstr_1814:
+_hstr_1827:
     byte "ARM64 Image size <= file size rejected", 0
-_hstr_1851:
+_hstr_1864:
     byte "ARM64 Image with tampered embedded kernel rejected", 0
-_hstr_1958:
+_hstr_1971:
     byte 10, "[Suite 4] G5 Repo Linter (real repo + adversarial cases)", 10, 0
-_hstr_1967:
+_hstr_1980:
     byte ".", 0
-_hstr_1984:
+_hstr_1997:
     byte "real repo `gcheck lint` passes with 0 errors", 0
-_hstr_2027:
-    byte "LOC telemetry non-zero across buckets", 0
-_hstr_2039:
-    byte "src/l2_mm/bad.asm", 0
 _hstr_2040:
+    byte "LOC telemetry non-zero across buckets", 0
+_hstr_2052:
+    byte "src/l2_mm/bad.asm", 0
+_hstr_2053:
     byte "import ", 34, "l3/core.asm", 34, " as c", 10, 0
-_hstr_2055:
+_hstr_2068:
     byte "L2 importing L3 caught as DAG violation", 0
-_hstr_2061:
+_hstr_2074:
     byte "src/l0_abi/bad.asm", 0
-_hstr_2062:
+_hstr_2075:
     byte "import ", 34, "src/l1_hal/x.asm", 34, " as x", 10, 0
-_hstr_2077:
+_hstr_2090:
     byte "L0 importing L1 caught", 0
-_hstr_2083:
+_hstr_2096:
     byte "src/l0_abi/bad.asm", 0
-_hstr_2084:
+_hstr_2097:
     byte "region text", 10, "    nop", 10, "end", 10, 0
-_hstr_2099:
+_hstr_2112:
     byte "L0 region emission caught", 0
-_hstr_2105:
+_hstr_2118:
     byte "src/l3_core/bad.asm", 0
-_hstr_2106:
+_hstr_2119:
     byte "import ", 34, "std/simd/vec.asm", 34, " as v", 10, 0
-_hstr_2121:
+_hstr_2134:
     byte "forbidden std/simd/ import caught", 0
-_hstr_2127:
+_hstr_2140:
     byte "src/l2_mm/bad.asm", 0
-_hstr_2128:
+_hstr_2141:
     byte "region text", 10, "    emit slab.linux", 10, "end", 10, 0
-_hstr_2143:
+_hstr_2156:
     byte "forbidden emit slab.linux caught", 0
-_hstr_2149:
+_hstr_2162:
     byte "src/l1_hal/bad.asm", 0
-_hstr_2150:
+_hstr_2163:
     byte "FOO = 1", 10, "    mov rax, rbx", 10, 0
-_hstr_2165:
+_hstr_2178:
     byte "instruction outside region caught (zero-byte-on-import)", 0
-_hstr_2171:
+_hstr_2184:
     byte "src/l2_mm/bad.asm", 0
-_hstr_2172:
+_hstr_2185:
     byte "import ", 34, "user/foo.asm", 34, " as f", 10, 0
-_hstr_2187:
+_hstr_2200:
     byte "unlayered import in L2 caught", 0
-_hstr_2193:
+_hstr_2206:
     byte "src/l0_abi/ok.asm", 0
-_hstr_2194:
+_hstr_2207:
     byte "/* region text */", 10, "// import ", 34, "std/os/linux.asm", 34, " as bad", 10, "FOO = 42", 10, "struct S", 10, "    a: u64", 10, "end", 10, 0
-_hstr_2204:
+_hstr_2217:
     byte "comment-stripped L0 declarations pass with 0 errors", 0
-_hstr_2260:
+_hstr_2273:
     byte "# target: sysv_x64", 10, 0
-_hstr_2267:
+_hstr_2280:
     byte "[PROVEN  ] kmain_mod.kmain_init (a:1) - x; stack peak=", 0
-_hstr_2281:
+_hstr_2294:
     byte ", net=0", 10, 0
-_hstr_2288:
+_hstr_2301:
     byte "[PROVEN  ] ktest_mod.ktest_main (a:2) - x; stack peak=100, net=0", 10, 0
-_hstr_2295:
+_hstr_2308:
     byte "[PROVEN  ] smp_core.ap_entry_high (a:3) - x; stack peak=100, net=0", 10, 0
-_hstr_2302:
+_hstr_2315:
     byte "[PROVEN  ] traps.x64_trap_common (a:4) - x; stack peak=", 0
-_hstr_2316:
+_hstr_2329:
     byte ", net=0", 10, 0
-_hstr_2323:
+_hstr_2336:
     byte "[PROVEN  ] traps.x64_syscall_entry (a:5) - x; stack peak=100, net=0", 10, 0
-_hstr_2337:
+_hstr_2350:
     byte "# target: aapcs64", 10, 0
-_hstr_2344:
+_hstr_2357:
     byte "[PROVEN  ] kmain_mod.kmain_init (a:1) - x; stack peak=100, net=0", 10, 0
-_hstr_2351:
+_hstr_2364:
     byte "[PROVEN  ] ktest_mod.ktest_main (a:2) - x; stack peak=100, net=0", 10, 0
-_hstr_2358:
+_hstr_2371:
     byte "[PROVEN  ] smp_core.ap_entry_high (a:3) - x; stack peak=100, net=0", 10, 0
-_hstr_2365:
+_hstr_2378:
     byte "[PROVEN  ] traps.a64_vec_spx_sync (a:4) - x; stack peak=100, net=0", 10, 0
-_hstr_2374:
+_hstr_2387:
     byte "[PROVEN  ] traps.a64_vec_spx_irq (a:5) - x; stack peak=100, net=0", 10, 0
-_hstr_2382:
+_hstr_2395:
     byte "# check summary: 5 proven, 0 violated, 0 unproven, 0 findings", 10, 0
-_hstr_2397:
+_hstr_2410:
     byte 10, "[Suite 5] G1 Stack Safety Verifier (real kyogre + adversarial cases)", 10, 0
-_hstr_2406:
+_hstr_2419:
     byte "../kyogre/sapphire", 0
-_hstr_2407:
+_hstr_2420:
     byte "src/spine.asm", 0
-_hstr_2421:
+_hstr_2434:
     byte "../sapphire/sapphire", 0
-_hstr_2422:
-    byte "src/spine.asm", 0
 _hstr_2435:
+    byte "src/spine.asm", 0
+_hstr_2448:
     byte "real `gcheck g1` passes on src/spine.asm", 0
-_hstr_2465:
+_hstr_2478:
     byte "both sysv_x64 and aapcs64 G1 stack bounds proven <= 12288 B", 0
-_hstr_2470:
+_hstr_2483:
     byte "# check summary: 5 proven, 0 violated, 0 unproven, 0 findings", 10, 0
-_hstr_2474:
+_hstr_2487:
     byte "# check summary: 5 proven, 0 violated, 0 unproven, 1 findings", 10, 0
-_hstr_2480:
+_hstr_2493:
     byte "10000", 0
-_hstr_2481:
+_hstr_2494:
     byte "2000", 0
-_hstr_2498:
+_hstr_2511:
     byte "G1 rejects stack bound > 12288 B", 0
-_hstr_2505:
+_hstr_2518:
     byte "100", 0
-_hstr_2506:
+_hstr_2519:
     byte "100", 0
-_hstr_2523:
+_hstr_2536:
     byte "G1 rejects non-zero findings", 0
-_hstr_2530:
+_hstr_2543:
     byte "100", 0
-_hstr_2531:
+_hstr_2544:
     byte "100", 0
-_hstr_2548:
+_hstr_2561:
     byte "G1 rejects missing required IRQ root on aapcs64", 0
-_hstr_2553:
+_hstr_2566:
     byte "# check summary: 5 proven, 18446744073709551616 violated, 0 unproven, 0 findings", 10, 0
-_hstr_2559:
+_hstr_2572:
     byte "100", 0
-_hstr_2560:
+_hstr_2573:
     byte "100", 0
-_hstr_2577:
+_hstr_2590:
     byte "G1 rejects 2^64 violated count without u64 wrap-to-zero", 0
-_hstr_2584:
+_hstr_2597:
     byte "18446744073709551600", 0
-_hstr_2585:
+_hstr_2598:
     byte "16", 0
-_hstr_2602:
+_hstr_2615:
     byte "G1 rejects (2^64 - 16) + 16 stack wraparound", 0
-_hstr_2609:
+_hstr_2622:
     byte "18446744073709551616", 0
-_hstr_2610:
+_hstr_2623:
     byte "100", 0
-_hstr_2627:
+_hstr_2640:
     byte "G1 rejects 2^64 stack peak without wrap-to-zero", 0
-_hstr_2646:
+_hstr_2659:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/d", 0
-_hstr_2696:
+_hstr_2709:
     byte "/ok.asm", 0
-_hstr_2715:
+_hstr_2728:
     byte 10, "[Suite 6] Adversarial review regressions", 10, 0
-_hstr_2722:
+_hstr_2735:
     byte ".asm", 0
-_hstr_2725:
+_hstr_2738:
     byte "ends_with_asm matches 4-byte `.asm`", 0
-_hstr_2732:
+_hstr_2745:
     byte "asm", 0
-_hstr_2736:
+_hstr_2749:
     byte "ends_with_asm rejects `asm`", 0
-_hstr_2754:
+_hstr_2767:
     byte "do", 10, 0
-_hstr_2773:
+_hstr_2786:
     byte "src/l1_hal/deep.asm", 0
-_hstr_2790:
+_hstr_2803:
     byte "lint catches >128 nested blocks with LINT_ERR_NESTING_OVERFLOW", 0
-_hstr_2795:
+_hstr_2808:
     byte "/tmp/opencode/gcheck_reg", 0
-_hstr_2800:
+_hstr_2813:
     byte "/tmp/opencode/gcheck_reg/boot", 0
-_hstr_2805:
+_hstr_2818:
     byte "/tmp/opencode/gcheck_reg/src", 0
-_hstr_2810:
+_hstr_2823:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm", 0
-_hstr_2815:
+_hstr_2828:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/loop_dir", 0
-_hstr_2820:
+_hstr_2833:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/bad_link.asm", 0
-_hstr_2825:
+_hstr_2838:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/.asm", 0
-_hstr_2830:
+_hstr_2843:
     byte "/tmp/opencode/gcheck_reg/outside_bad.asm", 0
-_hstr_2835:
+_hstr_2848:
     byte "/tmp/opencode/gcheck_reg/test.fifo", 0
-_hstr_2844:
+_hstr_2857:
     byte "FOO = 1", 10, "BAR = 2", 10, 0
-_hstr_2897:
+_hstr_2910:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/.asm", 0
-_hstr_2898:
+_hstr_2911:
     byte "DOT_ASM = 1", 10, 0
-_hstr_2904:
+_hstr_2917:
     byte "..", 0
-_hstr_2905:
+_hstr_2918:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/loop_dir", 0
-_hstr_2914:
+_hstr_2927:
     byte "/tmp/opencode/gcheck_reg", 0
-_hstr_2938:
+_hstr_2951:
     byte "25 sibling dirs + `.asm` + symlinked dir loop (O_NOFOLLOW) pass with exact 51 LOC", 0
-_hstr_2943:
-    byte "import ", 34, "l3/core.asm", 34, " as c", 10, 0
-_hstr_2947:
-    byte "/tmp/opencode/gcheck_reg/outside_bad.asm", 0
 _hstr_2956:
+    byte "import ", 34, "l3/core.asm", 34, " as c", 10, 0
+_hstr_2960:
     byte "/tmp/opencode/gcheck_reg/outside_bad.asm", 0
-_hstr_2957:
+_hstr_2969:
+    byte "/tmp/opencode/gcheck_reg/outside_bad.asm", 0
+_hstr_2970:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/bad_link.asm", 0
-_hstr_2963:
+_hstr_2976:
     byte "/tmp/opencode/gcheck_reg", 0
-_hstr_2989:
+_hstr_3002:
     byte "symlinked DT_LNK `.asm` file resolved and caught by G5 DAG check", 0
-_hstr_2995:
+_hstr_3008:
     byte "/tmp/opencode/gcheck_reg/test.fifo", 0
-_hstr_3003:
+_hstr_3016:
     byte "created test FIFO /tmp/opencode/gcheck_reg/test.fifo", 0
-_hstr_3018:
+_hstr_3031:
     byte "/tmp/opencode/gcheck_reg/test.fifo", 0
-_hstr_3040:
+_hstr_3053:
     byte "read_entire_file rejects FIFO immediately (< 100 ms, O_NONBLOCK + S_IFREG)", 0
-_hstr_3050:
+_hstr_3063:
     byte "./build/gcheck", 0
-_hstr_3060:
-    byte "gex", 0
-_hstr_3070:
+_hstr_3073:
+    byte "exe", 0
+_hstr_3083:
     byte "--arch", 0
-_hstr_3080:
+_hstr_3093:
     byte "x86_64", 0
-_hstr_3090:
+_hstr_3103:
     byte "/tmp/opencode/gcheck_reg/test.fifo", 0
-_hstr_3113:
+_hstr_3126:
     byte "./build/gcheck", 0
-_hstr_3156:
-    byte "`gcheck gex` rejects FIFO immediately with exit 1 (< 500 ms)", 0
-_hstr_3162:
+_hstr_3169:
+    byte "`gcheck exe` rejects FIFO immediately with exit 1 (< 500 ms)", 0
+_hstr_3175:
     byte "/tmp/opencode/gcheck_reg/test.fifo", 0
-_hstr_3167:
+_hstr_3180:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/bad_link.asm", 0
-_hstr_3172:
+_hstr_3185:
     byte "/tmp/opencode/gcheck_reg/outside_bad.asm", 0
-_hstr_3177:
+_hstr_3190:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/loop_dir", 0
-_hstr_3182:
+_hstr_3195:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm/.asm", 0
-_hstr_3232:
+_hstr_3245:
     byte "/tmp/opencode/gcheck_reg/src/l2_mm", 0
-_hstr_3237:
+_hstr_3250:
     byte "/tmp/opencode/gcheck_reg/src", 0
-_hstr_3242:
+_hstr_3255:
     byte "/tmp/opencode/gcheck_reg/boot", 0
-_hstr_3247:
+_hstr_3260:
     byte "/tmp/opencode/gcheck_reg", 0
-_hstr_3268:
+_hstr_3281:
     byte "=== gcheck Native Host Verification Test Suite ===", 10, 0
-_hstr_3308:
+_hstr_3321:
     byte 10, "=== Summary: ", 0
-_hstr_3317:
+_hstr_3330:
     byte " passed, ", 0
-_hstr_3326:
+_hstr_3339:
     byte " failed ===", 10, 0
 end
 // @hydro-provenance v1
 // @hydro-tool ver=0.1.0 commit=dev blake3=c97f9c720504d7c6581ead65c4ddb8bc336112354b922c5eb7b0d8c4760a961d target=portable
+// @hydro-input kind=asm path=exe/abi/exe.asm ver=1.0.0 blake3=759d3f1af429c6b435c66d38c5c1611ecb67a7094b28982e1479dbef4aab54c2
 // @hydro-input kind=asm path=std/abi/linux.asm ver=1.0.0 blake3=5eb1359f6282540833b14300655d5fd335c8f5942cb6d9476b5e6257b0993c30
 // @hydro-input kind=asm path=std/hash/crc32c.asm ver=1.0.0 blake3=8730223c4a1f9972d5d9bc300ef8a3a4d15f17d902c58921819d2c5f8c38a6db
-// @hydro-input kind=hydro path=test_core.hydro ver=0.0.0 blake3=76266b6fe1ce2b198923f9ba464dee812535dddf35ca15ca67a0d890d14c0c10
+// @hydro-input kind=hydro path=test_core.hydro ver=0.0.0 blake3=b37eb5ddab2b24fe73be7172cf21a4c7ca20a5f2aa61fc5b66c4bf0f9c812e99
 // @hydro-input kind=asm path=test_io.asm ver=0.0.0 blake3=720fd8a0ab45ac0e9951eb190943175cdc151e8c48127d4313c9b22e7edef5d3
-// @hydro-input kind=hydro path=user/tools/gcheck/cli/cli_core.hydro ver=0.0.0 blake3=c713e34e73ede46adaee9c8fbdeb5e5430d1fa53d20eec7205397f66ee50a121
+// @hydro-input kind=hydro path=user/tools/gcheck/cli/cli_core.hydro ver=0.0.0 blake3=53e65901da129f102c77e8fb0af6092e69eae9c7e9ae5c975e4908a7dd4583c5
 // @hydro-input kind=asm path=user/tools/gcheck/cli/host_io.asm ver=0.0.0 blake3=bfdf5e20fab515282aeabe224de87cc384b20a9598f0928b7b3db9e8d62cf897
-// @hydro-input kind=hydro path=user/tools/gcheck/core/check_bins.hydro ver=0.0.0 blake3=9ea222cc83b10b11497ce3dd8fb7b81f44901dd4e299a5e6422ec17a20824d2e
+// @hydro-input kind=hydro path=user/tools/gcheck/core/check_bins.hydro ver=0.0.0 blake3=386e8ffe14367b9234245301109d66ac275d57dafcf15013d1aecff852c2307c
 // @hydro-input kind=hydro path=user/tools/gcheck/core/lint_and_g1.hydro ver=0.0.0 blake3=44b7d58e118f2929bc631dad5e7ec0f17cb55c20f59b064010519119d8de6aac
 // @hydro-provenance-end

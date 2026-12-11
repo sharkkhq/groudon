@@ -101,7 +101,7 @@ Write **idiomatic Kyogre assembly** and **idiomatic Hydro** — never translate 
   - **Apple HIG ergonomics:** direct manipulation, drag-and-drop everywhere, release-inside button tracking, forgiving dialogs, plain-English copy.
   - **Aqua-named accents** (`Blue`, `Purple`, `Pink`, `Red`, `Orange`, `Yellow`, `Green`, `Graphite`) backed by calibrated `100 / 300 / 500 / 700 / 900` Light/Dark contrast ramps.
 - **Minimal Resource Budgets:**
-  - 0% idle CPU (`Port`-blocked loops), damage-only redraws & `IO_OP_PRESENT` with 2-credit frame pacing, pool-staged RO-VMO swaps (zero flicker), bounded arenas (zero per-token heap allocations), full Q16.16 live Retina scaling, and strict W^X **EXE** (`.exe`, emitted via `kyogre --emit gex` with the `GEX1` wire envelope, `0` RWX pages) across both `x86_64` and `aarch64`.
+  - 0% idle CPU (`Port`-blocked loops), damage-only redraws & `IO_OP_PRESENT` with 2-credit frame pacing, pool-staged RO-VMO swaps (zero flicker), bounded arenas (zero per-token heap allocations), full Q16.16 live Retina scaling, and strict W^X **EXE** (`.exe`, emitted via `sapphire --emit exe` with the `EXE1` wire envelope from `sharkkhq/exe`, `0` RWX pages) across both `x86_64` and `aarch64`.
 
 ---
 

@@ -218,7 +218,8 @@ region text
 
             // Negative: entry_rva outside SEG_RX (re-signed CRC32C)
             copy_bytes(m, bufs.in_buf, klen)
-            write_le64(&m[32], 0x22000)  // inside SEG_RO, outside SEG_RX
+            local rx_end: u64 = rep.segs[0].vaddr_rva + rep.segs[0].mem_size
+            write_le64(&m[32], rx_end)  // right at SEG_RO start, strictly outside SEG_RX
             resign_gex_crc(m)
             check_eq_u32(
                 st,
@@ -816,10 +817,10 @@ region text
                 "read_entire_file rejects FIFO immediately (< 100 ms, O_NONBLOCK + S_IFREG)"
             )
 
-            // Also verify `build/gcheck gex --arch x86_64 /tmp/opencode/gcheck_reg/test.fifo` fails immediately!
+            // Also verify `build/gcheck exe --arch x86_64 /tmp/opencode/gcheck_reg/test.fifo` fails immediately!
             local gex_argv: [6]u64
             gex_argv[0] = ("./build/gcheck" as *const u8) as u64
-            gex_argv[1] = ("gex" as *const u8) as u64
+            gex_argv[1] = ("exe" as *const u8) as u64
             gex_argv[2] = ("--arch" as *const u8) as u64
             gex_argv[3] = ("x86_64" as *const u8) as u64
             gex_argv[4] = ("/tmp/opencode/gcheck_reg/test.fifo" as *const u8) as u64
@@ -832,7 +833,7 @@ region text
             check(
                 st,
                 cap_n >= 0 and exit_code == 1 and dt2_ns < 500000000,
-                "`gcheck gex` rejects FIFO immediately with exit 1 (< 500 ms)"
+                "`gcheck exe` rejects FIFO immediately with exit 1 (< 500 ms)"
             )
         end
 

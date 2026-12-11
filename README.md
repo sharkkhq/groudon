@@ -2,7 +2,7 @@
 
 From-scratch, bare-metal monolithic OS and **Emerald** desktop environment for `x86_64` and `aarch64`, written in **Kyogre assembly** and **Hydro** for the [SharkkHQ](https://github.com/sharkkhq) ecosystem (`ruby`, `emerald`, `kyogre`, `vex`, `glyf`, `gfs`, `gfx`, `milotic`, `kahlua`).
 
-> **Repository:** [`sharkkhq/ruby`](https://github.com/sharkkhq/ruby) — dual-arch W^X **EXE** binaries (`.exe`, built via `kyogre --emit gex` using the `GEX1` envelope), **GeodeFS** (`GFS` v1 `"GEODEFS1"` + OSP Storage Protocol v1), **Emerald** desktop (Porygon, Wingull, Pelipper, Milotic UIML + CSS + Kahlua), **VEX** (`.vex`) + **VPK** (`.vpk`) vectors, and **GLYF** (`.glyf`) fonts.
+> **Repository:** [`sharkkhq/ruby`](https://github.com/sharkkhq/ruby) — dual-arch W^X **EXE** binaries (`.exe`, built via `sapphire --emit exe` using the `EXE1` envelope from [`sharkkhq/exe`](https://github.com/sharkkhq/exe)), **GeodeFS** (`GFS` v1 `"GEODEFS1"` + OSP Storage Protocol v1), **Emerald** desktop (Porygon, Wingull, Pelipper, Milotic UIML + CSS + Kahlua), **VEX** (`.vex`) + **VPK** (`.vpk`) vectors, and **GLYF** (`.glyf`) fonts.
 
 ---
 
@@ -26,7 +26,7 @@ Ruby exists to **facilitate building the entire userspace directly on bare metal
 - **Statically Bounded Execution:** `r15`/`x28` pinned `CpuLocal` with mandatory IRQ reload invariant, integer-only kernel (`no_simd` + eager FPU), zero nested IRQs, static `ExFixupTable[]`, and whole-program `kyogre check --contracts` proofs enforcing `stack_max <= 12 KiB` on 16 KiB guarded stacks.
 - **Emerald Desktop Environment:** Pure-CSD **Porygon** compositor in Kyogre `.asm`, **Wingull** top bar, **Pelipper** frosted dock, **Milotic** UI framework (finite **UIML** + scoped CSS + embedded **Kahlua** Lua 5.5 runner), **VEX** (`.vex`) / **VPK** (`VPK2`, `.vpk`) vector graphics, and **GLYF** (`.glyf`) fonts.
 - **Focused Storage & Userspace Networking:** One native CoW transactional filesystem (**GeodeFS / GFS**, `"GEODEFS1"`) served over **OSP** (`"GSTOR001"`) with atomic multi-file commits, and zero in-kernel TCP/IP—one restartable userspace `network.exe` per namespace over `NetQueue` rings.
-- **Zero-Dependency Single-Image Build:** Built 100% with `kyogre` (`--emit gex` / `--emit bin`) and `hydro`, emitting W^X `.exe` (`GEX1`) kernel and userspace images, PIC UEFI PE32+ loaders, and ~80 ms QEMU direct-boot CI shims with zero external linker or bootloader dependencies.
+- **Zero-Dependency Single-Image Build:** Built 100% with `sapphire` (`--emit exe` / `--emit bin`) and `hydro`, emitting W^X `.exe` (`EXE1`) kernel and userspace images, PIC UEFI PE32+ loaders, and ~80 ms QEMU direct-boot CI shims with zero external linker or bootloader dependencies.
 
 ---
 

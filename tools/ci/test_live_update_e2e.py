@@ -109,7 +109,7 @@ def run_arch_suite(arch: str, work_dir: Path, kyogre: Path, std_dir: Path) -> No
         f"build overseer.exe ({arch})",
     )
     run_checked(
-        [str(gcheck_tool), "gex", "--arch", arch, "--kind", "user", str(overseer_exe)],
+        [str(gcheck_tool), "exe", "--arch", arch, "--kind", "user", str(overseer_exe)],
         f"gcheck overseer.exe ({arch})",
     )
     run_checked(
@@ -117,7 +117,7 @@ def run_arch_suite(arch: str, work_dir: Path, kyogre: Path, std_dir: Path) -> No
         f"build live_update_probe.exe ({arch})",
     )
     run_checked(
-        [str(gcheck_tool), "gex", "--arch", arch, "--kind", "user", str(probe_exe)],
+        [str(gcheck_tool), "exe", "--arch", arch, "--kind", "user", str(probe_exe)],
         f"gcheck live_update_probe.exe ({arch})",
     )
 
@@ -266,7 +266,7 @@ def run_arch_suite(arch: str, work_dir: Path, kyogre: Path, std_dir: Path) -> No
     pubkey_file.write_text(pubkey_hex + "\n", encoding="utf-8")
 
     # Verify extracted EXE1 via gcheck + sapphire inspect + sapphire verify!
-    run_checked([str(gcheck_tool), "gex", "--arch", arch, "--kind", "user", str(rebuilt_exe)], f"gcheck rebuilt tiny_hello.exe ({arch})")
+    run_checked([str(gcheck_tool), "exe", "--arch", arch, "--kind", "user", str(rebuilt_exe)], f"gcheck rebuilt tiny_hello.exe ({arch})")
     insp = run_checked([str(kyogre), "inspect", str(rebuilt_exe)], f"sapphire inspect tiny_hello.exe ({arch})").stdout
     for exp_tok in ("EXE1 ", "DEP0:", "std/mem.asm", "SIG0: signed (trust=local)"):
         if exp_tok not in insp:

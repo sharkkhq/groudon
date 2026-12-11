@@ -21,7 +21,6 @@ out/
 __pycache__/
 *.pyc
 
-# Local reference assets (screenshots, design refs, local QEMU wallpapers) & pinned local toolchain
+# Local reference assets (screenshots, design refs, local QEMU wallpapers)
 reference/
-.kyogre-pinned/
 assets/emerald/wallpapers/local/

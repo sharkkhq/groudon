@@ -7186,8 +7186,8 @@ end
 // @hydro-provenance v1
 // @hydro-tool ver=0.1.0 commit=dev blake3=c97f9c720504d7c6581ead65c4ddb8bc336112354b922c5eb7b0d8c4760a961d target=portable
 // @hydro-input kind=hydro path=app_bundle.hydro ver=0.0.0 blake3=d54c2ff374977556a5d345b9ac2a7908485e16a969e4dce4029f2261fd2bd58e
-// @hydro-input kind=asm path=exe/abi/exe.asm ver=1.0.0 blake3=138ae663ce799b1c448b792fd67454384257ca633c0ebf5e69a4f2ed23a437d3
-// @hydro-input kind=asm path=exe/exe.asm ver=1.0.0 blake3=e7ac747173ed324dc80f468b6b571b9197e02d42d972dde60a61283b78a441e0
+// @hydro-input kind=asm path=exe/abi/exe.asm ver=1.0.0 blake3=759d3f1af429c6b435c66d38c5c1611ecb67a7094b28982e1479dbef4aab54c2
+// @hydro-input kind=asm path=exe/exe.asm ver=1.0.0 blake3=cb11fdb9928d88dbb33e5445188711320af925c01ba3443caa2f61423600308d
 // @hydro-input kind=asm path=gex_bridge.asm ver=0.0.0 blake3=d7c49993f4ed3fde1b4ed75bb65c41bf798bccb157d6cea016061718a6951003
 // @hydro-input kind=hydro path=grd1.hydro ver=0.0.0 blake3=1005f02a2adbeb8d3e11be22e27c7ed4f82cf7bd2dba824ee0b56af49c78fb1b
 // @hydro-input kind=asm path=std/compress/deflate.asm ver=1.0.0 blake3=b5e4d3d9482c1e65533d92d39dd221fcc5535773cceae9ff752aedd1213eed1a

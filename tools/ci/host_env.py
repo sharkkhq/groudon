@@ -67,7 +67,6 @@ def _find_tool(env_var: str, binary_name: str) -> Path | None:
         return Path(found) if found else p
 
     candidates = [
-        ROOT / ".sapphire-pinned" / binary_name,
         ROOT.parent / "sapphire" / binary_name,
         ROOT.parent / "kyogre" / binary_name,
         Path.home() / "projects" / "sapphire" / binary_name,
@@ -85,14 +84,17 @@ def _find_tool(env_var: str, binary_name: str) -> Path | None:
     return None
 
 
-def find_kyogre() -> Path:
+def find_sapphire() -> Path:
     found = _find_tool("SAPPHIRE", "sapphire") or _find_tool("KYOGRE", "sapphire")
     if found is not None:
         return found
     raise FileNotFoundError(
-        "Could not locate `sapphire` binary. Set SAPPHIRE=/path/to/sapphire (or KYOGRE=...) "
+        "Could not locate `sapphire` binary. Set SAPPHIRE=/path/to/sapphire "
         "or place the sapphire/kyogre checkout beside ruby (../kyogre/sapphire)."
     )
+
+
+find_kyogre = find_sapphire
 
 
 def find_hydro() -> Path:
@@ -128,12 +130,8 @@ def _parse_flat_toml_strings(text: str) -> dict[str, str]:
 
 
 def check_toolchain() -> int:
-    pin_path = ROOT / "toolchain.toml"
-    if not pin_path.is_file():
-        print(f"[TOOLCHAIN FAIL] missing {pin_path}", file=sys.stderr)
-        return 1
-    pin = _parse_flat_toml_strings(pin_path.read_text(encoding="utf-8"))
-    sap = find_kyogre()
+    """Verify latest sapphire & hydro are discoverable and agree on stdlib coherence (unpinned)."""
+    sap = find_sapphire()
     hy = find_hydro()
 
     sap_out = subprocess.run([str(sap), "version", "--toml"], capture_output=True, text=True, check=True).stdout
@@ -141,31 +139,34 @@ def check_toolchain() -> int:
     sap_info = _parse_flat_toml_strings(sap_out)
     hy_info = _parse_flat_toml_strings(hy_out)
 
-    checks = [
-        ("sapphire_version", pin.get("toolchain.sapphire_version", ""), sap_info.get("sapphire_version", "")),
-        ("hydro_version", pin.get("toolchain.hydro_version", ""), hy_info.get("hydro_version", "")),
-        ("stdlib_version (sapphire)", pin.get("stdlib.version", ""), sap_info.get("stdlib_version", "")),
-        ("stdlib_merkle (sapphire)", pin.get("stdlib.merkle", ""), sap_info.get("stdlib_merkle", "")),
-        ("stdlib_version (hydro)", pin.get("stdlib.version", ""), hy_info.get("stdlib_version", "")),
-        ("stdlib_merkle (hydro)", pin.get("stdlib.merkle", ""), hy_info.get("stdlib_merkle", "")),
-    ]
+    sap_ver = sap_info.get("sapphire_version", "")
+    hy_ver = hy_info.get("hydro_version", "")
+    sap_std_ver = sap_info.get("stdlib_version", "")
+    hy_std_ver = hy_info.get("stdlib_version", "")
+    sap_merkle = sap_info.get("stdlib_merkle", "")
+    hy_merkle = hy_info.get("stdlib_merkle", "")
+
     failed = False
-    for name, expected, actual in checks:
-        if expected and actual != expected:
-            print(f"[TOOLCHAIN FAIL] {name}: expected {expected!r}, got {actual!r}", file=sys.stderr)
-            failed = True
+    if not sap_ver or not hy_ver:
+        print(f"[TOOLCHAIN FAIL] missing version metadata (sapphire={sap_ver!r}, hydro={hy_ver!r})", file=sys.stderr)
+        failed = True
+    if sap_std_ver and hy_std_ver and sap_std_ver != hy_std_ver:
+        print(f"[TOOLCHAIN FAIL] stdlib_version mismatch: sapphire={sap_std_ver!r} vs hydro={hy_std_ver!r}", file=sys.stderr)
+        failed = True
+    if sap_merkle and hy_merkle and sap_merkle != hy_merkle:
+        print(f"[TOOLCHAIN FAIL] stdlib_merkle mismatch: sapphire={sap_merkle!r} vs hydro={hy_merkle!r}", file=sys.stderr)
+        failed = True
     if failed:
         print(
-            "[TOOLCHAIN FAIL] Active sapphire/hydro does not match toolchain.toml. "
-            "Rebuild sapphire/hydro or update toolchain.toml intentionally.",
+            "[TOOLCHAIN FAIL] Rebuild sapphire & hydro from the same checkout so they share one stdlib.",
             file=sys.stderr,
         )
         return 1
     print(
-        f"[TOOLCHAIN OK] sapphire={sap_info.get('sapphire_version')} "
-        f"hydro={hy_info.get('hydro_version')} "
-        f"stdlib={sap_info.get('stdlib_version')} "
-        f"merkle={sap_info.get('stdlib_merkle', '')[:16]}..."
+        f"[TOOLCHAIN OK] sapphire={sap_ver} ({sap}) "
+        f"hydro={hy_ver} ({hy}) "
+        f"stdlib={sap_std_ver} "
+        f"merkle={sap_merkle[:16]}..."
     )
     return 0
 
