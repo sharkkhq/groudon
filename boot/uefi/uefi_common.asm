@@ -34,7 +34,10 @@ EFI_FILE_OPEN           = 0x08
 EFI_FILE_CLOSE          = 0x10
 EFI_FILE_READ           = 0x20
 EFI_FILE_GET_INFO       = 0x40
+EFI_GOP_QUERY_MODE      = 0x00
+EFI_GOP_SET_MODE        = 0x08
 EFI_GOP_MODE            = 0x18
+UEFI_GOP_MAX_BYTES      = 16360 * 4096
 EFI_ALLOC_MAX_ADDR      = 1
 EFI_LOADER_DATA         = 2
 EFI_LOAD_ERROR          = 0x8000000000000001
@@ -61,6 +64,8 @@ region rdata, align=8
     guid_simple_fs:  qword 0x11d26459964e5b22, 0x3b7269c9a000398e
     guid_file_info:  qword 0x11d26d3f09576e92, 0x3b7269c9a000398e
     guid_gop:        qword 0x4a3823dc9042a9de, 0x6a5180d0de7afb96
+    guid_edid_active: qword 0x44ec9f36bd8c1056, 0x8679817f33a6a892
+    guid_edid_disc:  qword 0x41fad3801c0c34f6, 0xaa661a6cd08a49a0
     guid_acpi20:     qword 0x11d3e4f18868e871, 0x81883cc7800022bc
     guid_acpi10:     qword 0x11d32d88eb9d2d30, 0x4dc13f279000169a
     guid_fdt:        qword 0x41a5f19cb1b621d5, 0xe0aa692c15d90b83
@@ -1194,6 +1199,358 @@ region text
             ret
         end
 
+    // uefi_gop_check_fmt(arg0=info_ptr) -> ret0=bi.FB_FMT_XRGB8888 / bi.FB_FMT_XBGR8888 / 0
+    align 4
+    contract uefi_gop_check_fmt
+        inputs    abi.arg0
+        outputs   abi.ret0
+        clobbers  abi.arg1, abi.arg2, abi.arg3, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    uefi_gop_check_fmt:
+        do
+            let in_info @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, info @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            info := in_info
+            t0:32 = mem32[info + 12]
+            r0 = 0
+            match t0
+            when 0 then
+                r0 = bi.FB_FMT_XBGR8888
+            when 1 then
+                r0 = bi.FB_FMT_XRGB8888
+            when 2 then
+                // PixelBitMask: accept standard 32-bpp XRGB8888 / XBGR8888 masks
+                t1:32 = mem32[info + 20]
+                movi @a1, 0x0000ff00
+                if t1:32 == a1:32 then
+                    t0:32 = mem32[info + 16]
+                    a2:32 = mem32[info + 24]
+                    movi @a1, 0x00ff0000
+                    if t0:32 == a1:32 then
+                        if a2:32 == 0x000000ff then
+                            r0 = bi.FB_FMT_XRGB8888
+                        end
+                    elseif t0:32 == 0x000000ff then
+                        if a2:32 == a1:32 then
+                            r0 = bi.FB_FMT_XBGR8888
+                        end
+                    end
+                end
+            end
+            ret
+        end
+
+    // uefi_gop_probe(arg0=bs, arg1=binfo) — locates linear GOP handle, selects best valid mode pre-EBS & harvests EDID
+    align 4
+    uefi_gop_probe:
+        do
+            let in_bs @ abi.arg0, in_bi @ abi.arg1
+            let bs @ abi.s0, binfo @ abi.s1, gop @ abi.s2, ghandle @ abi.s3, mi @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(hcnt: u64, hbuf: u64, hidx: u64, out_ptr: u64, q_sz: u64, q_info: u64, cur_mode: u64, max_mode: u64, best_mode: u64, best_area: u64, fmt: u64, edid_ptr: u64, edid_len: u64), align 16
+                bs = in_bs
+                binfo = in_bi
+                t0 = 0
+                mem64[stack + frame.hcnt] = t0
+                mem64[stack + frame.hbuf] = t0
+                mem64[stack + frame.out_ptr] = t0
+
+                // Enumerate ALL GOP handles (skips OVMF ConSplitter PixelBltOnly; finds linear QemuVideoDxe / Ramfb / HW GOP)
+                a0 = mem64[bs + EFI_BS_LOCATE_HBUF]
+                a1 = 2                                  // ByProtocol
+                addr @a2, guid_gop
+                a3 = 0
+                addr_stack @a4, frame.hcnt
+                addr_stack @a5, frame.out_ptr
+                invoke efi_call
+                if r0 ~= 0 then
+                    goto .done
+                end
+                t0 = mem64[stack + frame.out_ptr]
+                mem64[stack + frame.hbuf] = t0
+                t0 = 0
+                mem64[stack + frame.hidx] = t0
+                a1 = mem64[stack + frame.hcnt]
+                while t0 <u a1 do
+                    a1 = mem64[stack + frame.hbuf]
+                    ghandle = mem64[a1 + t0 * 8]
+                    a0 = mem64[bs + EFI_BS_HANDLE_PROTO]
+                    a1 := ghandle
+                    addr @a2, guid_gop
+                    addr_stack @a3, frame.out_ptr
+                    invoke efi_call
+                    if r0 == 0 then
+                        gop = mem64[stack + frame.out_ptr]
+                        if gop ~= 0 then
+                            a1 = mem64[gop + EFI_GOP_MODE]
+                            if a1 ~= 0 then
+                                a0 = mem64[a1 + 8]      // Info*
+                                a3 = mem64[a1 + 24]     // FrameBufferBase
+                                a4 = mem64[a1 + 32]     // FrameBufferSize
+                                if a0 ~= 0 then
+                                    if a3 ~= 0 then
+                                        if a4 ~= 0 then
+                                            invoke uefi_gop_check_fmt
+                                            if r0 ~= 0 then
+                                                a1 = mem64[gop + EFI_GOP_MODE]
+                                                a2 = mem64[a1 + 8]
+                                                a4 = mem64[a1 + 32]
+                                                a5:32 = mem32[a2 + 4]
+                                                t1:32 = mem32[a2 + 8]
+                                                a1:32 = mem32[a2 + 32]
+                                                if a5 ~= 0 then
+                                                    if t1 ~= 0 then
+                                                        if a1 >=u a5 then
+                                                            a1 <<= 2
+                                                            a0 = a1
+                                                            a0 *= t1
+                                                            if a0 <=u a4 then
+                                                                goto .found_gop
+                                                            end
+                                                        end
+                                                    end
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    t0 = mem64[stack + frame.hidx]
+                    t0 += 1
+                    mem64[stack + frame.hidx] = t0
+                    a1 = mem64[stack + frame.hcnt]
+                end
+                goto .done
+
+            .found_gop:
+                // Select largest valid 32-bpp linear mode (<= 3840x2160, even width, <= UEFI_GOP_MAX_BYTES) before reading final GOP->Mode
+                a1 = mem64[gop + EFI_GOP_MODE]
+                t0:32 = mem32[a1 + 0]                   // MaxMode
+                if t0 >u 256 then
+                    t0 = 256
+                end
+                mem64[stack + frame.max_mode] = t0
+                t0:32 = mem32[a1 + 4]                   // Mode (current)
+                mem64[stack + frame.cur_mode] = t0
+                mem64[stack + frame.best_mode] = t0
+                a2 = mem64[a1 + 8]                      // Info*
+                t0:32 = mem32[a2 + 4]
+                t1:32 = mem32[a2 + 8]
+                t0 *= t1
+                mem64[stack + frame.best_area] = t0
+
+                mi = 0
+                t1 = mem64[stack + frame.max_mode]
+                while mi <u t1 do
+                    t0 = 0
+                    mem64[stack + frame.q_sz] = t0
+                    mem64[stack + frame.q_info] = t0
+                    a0 = mem64[gop + EFI_GOP_QUERY_MODE]
+                    a1 := gop
+                    a2 := mi
+                    addr_stack @a3, frame.q_sz
+                    addr_stack @a4, frame.q_info
+                    invoke efi_call
+                    if r0 == 0 then
+                        a0 = mem64[stack + frame.q_info]
+                        if a0 ~= 0 then
+                            invoke uefi_gop_check_fmt
+                            if r0 ~= 0 then
+                                a1 = mem64[stack + frame.q_info]
+                                a2:32 = mem32[a1 + 4]   // w
+                                a3:32 = mem32[a1 + 8]   // h
+                                a4:32 = mem32[a1 + 32]  // pixels_per_scanline
+                                if a2 ~= 0 then
+                                    if a3 ~= 0 then
+                                        if a4 >=u a2 then
+                                            t0 = a2
+                                            t0 &= 1
+                                            if t0 == 0 then
+                                                movi @t0, 3840
+                                                if a2 <=u t0 then
+                                                    movi @t0, 2160
+                                                    if a3 <=u t0 then
+                                                        t0 = a4
+                                                        t0 <<= 2
+                                                        t0 *= a3
+                                                        movi @t1, UEFI_GOP_MAX_BYTES
+                                                        if t0 <=u t1 then
+                                                            t0 = a2
+                                                            t0 *= a3
+                                                            t1 = mem64[stack + frame.best_area]
+                                                            if t0 >u t1 then
+                                                                mem64[stack + frame.best_area] = t0
+                                                                mem64[stack + frame.best_mode] = mi
+                                                            end
+                                                        end
+                                                    end
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                            a0 = mem64[bs + EFI_BS_FREE_POOL]
+                            a1 = mem64[stack + frame.q_info]
+                            invoke efi_call
+                        end
+                    end
+                    mi += 1
+                    t1 = mem64[stack + frame.max_mode]
+                end
+
+                a2 = mem64[stack + frame.best_mode]
+                t0 = mem64[stack + frame.cur_mode]
+                if a2 ~= t0 then
+                    a0 = mem64[gop + EFI_GOP_SET_MODE]
+                    a1 := gop
+                    invoke efi_call
+                end
+
+                // Re-read final GOP->Mode after potential SetMode and record RubyFramebuffer
+                a1 = mem64[gop + EFI_GOP_MODE]
+                if a1 == 0 then
+                    goto .done
+                end
+                a0 = mem64[a1 + 8]
+                if a0 == 0 then
+                    goto .done
+                end
+                invoke uefi_gop_check_fmt
+                if r0 == 0 then
+                    goto .done
+                end
+                mem64[stack + frame.fmt] = r0
+                a1 = mem64[gop + EFI_GOP_MODE]
+                a2 = mem64[a1 + 8]
+                a3 = mem64[a1 + 24]
+                a4 = mem64[a1 + 32]
+                if a3 == 0 then
+                    goto .done
+                end
+                if a4 == 0 then
+                    goto .done
+                end
+                a5:32 = mem32[a2 + 4]
+                t1:32 = mem32[a2 + 8]
+                a1:32 = mem32[a2 + 32]
+                if a5 == 0 then
+                    goto .done
+                end
+                if t1 == 0 then
+                    goto .done
+                end
+                if a1 <u a5 then
+                    goto .done
+                end
+                a1 <<= 2
+                a0 = a1
+                a0 *= t1
+                if a0 >u a4 then
+                    goto .done
+                end
+                mem64[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.phys] = a3
+                mem64[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.size] = a4
+                mem32[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.width] = a5:32
+                mem32[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.height] = t1:32
+                mem32[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.pitch] = a1:32
+                a0 = 32
+                mem16[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.bpp] = a0
+                a0 = mem64[stack + frame.fmt]
+                mem16[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.format] = a0
+                t0 = mem64[binfo + bi.RubyBootInfo.flags]
+                t0 |= bi.BOOT_FLAG_FB
+                mem64[binfo + bi.RubyBootInfo.flags] = t0
+
+                // Harvest UEFI EDID on chosen GOP handle (Active first, Discovered fallback)
+                t0 = 0
+                mem64[stack + frame.edid_ptr] = t0
+                mem64[stack + frame.edid_len] = t0
+                mem64[stack + frame.out_ptr] = t0
+                a0 = mem64[bs + EFI_BS_HANDLE_PROTO]
+                a1 := ghandle
+                addr @a2, guid_edid_active
+                addr_stack @a3, frame.out_ptr
+                invoke efi_call
+                if r0 == 0 then
+                    a0 = mem64[stack + frame.out_ptr]
+                    if a0 ~= 0 then
+                        t0:32 = mem32[a0 + 0]           // SizeOfEdid
+                        t1 = mem64[a0 + 8]              // Edid*
+                        if t0 >=u 128 then
+                            if t1 ~= 0 then
+                                mem64[stack + frame.edid_len] = t0
+                                mem64[stack + frame.edid_ptr] = t1
+                            end
+                        end
+                    end
+                end
+                t1 = mem64[stack + frame.edid_ptr]
+                if t1 == 0 then
+                    t0 = 0
+                    mem64[stack + frame.out_ptr] = t0
+                    a0 = mem64[bs + EFI_BS_HANDLE_PROTO]
+                    a1 := ghandle
+                    addr @a2, guid_edid_disc
+                    addr_stack @a3, frame.out_ptr
+                    invoke efi_call
+                    if r0 == 0 then
+                        a0 = mem64[stack + frame.out_ptr]
+                        if a0 ~= 0 then
+                            t0:32 = mem32[a0 + 0]       // SizeOfEdid
+                            t1 = mem64[a0 + 8]          // Edid*
+                            if t0 >=u 128 then
+                                if t1 ~= 0 then
+                                    mem64[stack + frame.edid_len] = t0
+                                    mem64[stack + frame.edid_ptr] = t1
+                                end
+                            end
+                        end
+                    end
+                end
+
+                t1 = mem64[stack + frame.edid_ptr]
+                if t1 ~= 0 then
+                    t0 = mem64[stack + frame.edid_len]
+                    if t0 >u 512 then
+                        t0 = 512
+                        mem64[stack + frame.edid_len] = t0
+                    end
+                    a0 := bs
+                    a1 = 1                              // 1-page EfiLoaderData (< 64 TiB, BOOT_RECLAIM)
+                    invoke efi_alloc_pages
+                    if r0 ~= 0 then
+                        mi := r0                        // edid_pa
+                        a0 := mi
+                        a1 = mem64[stack + frame.edid_ptr]
+                        a2 = mem64[stack + frame.edid_len]
+                        invoke mem.copy
+                        t0 = mem64[stack + frame.edid_len]
+                        t0 <<= 48
+                        t0 |= mi
+                        mem64[binfo + bi.RubyBootInfo.reserved0] = t0
+                        t0 = mem64[binfo + bi.RubyBootInfo.flags]
+                        t0 |= bi.BOOT_F_EDID
+                        mem64[binfo + bi.RubyBootInfo.flags] = t0
+                    end
+                end
+
+            .done:
+                a1 = mem64[stack + frame.hbuf]
+                if a1 ~= 0 then
+                    a0 = mem64[bs + EFI_BS_FREE_POOL]
+                    invoke efi_call
+                end
+                r0 = 0
+            end
+            ret
+        end
+
     // uefi_main(arg0=image_handle, arg1=system_table, arg2=tramp_pa, arg3=out_handoff[6*u64]) -> ret0=0, EFI_LOAD_ERROR, or EFI_POST_EBS_ERROR
     align 4
     uefi_main:
@@ -1334,117 +1691,10 @@ region text
                     end
                 end
 
-                // 3. Enumerate ALL GOP handles (skips OVMF ConSplitter PixelBltOnly; finds linear QemuVideoDxe / Ramfb GOP)
-                a0 = 0
-                mem64[stack + frame.mcnt] = a0
-                mem64[stack + frame.out_ptr] = a0
-                mem64[stack + frame.msz] = a0
-                a0 = mem64[bs + EFI_BS_LOCATE_HBUF]
-                a1 = 2                                  // ByProtocol
-                addr @a2, guid_gop
-                a3 = 0
-                addr_stack @a4, frame.mcnt
-                addr_stack @a5, frame.out_ptr
-                invoke efi_call
-                if r0 ~= 0 then
-                    goto .gop_done
-                end
-                a0 = mem64[stack + frame.out_ptr]
-                mem64[stack + frame.msz] = a0           // handle_buf
-                a0 = 0
-                mem64[stack + frame.mkey] = a0          // idx = 0
-                a1 = mem64[stack + frame.mcnt]
-                while a0 <u a1 do
-                    a1 = mem64[stack + frame.msz]
-                    a1 = mem64[a1 + a0 * 8]             // handle_buf[idx]
-                    a0 = mem64[bs + EFI_BS_HANDLE_PROTO]
-                    addr @a2, guid_gop
-                    addr_stack @a3, frame.out_ptr
-                    invoke efi_call
-                    if r0 == 0 then
-                        a0 = mem64[stack + frame.out_ptr]
-                        if a0 ~= 0 then
-                            a1 = mem64[a0 + EFI_GOP_MODE]
-                            if a1 ~= 0 then
-                                a2 = mem64[a1 + 8]
-                                a3 = mem64[a1 + 24]
-                                a4 = mem64[a1 + 32]
-                                if a2 ~= 0 then
-                                    if a3 ~= 0 then
-                                        if a4 ~= 0 then
-                                            t0:32 = mem32[a2 + 12]
-                                            a0 = 0
-                                            match t0
-                                            when 0 then
-                                                a0 = bi.FB_FMT_XBGR8888
-                                            when 1 then
-                                                a0 = bi.FB_FMT_XRGB8888
-                                            when 2 then
-                                                // PixelBitMask: accept standard 32-bpp XRGB8888 / XBGR8888 masks
-                                                t1:32 = mem32[a2 + 20]
-                                                movi @a1, 0x0000ff00
-                                                if t1:32 == a1:32 then
-                                                    t0:32 = mem32[a2 + 16]
-                                                    a5:32 = mem32[a2 + 24]
-                                                    movi @a1, 0x00ff0000
-                                                    if t0:32 == a1:32 then
-                                                        if a5:32 == 0x000000ff then
-                                                            a0 = bi.FB_FMT_XRGB8888
-                                                        end
-                                                    elseif t0:32 == 0x000000ff then
-                                                        if a5:32 == a1:32 then
-                                                            a0 = bi.FB_FMT_XBGR8888
-                                                        end
-                                                    end
-                                                end
-                                            end
-                                            if a0 ~= 0 then
-                                                mem64[stack + frame.dver] = a0
-                                                a5:32 = mem32[a2 + 4]
-                                                t1:32 = mem32[a2 + 8]
-                                                a1:32 = mem32[a2 + 32]
-                                                if a5 ~= 0 then
-                                                    if t1 ~= 0 then
-                                                        if a1 >=u a5 then
-                                                            a1 <<= 2
-                                                            a0 = a1
-                                                            a0 *= t1
-                                                            if a0 <=u a4 then
-                                                                mem64[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.phys] = a3
-                                                                mem64[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.size] = a4
-                                                                mem32[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.width] = a5:32
-                                                                mem32[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.height] = t1:32
-                                                                mem32[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.pitch] = a1:32
-                                                                a0 = 32
-                                                                mem16[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.bpp] = a0
-                                                                a0 = mem64[stack + frame.dver]
-                                                                mem16[binfo + bi.RubyBootInfo.fb + bi.RubyFramebuffer.format] = a0
-                                                                t0 = mem64[binfo + bi.RubyBootInfo.flags]
-                                                                t0 |= bi.BOOT_FLAG_FB
-                                                                mem64[binfo + bi.RubyBootInfo.flags] = t0
-                                                                goto .gop_done
-                                                            end
-                                                        end
-                                                    end
-                                                end
-                                            end
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end
-                    a0 = mem64[stack + frame.mkey]
-                    a0 += 1
-                    mem64[stack + frame.mkey] = a0
-                    a1 = mem64[stack + frame.mcnt]
-                end
-            .gop_done:
-                a1 = mem64[stack + frame.msz]
-                if a1 ~= 0 then
-                    a0 = mem64[bs + EFI_BS_FREE_POOL]
-                    invoke efi_call
-                end
+                // 3. Probe linear GOP handle, select best valid pre-EBS mode & harvest UEFI EDID
+                a0 := bs
+                a1 := binfo
+                invoke uefi_gop_probe
 
                 // 4. Open ESP root volume via LoadedImage -> SimpleFileSystem -> OpenVolume
                 a0 = mem64[bs + EFI_BS_HANDLE_PROTO]

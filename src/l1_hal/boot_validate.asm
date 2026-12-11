@@ -86,9 +86,42 @@ region text
                 end
 
                 tmp = mem64[boot + bi.RubyBootInfo.reserved0]
-                if tmp ~= 0 then
-                    res = BF_BAD_RESERVED0
-                    goto .done
+                tmp2 = mem64[boot + bi.RubyBootInfo.flags]
+                tmp2 &= bi.BOOT_F_EDID
+                if tmp2 == 0 then
+                    if tmp ~= 0 then
+                        res = BF_BAD_RESERVED0
+                        goto .done
+                    end
+                else
+                    // BOOT_F_EDID set: reserved0 packs edid_pa[47:0] | (edid_len[15:0] << 48)
+                    cur = tmp
+                    movi @tmp2, 0x0000ffffffffffff
+                    cur &= tmp2                         // edid_pa
+                    tmp2 = tmp
+                    tmp2 >>= 48                         // edid_len
+                    if cur == 0 then
+                        res = BF_BAD_RESERVED0
+                        goto .done
+                    end
+                    if tmp2 <u 128 then
+                        res = BF_BAD_RESERVED0
+                        goto .done
+                    end
+                    if tmp2 >u 512 then
+                        res = BF_BAD_RESERVED0
+                        goto .done
+                    end
+                    end_pa = cur
+                    end_pa += tmp2
+                    if end_pa <u cur then
+                        res = BF_BAD_RESERVED0
+                        goto .done
+                    end
+                    if end_pa >=u limit then
+                        res = BF_BAD_RESERVED0
+                        goto .done
+                    end
                 end
 
                 // 2. hhdm_base, kernel_virt_base, kernel_phys_base, kernel_size

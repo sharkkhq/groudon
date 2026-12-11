@@ -509,6 +509,14 @@ contract cb_disp_release_backing_fn
     stack_max 256
     stack_net 0
 end
+contract cb_disp_get_edid_fn
+    callback
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+    stack_max 64
+    stack_net 0
+end
 
 struct DisplayTable, layout=c
     gop_init:                u64  // +0x00 advise:callback cb_disp_gop_init_fn
@@ -520,13 +528,15 @@ struct DisplayTable, layout=c
     gpu_reset_state_locked:  u64  // +0x30 advise:callback cb_disp_reset_fn
     gpu_check_events_locked: u64  // +0x38 advise:callback cb_disp_gpu_check_events_fn
     release_backing_locked:  u64  // +0x40 advise:callback cb_disp_release_backing_fn
+    get_edid_locked:         u64  // +0x48 advise:callback cb_disp_get_edid_fn
 end
-assert DisplayTable.SIZE == 72
+assert DisplayTable.SIZE == 80
 assert DisplayTable.gop_init == 0x00
 assert DisplayTable.submit_present == 0x20
 assert DisplayTable.gpu_reset_state_locked == 0x30
 assert DisplayTable.gpu_check_events_locked == 0x38
 assert DisplayTable.release_backing_locked == 0x40
+assert DisplayTable.get_edid_locked == 0x48
 
 // ---- Verified L4 Input Subsystem Callback Contracts (devices.asm -> input.asm, wired by L5) ----
 contract cb_in_ps2_init_fn

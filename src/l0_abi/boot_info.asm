@@ -11,6 +11,8 @@ BOOT_FLAG_DTB           = 1 << 2
 BOOT_FLAG_FB            = 1 << 3
 BOOT_FLAG_UART_MMIO     = 1 << 4
 BOOT_FLAG_PSCI_HVC      = 1 << 5
+BOOT_FLAG_EDID          = 1 << 6
+BOOT_F_EDID             = BOOT_FLAG_EDID
 
 // ---- RubyMemRegion.kind ----
 MEM_REGION_USABLE       = 1

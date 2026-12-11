@@ -2973,6 +2973,9 @@ region text
                 elseif dkind == devt.DEV_KIND_NET then
                     t0 = r0
                     t0 &= (1 << 5)                      // VIRTIO_NET_F_MAC
+                elseif dkind == devt.DEV_KIND_DISPLAY then
+                    t0 = r0
+                    t0 &= 2                             // VIRTIO_GPU_F_EDID (bit 1)
                 end
                 mem32[dr + lt.DevRec.aux0] = t0:32
                 a0 = cap_off
@@ -6783,6 +6786,8 @@ end
                 a2 = typ.RIGHT_CONTROL
                 if op == devt.DEV_OP_QUERY_RESET_CAPS then
                     a2 = typ.RIGHT_INSPECT
+                elseif op == devt.DEV_OP_DISPLAY_EDID then
+                    a2 = typ.RIGHT_INSPECT
                 elseif op == devt.DEV_OP_DMABUF_IOVA then
                     movi @a2, typ.RIGHT_DMA
                 elseif op == devt.DEV_OP_DMABUF_GET_SG then
@@ -6792,6 +6797,11 @@ end
                 t0 = err.ERR_ACCESS
                 if r1 == t0 then
                     if op == devt.DEV_OP_QUERY_RESET_CAPS then
+                        a0 := sidx
+                        a1 = typ.OBJ_DEVICE
+                        a2 = typ.RIGHT_CONTROL
+                        invoke core.core_handle_resolve_cur
+                    elseif op == devt.DEV_OP_DISPLAY_EDID then
                         a0 := sidx
                         a1 = typ.OBJ_DEVICE
                         a2 = typ.RIGHT_CONTROL
@@ -6881,7 +6891,7 @@ end
                 a0:32 = mem32[t1 + lt.DevRec.kind]
                 a1 = 0
                 match op
-                when devt.DEV_OP_MODESET_TEST, devt.DEV_OP_MODESET_COMMIT, devt.DEV_OP_PRESENT_IMPORT_BACKING then
+                when devt.DEV_OP_MODESET_TEST, devt.DEV_OP_MODESET_COMMIT, devt.DEV_OP_PRESENT_IMPORT_BACKING, devt.DEV_OP_DISPLAY_EDID then
                     a1 = devt.DEV_KIND_DISPLAY
                 when devt.DEV_OP_INPUT_SNAPSHOT then
                     // Opcode 0x04 is valid for both DEV_KIND_DISPLAY (RELEASE_BACKING) and DEV_KIND_INPUT (INPUT_SNAPSHOT)
@@ -7068,6 +7078,24 @@ end
                         t0 = mem64[t0 + lt.DisplayTable.modeset_locked]
                         invoke_ind @t0 // advise:contract lt.cb_disp_modeset_fn
                         mem64[stack + frame.res_e] = r0
+                    end
+                when devt.DEV_OP_DISPLAY_EDID then
+                    // ca0 = user_buf_va, ca1 = cap -> copy up to min(cap, disp_edid_len) bytes via frame.tmp[768]
+                    addr @t0, disp_drv_ptr
+                    t0 = mem64[t0]
+                    if t0 == 0 then
+                        t0 = err.ERR_UNSUPPORTED
+                        mem64[stack + frame.res_e] = t0
+                    else
+                        addr_stack @a0, frame.tmp
+                        a1 := ca1
+                        if a1 >u 512 then
+                            a1 = 512
+                        end
+                        t0 = mem64[t0 + lt.DisplayTable.get_edid_locked]
+                        invoke_ind @t0 // advise:contract lt.cb_disp_get_edid_fn
+                        mem64[stack + frame.res_v] = r0
+                        goto .rel_ok
                     end
                 when devt.DEV_OP_FI_INPUT_SAT then
                     // B1: saturate input ring, latch HID key bit in authoritative bitmap & post IN_OVERFLOW_RESET!
@@ -7544,6 +7572,16 @@ end
                     invoke uacc.copy_to_user
                     if r0 ~= err.OK then
                         goto .copy_err
+                    end
+                when devt.DEV_OP_DISPLAY_EDID then
+                    a2 = mem64[stack + frame.res_v]
+                    if a2 ~= 0 then
+                        a0 := ca0
+                        addr_stack @a1, frame.tmp
+                        invoke uacc.copy_to_user
+                        if r0 ~= err.OK then
+                            goto .copy_err
+                        end
                     end
                 when devt.DEV_OP_INPUT_SNAPSHOT then
                     t0 = mem64[stack + frame.dr_s]
@@ -8615,6 +8653,9 @@ end
                 elseif dkind == devt.DEV_KIND_NET then
                     t0 = r0
                     t0 &= (1 << 5)
+                elseif dkind == devt.DEV_KIND_DISPLAY then
+                    t0 = r0
+                    t0 &= 2                             // VIRTIO_GPU_F_EDID (bit 1)
                 end
                 a0 = cva
                 a0 += 0x08

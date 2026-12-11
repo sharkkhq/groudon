@@ -41,7 +41,11 @@ region bss, nobits, align=64
     disp_gpu_inited:  reserve u32
     disp_gpu_res_w:   reserve u32
     disp_gpu_res_h:   reserve u32
+    disp_gop_format:  reserve u32           // bi.FB_FMT_XRGB8888 (1) or bi.FB_FMT_XBGR8888 (2)
+    disp_gpu_has_edid: reserve u32          // 1 if VirtIO-GPU negotiated VIRTIO_GPU_F_EDID
+    disp_edid_len:    reserve u32           // 0..512 cached raw EDID bytes
     disp_pad0:        reserve u32
+    disp_edid_buf:    reserve u8[512]       // UEFI or VirtIO-GPU raw EDID bytes (up to 4 blocks)
     disp_backings:    reserve u8[MAX_DISP_BACKINGS * DispBacking.SIZE]
     disp_backing_own: reserve u32[MAX_DISP_BACKINGS]
 end
@@ -77,11 +81,12 @@ region text
     disp_gop_init:
         do
             let in_boot @ abi.arg0, in_dr @ abi.arg1
-            let dr @ abi.s0
+            let dr @ abi.s0, boot @ abi.s1
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, align 16
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                boot = in_boot
                 dr = in_dr
-                t1 = in_boot
+                t1 = boot
                 t1 += bi.RubyBootInfo.fb
                 a0 = mem64[t1 + bi.RubyFramebuffer.phys]
                 a1 = mem64[t1 + bi.RubyFramebuffer.size]
@@ -95,7 +100,47 @@ region text
                 mem32[dr + lt.DevRec.aux1] = t0:32
                 t0 = mem16[t1 + bi.RubyFramebuffer.bpp]
                 mem32[dr + lt.DevRec.aux2] = t0:32
+                t0 = mem16[t1 + bi.RubyFramebuffer.format]
+                addr @t1, disp_gop_format
+                mem32[t1] = t0:32
+
+                // Harvest UEFI EDID handoff when BOOT_F_EDID is set in RubyBootInfo.flags
+                t0 = mem64[boot + bi.RubyBootInfo.flags]
+                t0 &= bi.BOOT_F_EDID
+                if t0 ~= 0 then
+                    t0 = mem64[boot + bi.RubyBootInfo.reserved0]
+                    a1 = t0
+                    movi @t1, 0x0000ffffffffffff
+                    a1 &= t1                            // edid_pa
+                    a2 = t0
+                    a2 >>= 48                           // edid_len
+                    if a1 ~= 0 then
+                        if a2 >=u 128 then
+                            if a2 <=u 512 then
+                                a0 := boot
+                                invoke vmm.vmm_check_ram_pa
+                                if r0 ~= 0 then
+                                    t0 = mem64[boot + bi.RubyBootInfo.reserved0]
+                                    a1 = t0
+                                    movi @t1, 0x0000ffffffffffff
+                                    a1 &= t1
+                                    movi @t1, typ.RUBY_HHDM_BASE
+                                    a1 += t1            // src_va = edid_pa + HHDM
+                                    a2 = t0
+                                    a2 >>= 48           // edid_len
+                                    addr @t1, disp_edid_len
+                                    mem32[t1] = a2:32
+                                    addr @a0, disp_edid_buf
+                                    invoke smem.copy
+                                end
+                            end
+                        end
+                    end
+                end
+
                 // Map GOP framebuffer Write-Combining (MEM_ATTR_WC)
+                a0 = mem64[dr + lt.DevRec.fb_pa]
+                a1 = mem64[dr + lt.DevRec.cap_bytes]
                 a2 = typ.MEM_ATTR_WC
                 invoke vmm.vmm_map_mmio
                 if r1 == err.OK then
@@ -106,6 +151,41 @@ region text
                 else
                     r0 := r1
                 end
+            end
+            ret
+        end
+
+    // disp_get_edid_locked(arg0=dst_va, arg1=cap) -> ret0=bytes_copied (0..512)
+    // Copies cached raw EDID bytes (UEFI or VirtIO-GPU) into caller's buffer under dev_lock.
+    align 4
+    contract disp_get_edid_locked
+        inputs    abi.arg0, abi.arg1
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 64
+        stack_net 0
+    end
+    disp_get_edid_locked:
+        do
+            let in_dst @ abi.arg0, in_cap @ abi.arg1
+            let n @ abi.s0
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0
+            frame save abi.lr, abi.s0, align 16
+                addr @t0, disp_edid_len
+                n:32 = mem32[t0]
+                if n >u 512 then
+                    n = 512
+                end
+                if n >u in_cap then
+                    n = in_cap
+                end
+                if n ~= 0 then
+                    a0 := in_dst
+                    addr @a1, disp_edid_buf
+                    a2 := n
+                    invoke smem.copy
+                end
+                r0 := n
             end
             ret
         end
@@ -324,6 +404,60 @@ region text
             ret
         end
 
+    // disp_gpu_fetch_edid_locked(arg0=dr) — queries VirtIO-GPU scanout 0 EDID via GET_EDID (0x010A)
+    // Requires VIRTIO_GPU_F_EDID (disp_gpu_has_edid != 0). Copies up to 512 B into disp_edid_buf.
+    align 4
+    contract disp_gpu_fetch_edid_locked
+        inputs    abi.arg0
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 224
+        stack_net 0
+    end
+    disp_gpu_fetch_edid_locked:
+        do
+            let in_dr @ abi.arg0
+            let dr @ abi.s0
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, align 16
+                dr = in_dr
+                addr @t0, disp_gpu_has_edid
+                t0:32 = mem32[t0]
+                if t0:32 == 0 then
+                    goto .done
+                end
+                a0 := dr
+                a1 = 0x010a                             // VIRTIO_GPU_CMD_GET_EDID
+                invoke virtio_gpu_prep_cmd              // zeroes 64 B -> scanout=0, padding=0
+                a0 := dr
+                a1 = 32                                 // req: 24B ctrl hdr + u32 scanout + u32 pad
+                movi @a2, 1056                          // resp: 24B ctrl hdr + u32 size + u32 pad + 1024B edid
+                a3 = 0
+                invoke virtio_gpu_cmd_locked
+                if r0 == err.OK then
+                    a1 = mem64[dr + lt.DevRec.scratch_va]
+                    a1 += 0x200
+                    t0:32 = mem32[a1 + 0]
+                    movi @t1, 0x1104                    // VIRTIO_GPU_RESP_OK_EDID
+                    if t0:32 == t1:32 then
+                        a2:32 = mem32[a1 + 24]          // resp.size
+                        if a2 >=u 128 then
+                            if a2 >u 512 then
+                                a2 = 512
+                            end
+                            addr @t0, disp_edid_len
+                            mem32[t0] = a2:32
+                            addr @a0, disp_edid_buf
+                            a1 += 32                    // &resp.edid[0]
+                            invoke smem.copy
+                        end
+                    end
+                end
+            .done:
+            end
+            ret
+        end
+
     // disp_gpu_probe_locked(arg0=dr) — queries VirtIO-GPU native scanout mode via GET_DISPLAY_INFO (0x0100)
     align 4
     contract disp_gpu_probe_locked
@@ -340,6 +474,14 @@ region text
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
             frame save abi.lr, abi.s0, align 16
                 dr = in_dr
+                // Record whether virtio_probe_pci negotiated VIRTIO_GPU_F_EDID (bit 1 of word-0 features in dr.aux0)
+                t0:32 = mem32[dr + lt.DevRec.aux0]
+                t0 &= 2
+                if t0 ~= 0 then
+                    t0 = 1
+                end
+                addr @t1, disp_gpu_has_edid
+                mem32[t1] = t0:32
                 a0 := dr
                 a1 = 0x0100
                 invoke virtio_gpu_prep_cmd
@@ -402,6 +544,8 @@ region text
                 mem64[dr + lt.DevRec.cap_bytes] = a0
                 t0 = 32
                 mem32[dr + lt.DevRec.aux2] = t0:32
+                a0 := dr
+                invoke disp_gpu_fetch_edid_locked
                 addr @a0, str_dev_gpu
                 invoke serial.write_cstr
             end
@@ -450,6 +594,10 @@ region text
                 a0 += 4
                 a1 = 1
                 invoke mmio.mmio_write32
+
+                // Refresh cached EDID on display hotplug/reconfiguration event
+                a0 := dr
+                invoke disp_gpu_fetch_edid_locked
 
                 // Re-query VirtIO-GPU scanout dimensions via GET_DISPLAY_INFO (0x0100)
                 a0 := dr
@@ -976,6 +1124,54 @@ region text
             ret
         end
 
+    // disp_mmio_copy_row_bgr(arg0=dst_mmio, arg1=src_ram, arg2=len)
+    // HVF-safe 32-bit non-writeback (ESR_EL2.ISV=1) R<->B channel-swapping copy for FB_FMT_XBGR8888.
+    align 4
+    contract disp_mmio_copy_row_bgr
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.t0, flags
+        stack_max 0
+        stack_net 0
+    end
+    disp_mmio_copy_row_bgr:
+        do
+            let dst @ abi.arg0, src @ abi.arg1, len @ abi.arg2
+            let px @ abi.arg3, acc @ abi.arg4, tmp @ abi.arg5, mask @ abi.t0
+
+            movi @mask, 0xff00ff00
+            while len >=u 4 do
+                px:32 = mem32[src]
+                acc = px
+                acc &= mask                             // px & 0xFF00FF00
+                tmp = px
+                tmp &= 0xff
+                tmp <<= 16                              // (px & 0xFF) << 16
+                acc |= tmp
+                px >>= 16
+                px &= 0xff                              // (px >> 16) & 0xFF
+                acc |= px
+                mem32[dst] = acc:32
+                src += 4
+                dst += 4
+                len -= 4
+            end
+
+            while len ~= 0 do
+                px = mem8[src]
+                mem8[dst] = px
+                src += 1
+                dst += 1
+                len -= 1
+            end
+
+            if_arch aarch64
+                dmb oshst
+            elseif_arch x86
+            end
+            ret
+        end
+
     // disp_gop_blit_locked(arg0=dr, arg1=bk, arg2=preq_ptr, arg3=dmg_ptr, arg4=dmg_cnt)
     // Multi-page per-rect scanline blitter from VMO backing pages into UEFI GOP WC framebuffer.
     align 4
@@ -991,7 +1187,14 @@ region text
             let in_dr @ abi.arg0, in_bk @ abi.arg1, in_req @ abi.arg2, in_dmg @ abi.arg3, in_dcnt @ abi.arg4
             let y @ abi.s0, src_off @ abi.s1, dst_va @ abi.s2, rem @ abi.s3, pages_va @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(fb_va: u64, fb_cap: u64, fb_pitch: u64, req_stride: u64, req_boff: u64, max_w: u64, max_h: u64, dmg_p: u64, dmg_n: u64, ri: u64, rx_b: u64, rw_b: u64, y_end: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(fb_va: u64, fb_cap: u64, fb_pitch: u64, req_stride: u64, req_boff: u64, max_w: u64, max_h: u64, dmg_p: u64, dmg_n: u64, ri: u64, rx_b: u64, rw_b: u64, y_end: u64, is_bgr: u64), align 16
+                addr @t0, disp_gop_format
+                t1:32 = mem32[t0]
+                t0 = 0
+                if t1:32 == bi.FB_FMT_XBGR8888 then
+                    t0 = 1
+                end
+                mem64[stack + frame.is_bgr] = t0
                 t0 = mem64[in_dr + lt.DevRec.fb_va]
                 if t0 == 0 then
                     goto .done
@@ -1162,8 +1365,13 @@ region text
                         t0 &= 4095
                         a1 += t0                        // a1 = src_va
                         a0 := dst_va
-                        t1 := a2                        // preserve chunk across disp_mmio_copy_row!
-                        invoke disp_mmio_copy_row
+                        t1 := a2                        // preserve chunk across row copy!
+                        t0 = mem64[stack + frame.is_bgr]
+                        if t0 ~= 0 then
+                            invoke disp_mmio_copy_row_bgr
+                        else
+                            invoke disp_mmio_copy_row
+                        end
 
                         src_off += t1
                         dst_va += t1

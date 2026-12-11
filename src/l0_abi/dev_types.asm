@@ -13,6 +13,7 @@ DEV_OP_INPUT_SNAPSHOT        = 0x04
 DEV_OP_RNG_READ              = 0x05
 DEV_OP_NET_MAC               = 0x06
 DEV_OP_INPUT_READ            = 0x07
+DEV_OP_DISPLAY_EDID          = 0x08         // arg0 = user_buf_va, arg1 = cap -> (edid_bytes_copied, OK)
 // 0x10..0x13 retired (legacy in-kernel GFS ops removed; served by userspace storage.exe)
 DEV_OP_BLK_SCOPE             = 0x14
 DEV_OP_QUERY_RESET_CAPS      = 0x15         // query PCI_RESET_CAP_* bitmask for OBJ_DEVICE

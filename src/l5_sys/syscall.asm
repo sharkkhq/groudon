@@ -65,6 +65,7 @@ display_tbl:
     qword disp.disp_gpu_reset_state_locked   // advise:callback lt.cb_disp_reset_fn
     qword disp.disp_gpu_check_events_locked  // advise:callback lt.cb_disp_gpu_check_events_fn
     qword disp.disp_release_backing_locked   // advise:callback lt.cb_disp_release_backing_fn
+    qword disp.disp_get_edid_locked          // advise:callback lt.cb_disp_get_edid_fn
 input_tbl:
     qword inp.input_ps2_init             // advise:callback lt.cb_in_ps2_init_fn
     qword inp.input_virtio_classify      // advise:callback lt.cb_in_vclassify_fn
