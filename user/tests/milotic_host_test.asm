@@ -3023,9 +3023,9 @@ test_fix2a_suite:
     call node_ptr_by_id
     cmp byte [rax + mtypes.Node.style + mtypes.ComputedStyle.bg_kind], mtypes.BG_GRAD_V
     jne .fail
-    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color0], 0xFF64BAFF
+    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color0], 0xFF3689E6
     jne .fail
-    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color1], 0xFF3689E6
+    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color1], 0xFF0D52BF
     jne .fail
     cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.color], 0xFFFFFFFF
     jne .fail

@@ -23,6 +23,7 @@
 @color border-subtle      rgba(0, 0, 0, 0.39);
 @color border-strong      rgba(0, 0, 0, 0.50);
 @color inner-highlight    rgba(255, 255, 255, 0.80);
+@color fill-highlight     rgba(255, 255, 255, 0.094);
 @color entry-inset-shadow rgba(0, 0, 0, 0.22);
 @color catch-light        rgba(255, 255, 255, 0.69);
 @color tab-well-bg        #EAEAEA;
@@ -265,26 +266,28 @@ button.flat:active {
     border: none;
 }
 
-/* elementary OS 8 HIG: Suggested action uses vibrant solid Aqua gradient + contrast-calibrated ink */
+/* elementary OS HIG: Suggested action uses WCAG-AA Aqua 500->700 gradient + subtle linear-light bevel & in-family hover lift */
 button.suggested, button.suggested-action {
-    background: linear-gradient(vertical, @accent-300, @accent-500);
+    background: linear-gradient(vertical, @accent-500, @accent-700);
     color: @accent-on-fill;
     border: 1pt @accent-700;
-    inner-highlight: 1pt rgba(255, 255, 255, 0.267);
+    inner-highlight: 1pt @fill-highlight;
     font-weight: semibold;
 }
 
 button.suggested:hover, button.suggested-action:hover {
-    background: linear-gradient(vertical, @accent-100, @accent-300);
+    background: linear-gradient(vertical, @suggested-hover-top, @suggested-hover-bottom);
     color: @accent-on-fill;
-    border: 1pt @accent-700;
+    border: 1pt @accent-900;
+    inner-highlight: 1pt @fill-highlight;
 }
 
 button.suggested:active, button.suggested-action:active {
     background: @accent-700;
     color: @accent-on-fill;
     border: 1pt @accent-900;
-    inner-highlight: none;
+    inner-highlight: 1pt @entry-inset-shadow;
+    shadow: 0pt 1pt 0pt @catch-light;
 }
 
 button.suggested:backdrop, button.suggested-action:backdrop {
@@ -295,26 +298,28 @@ button.suggested:backdrop, button.suggested-action:backdrop {
     shadow: none;
 }
 
-/* Destructive action uses vibrant solid Red gradient + crisp white bold text */
+/* Destructive action uses WCAG-AA Ruby Red 500->700 gradient + subtle in-family ruby hover lift (zero salmon washout) */
 button.destructive, button.destructive-action {
     background: linear-gradient(vertical, @destructive, #A10705);
     color: #FFFFFF;
     border: 1pt #A10705;
-    inner-highlight: 1pt rgba(255, 255, 255, 0.28);
+    inner-highlight: 1pt @fill-highlight;
     font-weight: semibold;
 }
 
 button.destructive:hover, button.destructive-action:hover {
-    background: linear-gradient(vertical, #ED5353, @destructive);
+    background: linear-gradient(vertical, #CE2F37, #AF1315);
     color: #FFFFFF;
-    border: 1pt #A10705;
+    border: 1pt #7A0000;
+    inner-highlight: 1pt @fill-highlight;
 }
 
 button.destructive:active, button.destructive-action:active {
     background: #A10705;
     color: #FFFFFF;
     border: 1pt #7A0000;
-    inner-highlight: none;
+    inner-highlight: 1pt @entry-inset-shadow;
+    shadow: 0pt 1pt 0pt @catch-light;
 }
 
 button.destructive:backdrop, button.destructive-action:backdrop {
