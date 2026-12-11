@@ -1,5 +1,5 @@
-// user/tests/host_harness.asm — Shared Linux Host Test Harness (0 bytes emitted on import)
-// Dual-Arch (`sysv_x64` + `aapcs64`), portable `do` + `sys_trap`, `--no-simd`, `contract`-proven.
+// user/tests/host_harness.asm — Shared Host Test Harness (0 bytes emitted on import)
+// Multi-OS & Dual-Arch (`sysv_x64`, `aapcs64`, `darwin_a64`), portable `do`, `--no-simd`, `contract`-proven.
 //
 // Plain-English API (`import "user/tests/host_harness.asm" as harness`):
 //   harness.write_fd(fd, ptr, len) -> i64 (bytes written or -errno)
@@ -14,7 +14,23 @@
 //
 // Caller emits `emit harness.text` and `emit harness.rodata`.
 
-import "std/abi/linux.asm" as sys
+if_abi darwin_a64
+    import "std/abi/darwin.asm" as dsys
+    OS_STDOUT    = 1
+    OS_AT_FDCWD  = dsys.AT_FDCWD
+    OS_O_RDONLY  = dsys.O_RDONLY
+    OS_O_WRCREAT = dsys.O_WRCREAT
+    OS_EIO       = 5
+    OS_EINTR     = dsys.EINTR
+else
+    import "std/abi/linux.asm" as sys
+    OS_STDOUT    = sys.STDOUT
+    OS_AT_FDCWD  = sys.AT_FDCWD
+    OS_O_RDONLY  = sys.O_RDONLY
+    OS_O_WRCREAT = sys.O_WRCREAT
+    OS_EIO       = sys.EIO
+    OS_EINTR     = sys.EINTR
+end
 
 // ============================================================================
 // Machine-Checked Dual-Arch Routine Contracts
@@ -125,15 +141,23 @@ region text, align=16
                     a0 := fd
                     a1 := cur
                     a2 := rem
-                    sys_trap sys.SYS_WRITE
+                    if_abi darwin_a64
+                        mov x16, dsys.SYS_WRITE
+                        svc 0x80
+                        b.cc .wfd_ok
+                        neg x0, x0
+                    .wfd_ok:
+                    else
+                        sys_trap sys.SYS_WRITE
+                    end
                     if r0 >s 0 then
                         cur += r0
                         rem -= r0
                     elseif r0 == 0 then
-                        r0 = -sys.EIO
+                        r0 = -OS_EIO
                         goto .done
                     else
-                        t0 = -sys.EINTR
+                        t0 = -OS_EINTR
                         if r0 ~= t0 then
                             goto .done
                         end
@@ -152,7 +176,7 @@ region text, align=16
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
             a2 := a1
             a1 := a0
-            a0 = sys.STDOUT
+            a0 = OS_STDOUT
             tail_invoke write_fd
         end
 
@@ -225,7 +249,12 @@ region text, align=16
     align 4
     exit_process:
         do
-            sys_trap sys.SYS_EXIT_GROUP
+            if_abi darwin_a64
+                mov x16, dsys.SYS_EXIT
+                svc 0x80
+            else
+                sys_trap sys.SYS_EXIT_GROUP
+            end
         end
 
     // read_entire_file(path_cstr, dst_buf, max_cap) -> bytes_read or -1
@@ -240,14 +269,22 @@ region text, align=16
                 dst := a1
                 cap := a2
                 a1 := a0
-                a0 = sys.AT_FDCWD
-                a2 = sys.O_RDONLY
+                a0 = OS_AT_FDCWD
+                a2 = OS_O_RDONLY
                 a3 = 0
-                if_arch x86
-                    mov r10, @a3
-                elseif_arch aarch64
+                if_abi darwin_a64
+                    mov x16, dsys.SYS_OPENAT
+                    svc 0x80
+                    b.cc .ref_open_ok
+                    neg x0, x0
+                .ref_open_ok:
+                else
+                    if_arch x86
+                        mov r10, @a3
+                    elseif_arch aarch64
+                    end
+                    sys_trap sys.SYS_OPENAT
                 end
-                sys_trap sys.SYS_OPENAT
                 if r0 <s 0 then
                     r0 = -1
                     goto .done
@@ -261,12 +298,25 @@ region text, align=16
                     a1 += total
                     a2 := cap
                     a2 -= total
-                    sys_trap sys.SYS_READ
+                    if_abi darwin_a64
+                        mov x16, dsys.SYS_READ
+                        svc 0x80
+                        b.cc .ref_rd_ok
+                        neg x0, x0
+                    .ref_rd_ok:
+                    else
+                        sys_trap sys.SYS_READ
+                    end
                     if r0 <s 0 then
-                        t0 = -sys.EINTR
+                        t0 = -OS_EINTR
                         if r0 ~= t0 then
                             a0 := fd
-                            sys_trap sys.SYS_CLOSE
+                            if_abi darwin_a64
+                                mov x16, dsys.SYS_CLOSE
+                                svc 0x80
+                            else
+                                sys_trap sys.SYS_CLOSE
+                            end
                             r0 = -1
                             goto .done
                         end
@@ -279,7 +329,12 @@ region text, align=16
 
             .close_ok:
                 a0 := fd
-                sys_trap sys.SYS_CLOSE
+                if_abi darwin_a64
+                    mov x16, dsys.SYS_CLOSE
+                    svc 0x80
+                else
+                    sys_trap sys.SYS_CLOSE
+                end
                 r0 := total
             .done:
             end
@@ -298,14 +353,22 @@ region text, align=16
                 src := a1
                 slen := a2
                 a1 := a0
-                a0 = sys.AT_FDCWD
-                a2 = sys.O_WRCREAT
+                a0 = OS_AT_FDCWD
+                movi @a2, OS_O_WRCREAT
                 a3 = 0x1A4                      // 0644
-                if_arch x86
-                    mov r10, @a3
-                elseif_arch aarch64
+                if_abi darwin_a64
+                    mov x16, dsys.SYS_OPENAT
+                    svc 0x80
+                    b.cc .wef_open_ok
+                    neg x0, x0
+                .wef_open_ok:
+                else
+                    if_arch x86
+                        mov r10, @a3
+                    elseif_arch aarch64
+                    end
+                    sys_trap sys.SYS_OPENAT
                 end
-                sys_trap sys.SYS_OPENAT
                 if r0 <s 0 then
                     r0 = -1
                     goto .done
@@ -319,7 +382,12 @@ region text, align=16
                 src := r0
 
                 a0 := fd
-                sys_trap sys.SYS_CLOSE
+                if_abi darwin_a64
+                    mov x16, dsys.SYS_CLOSE
+                    svc 0x80
+                else
+                    sys_trap sys.SYS_CLOSE
+                end
                 if src <s 0 then
                     r0 = -1
                 else

@@ -1,16 +1,39 @@
-// user/tools/gcheck/tests/test_io.asm — Test-Only Dual-Arch Linux Fixture Helpers for gcheck_host_test
-// 0 bytes emitted on import, contract-proven on sysv_x64 & aapcs64.
+// user/tools/gcheck/tests/test_io.asm — Test-Only Multi-OS Fixture Helpers for gcheck_host_test
+// 0 bytes emitted on import, contract-proven on sysv_x64, aapcs64 & darwin_a64.
 
-import "std/abi/linux.asm" as sys
-
-if_arch aarch64
-    SYS_MKNODAT   = 33
-    SYS_SYMLINKAT = 36
-elseif_arch x86
-    SYS_MKNODAT   = 259
-    SYS_SYMLINKAT = 266
+if_abi darwin_a64
+    import "std/abi/darwin.asm" as dsys
+    DARWIN_SYS_MKFIFO    = 132
+    DARWIN_SYS_UNLINKAT  = 472
+    DARWIN_SYS_SYMLINKAT = 474
+    DARWIN_SYS_MKDIRAT   = 475
+    DARWIN_AT_REMOVEDIR  = 0x0080
+    DARWIN_O_CLOEXEC     = 0x01000000
+    DARWIN_EIO           = 5
+    DARWIN_EEXIST        = 17
+    OS_AT_FDCWD          = dsys.AT_FDCWD
+    OS_AT_REMOVEDIR      = DARWIN_AT_REMOVEDIR
+    OS_O_WRCREAT_CLOEXEC = dsys.O_WRCREAT | DARWIN_O_CLOEXEC
+    OS_EIO               = DARWIN_EIO
+    OS_EINTR             = dsys.EINTR
+    OS_EEXIST            = DARWIN_EEXIST
 else
-    assert 0
+    import "std/abi/linux.asm" as sys
+    if_arch aarch64
+        SYS_MKNODAT   = 33
+        SYS_SYMLINKAT = 36
+    elseif_arch x86
+        SYS_MKNODAT   = 259
+        SYS_SYMLINKAT = 266
+    else
+        assert 0
+    end
+    OS_AT_FDCWD          = sys.AT_FDCWD
+    OS_AT_REMOVEDIR      = sys.AT_REMOVEDIR
+    OS_O_WRCREAT_CLOEXEC = sys.O_WRCREAT | sys.O_CLOEXEC
+    OS_EIO               = sys.EIO
+    OS_EINTR             = sys.EINTR
+    OS_EEXIST            = sys.EEXIST
 end
 
 S_IFIFO = 0x1000
@@ -77,10 +100,18 @@ region text, align=16
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
             let r0 @ abi.ret0, t0 @ abi.t0
             a1 := a0
-            a0 = sys.AT_FDCWD
+            a0 = OS_AT_FDCWD
             a2 = 0x1ED  // 0755
-            sys_trap sys.SYS_MKDIRAT
-            t0 = -sys.EEXIST
+            if_abi darwin_a64
+                mov x16, DARWIN_SYS_MKDIRAT
+                svc 0x80
+                b.cc .mk_ok
+                neg x0, x0
+            .mk_ok:
+            else
+                sys_trap sys.SYS_MKDIRAT
+            end
+            t0 = -OS_EEXIST
             if r0 == t0 then
                 r0 = 0
             end
@@ -98,14 +129,22 @@ region text, align=16
                 cur := a1
                 rem := a2
                 a1 := a0
-                a0 = sys.AT_FDCWD
-                movi @a2, sys.O_WRCREAT | sys.O_CLOEXEC
+                a0 = OS_AT_FDCWD
+                movi @a2, OS_O_WRCREAT_CLOEXEC
                 a3 = 0x1A4  // 0644
-                if_arch x86
-                    mov r10, @a3
-                elseif_arch aarch64
+                if_abi darwin_a64
+                    mov x16, dsys.SYS_OPENAT
+                    svc 0x80
+                    b.cc .wf_open_ok
+                    neg x0, x0
+                .wf_open_ok:
+                else
+                    if_arch x86
+                        mov r10, @a3
+                    elseif_arch aarch64
+                    end
+                    sys_trap sys.SYS_OPENAT
                 end
-                sys_trap sys.SYS_OPENAT
                 if r0 <s 0 then
                     goto .done
                 end
@@ -114,28 +153,46 @@ region text, align=16
                     a0 := fd
                     a1 := cur
                     a2 := rem
-                    sys_trap sys.SYS_WRITE
+                    if_abi darwin_a64
+                        mov x16, dsys.SYS_WRITE
+                        svc 0x80
+                        b.cc .wf_wr_ok
+                        neg x0, x0
+                    .wf_wr_ok:
+                    else
+                        sys_trap sys.SYS_WRITE
+                    end
                     if r0 >s 0 then
                         cur += r0
                         rem -= r0
                     elseif r0 == 0 then
-                        r0 = -sys.EIO
+                        r0 = -OS_EIO
                         goto .close_err
                     else
-                        t0 = -sys.EINTR
+                        t0 = -OS_EINTR
                         if r0 ~= t0 then
                             goto .close_err
                         end
                     end
                 end
                 a0 := fd
-                sys_trap sys.SYS_CLOSE
+                if_abi darwin_a64
+                    mov x16, dsys.SYS_CLOSE
+                    svc 0x80
+                else
+                    sys_trap sys.SYS_CLOSE
+                end
                 r0 = 0
                 goto .done
             .close_err:
                 cur := r0
                 a0 := fd
-                sys_trap sys.SYS_CLOSE
+                if_abi darwin_a64
+                    mov x16, dsys.SYS_CLOSE
+                    svc 0x80
+                else
+                    sys_trap sys.SYS_CLOSE
+                end
                 r0 := cur
             .done:
             end
@@ -147,25 +204,44 @@ region text, align=16
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
             a2 := a1
-            a1 = sys.AT_FDCWD
-            sys_trap SYS_SYMLINKAT
+            a1 = OS_AT_FDCWD
+            if_abi darwin_a64
+                mov x16, DARWIN_SYS_SYMLINKAT
+                svc 0x80
+                b.cc .sym_ok
+                neg x0, x0
+            .sym_ok:
+            else
+                sys_trap SYS_SYMLINKAT
+            end
             ret
         end
 
     align 4
     mkfifo_one:
-        do
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
-            a1 := a0
-            a0 = sys.AT_FDCWD
-            movi @a2, S_IFIFO | 0x180  // S_IFIFO | 0600
-            a3 = 0
-            if_arch x86
-                mov r10, @a3
-            elseif_arch aarch64
-            end
-            sys_trap SYS_MKNODAT
+        if_abi darwin_a64
+            // macOS XNU: mknod(2) requires root even for S_IFIFO; mkfifo(2) works unprivileged.
+            mov x1, 0x180  // 0600
+            mov x16, DARWIN_SYS_MKFIFO
+            svc 0x80
+            b.cc .fifo_ok
+            neg x0, x0
+        .fifo_ok:
             ret
+        else
+            do
+                let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+                a1 := a0
+                a0 = sys.AT_FDCWD
+                movi @a2, S_IFIFO | 0x180  // S_IFIFO | 0600
+                a3 = 0
+                if_arch x86
+                    mov r10, @a3
+                elseif_arch aarch64
+                end
+                sys_trap SYS_MKNODAT
+                ret
+            end
         end
 
     align 4
@@ -173,9 +249,17 @@ region text, align=16
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
             a1 := a0
-            a0 = sys.AT_FDCWD
+            a0 = OS_AT_FDCWD
             a2 = 0
-            sys_trap sys.SYS_UNLINKAT
+            if_abi darwin_a64
+                mov x16, DARWIN_SYS_UNLINKAT
+                svc 0x80
+                b.cc .ul_ok
+                neg x0, x0
+            .ul_ok:
+            else
+                sys_trap sys.SYS_UNLINKAT
+            end
             ret
         end
 
@@ -184,9 +268,17 @@ region text, align=16
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
             a1 := a0
-            a0 = sys.AT_FDCWD
-            a2 = sys.AT_REMOVEDIR
-            sys_trap sys.SYS_UNLINKAT
+            a0 = OS_AT_FDCWD
+            a2 = OS_AT_REMOVEDIR
+            if_abi darwin_a64
+                mov x16, DARWIN_SYS_UNLINKAT
+                svc 0x80
+                b.cc .rm_ok
+                neg x0, x0
+            .rm_ok:
+            else
+                sys_trap sys.SYS_UNLINKAT
+            end
             ret
         end
 end
