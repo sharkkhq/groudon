@@ -168,7 +168,7 @@ export KYOGRE HYDRO OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM6
 
 KAHLUA_SENTINEL  := user/kahlua/kahlua/kahlua_lib.asm
 
-.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-pack test-gcheck test-signer test-drivers test-baremetal-drivers test-iommu test-live-update test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
+.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-pack test-gcheck test-signer test-drivers test-baremetal-drivers test-fullstack-driver-swap test-iommu test-live-update test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
 
 all: kernel direct uefi initrd $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64)
 
@@ -1013,6 +1013,13 @@ test-baremetal-drivers: check direct $(DRV_NVME_X64) $(DRV_NVME_ARM64) $(DRV_E10
 		$(PYTHON) tools/ci/test_baremetal_drivers_e2e.py --arch both; \
 	else \
 		$(PYTHON) tools/ci/test_baremetal_drivers_e2e.py --arch x86_64; \
+	fi
+
+test-fullstack-driver-swap: check direct $(DRV_NVME_X64) $(DRV_NVME_ARM64) $(DRV_E1000E_X64) $(DRV_E1000E_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(GFS_TOOL) $(PACK_TOOL) $(GCHECK_TOOL)
+	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
+		$(PYTHON) tools/ci/test_fullstack_driver_swap_e2e.py --arch both; \
+	else \
+		$(PYTHON) tools/ci/test_fullstack_driver_swap_e2e.py --arch x86_64; \
 	fi
 
 test-iommu: check direct
