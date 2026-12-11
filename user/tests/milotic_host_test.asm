@@ -3414,7 +3414,7 @@ test_enablers_suite:
     test eax, eax
     jnz .fail
 
-    // ---- 11.1: Yellow Accent @accent-on-fill (#2B1F00) vs Blue (#FFFFFF) + CheckBox/Radio/Dialog ink ----
+    // ---- 11.1: Yellow Accent @accent-on-fill (#1A1A1A) vs Blue (#FFFFFF) + CheckBox/Radio/Dialog ink ----
     mov dword [rip + diag_buf + mtypes.Diagnostic.line], 111
     lea rdi, [rip + ui_tree]
     lea rsi, [rip + ui_sheet]
@@ -3434,7 +3434,7 @@ test_enablers_suite:
     cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.color], 0xFFFFFFFF
     jne .fail
 
-    // Switch to ACCENT_YELLOW (5) -> button.suggested color MUST resolve to 0xFF2B1F00!
+    // Switch to ACCENT_YELLOW (5) -> button.suggested color MUST resolve to 0xFF1A1A1A!
     lea rdi, [rip + ui_tree]
     lea rsi, [rip + ui_sheet]
     mov edx, color.THEME_LIGHT
@@ -3442,7 +3442,7 @@ test_enablers_suite:
     call milotic.resolve
     mov edi, r12d
     call node_ptr_by_id
-    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.color], 0xFF2B1F00
+    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.color], 0xFF1A1A1A
     jne .fail
 
     lea rdi, [rip + ui_tree]
@@ -3463,7 +3463,7 @@ test_enablers_suite:
     lea rsi, [rip + paint_ctx]
     call milotic.paint
 
-    // Check RadioButton center dot pixel under Yellow accent -> MUST be dark ink 0xFF2B1F00!
+    // Check RadioButton center dot pixel under Yellow accent -> MUST be dark ink 0xFF1A1A1A!
     mov dword [rip + diag_buf + mtypes.Diagnostic.line], 112
     lea rdi, [rip + ui_tree]
     lea rsi, [rip + id_s11_rad]
@@ -3484,7 +3484,7 @@ test_enablers_suite:
     add r14, rcx
     lea rdx, [rip + fb_pixels]
     mov eax, dword [rdx + r14*4]
-    cmp eax, 0xFF2B1F00
+    cmp eax, 0xFF1A1A1A
     jne .fail
 
     // Check CheckBox checkmark box under Yellow accent -> MUST have dark ink (R < 0x90) pixels (white over yellow has R >= 0xD4)!
@@ -4541,6 +4541,216 @@ test_hfw_layout_suite:
     cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.h], 37
     jl .fail
 
+    // ---- 13.4: Wave 2 Guarantees (WFLAG_LINE_BREAK + grow:1, Grid 1fr min_w floor,
+    //            color.contrast_ink Yellow/Green/Blue, O(log L) >120-char single-line wrap) ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 141
+    call reset_sheet_arena
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + css_file_buf]
+    mov rdx, qword [rip + css_file_len]
+    lea rcx, [rip + diag_buf]
+    call milotic.load_css
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + css_s13_w2]
+    mov rdx, css_s13_w2_end - css_s13_w2
+    lea rcx, [rip + diag_buf]
+    call milotic.append_css
+    test eax, eax
+    jnz .fail
+
+    call reset_tree_arena
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + uiml_s13_w2]
+    mov rdx, uiml_s13_w2_end - uiml_s13_w2
+    lea rcx, [rip + diag_buf]
+    call milotic.load_uiml
+    test eax, eax
+    jnz .fail
+
+    // I. contrast_ink returns 0xFF1A1A1A on Yellow & Green, 0xFFFFFFFF on Blue (and via @accent-on-fill)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 142
+    mov edi, color.ACCENT_YELLOW
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFF1A1A1A
+    jne .fail
+
+    mov edi, color.ACCENT_GREEN
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFF1A1A1A
+    jne .fail
+
+    mov edi, color.ACCENT_BLUE
+    mov esi, color.SHADE_500
+    call color.accent_shade
+    mov edi, eax
+    call color.contrast_ink
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    // Also verify CSS @accent-on-fill resolves to 0xFF1A1A1A under ACCENT_GREEN
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_GREEN
+    call milotic.resolve
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_sug]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov edi, eax
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.color], 0xFF1A1A1A
+    jne .fail
+
+    // Layout Wave 2 fixture at 400x480 @ 1.0x
+    lea rdi, [rip + ui_tree]
+    mov esi, 400
+    mov edx, 480
+    mov ecx, 65536
+    lea r8, [rip + font_svc]
+    call milotic.layout
+
+    // G. WFLAG_LINE_BREAK wrap with grow: 1 items -> 2 exact non-overlapping rows (gw1 & gw2 on row 0, gw3 on row 1)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 143
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_gw]
+    mov edx, 6
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax                   // #s13-gw
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_gw1]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r13d, eax                   // #s13-gw1
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_gw2]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r14d, eax                   // #s13-gw2
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_gw3]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r15d, eax                   // #s13-gw3
+
+    // Container height == 24 + 4 + 24 = 52
+    mov edi, r12d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.h], 52
+    jne .fail
+
+    // gw1.w == 98, gw2.w == 98, gw1.y == gw2.y, gw2.x == gw1.x + 98 + 4, gw2 has NO WFLAG_LINE_BREAK
+    mov edi, r13d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.w], 98
+    jne .fail
+    mov ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    mov r12d, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add r12d, 102
+    mov edi, r14d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.w], 98
+    jne .fail
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.y], ebx
+    jne .fail
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.x], r12d
+    jne .fail
+    test byte [rax + mtypes.Node.widget_flags], mtypes.WFLAG_LINE_BREAK
+    jnz .fail
+
+    // gw3.w == 200, gw3.y == gw1.y + 28, gw3 HAS WFLAG_LINE_BREAK
+    add ebx, 28
+    mov edi, r15d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.w], 200
+    jne .fail
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.y], ebx
+    jne .fail
+    test byte [rax + mtypes.Node.widget_flags], mtypes.WFLAG_LINE_BREAK
+    jz .fail
+
+    // H. Grid 1fr 1fr under 200pt width respects non-shrinkable child min_w=140pt floor (col0=140, col1=60, zero overlap!)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 144
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_fr1]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_fr2]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r13d, eax
+
+    mov edi, r12d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.w], 140
+    jne .fail
+    mov ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add ebx, 140
+    mov edi, r13d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.x], ebx
+    jne .fail
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.w], 60
+    jne .fail
+
+    // J. Long single-line wrapping text (> 120 chars) wraps cleanly with O(log L) binary search (>= 4 lines tall)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 145
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_long]
+    mov edx, 8
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov edi, eax
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.w], 200
+    jne .fail
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.h], 64
+    jl .fail
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.h], 220
+    jg .fail
+
+    // Paint Wave 2 tree into fb_surf to exercise O(log L) wrap + clip culling + Retina bevel path
+    lea rdi, [rip + fb_surf]
+    lea rsi, [rip + fb_pixels]
+    mov edx, WIN_W
+    mov ecx, WIN_H
+    mov r8d, WIN_W
+    call blit.surface_init
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + paint_ctx]
+    call milotic.paint
+
     lea rdi, [rip + t_s13_suite]
     mov rsi, t_s13_suite_end - t_s13_suite
     call record_pass
@@ -5120,6 +5330,39 @@ id_s13_cbtn:     byte "s13-child-btn"
 id_s13_nl:       byte "s13-nl"
 id_s13_sv:       byte "s13-sv"
 id_s13_minbox:   byte "s13-minbox"
+id_s13_sug:      byte "s13-sug"
+id_s13_gw:       byte "s13-gw"
+id_s13_gw1:      byte "s13-gw1"
+id_s13_gw2:      byte "s13-gw2"
+id_s13_gw3:      byte "s13-gw3"
+id_s13_fr1:      byte "s13-fr1"
+id_s13_fr2:      byte "s13-fr2"
+id_s13_long:     byte "s13-long"
+
+css_s13_w2:
+    byte ".s13-gw-box { width: 200pt; direction: row; wrap: wrap; gap: 4pt; }", 10
+    byte ".s13-gw-item { width: 80pt; height: 24pt; grow: 1; }", 10
+    byte ".s13-fr-grid { width: 200pt; grid-columns: 1fr 1fr; gap: 0pt; }", 10
+    byte ".s13-fr-wide { min-width: 140pt; shrink: 0; height: 20pt; }", 10
+    byte ".s13-fr-small { height: 20pt; }", 10
+    byte ".s13-long-lbl { width: 200pt; text-overflow: wrap; }", 10
+css_s13_w2_end:
+
+uiml_s13_w2:
+    byte "<window title=\"Wave 2 Suite 13\" width=\"400\" height=\"480\">", 10
+    byte "  <button id=\"s13-sug\" class=\"suggested\">Apply</button>", 10
+    byte "  <box id=\"s13-gw\" class=\"s13-gw-box\">", 10
+    byte "    <box id=\"s13-gw1\" class=\"s13-gw-item\"/>", 10
+    byte "    <box id=\"s13-gw2\" class=\"s13-gw-item\"/>", 10
+    byte "    <box id=\"s13-gw3\" class=\"s13-gw-item\"/>", 10
+    byte "  </box>", 10
+    byte "  <grid id=\"s13-frgrid\" class=\"s13-fr-grid\">", 10
+    byte "    <box id=\"s13-fr1\" class=\"s13-fr-wide\"/>", 10
+    byte "    <box id=\"s13-fr2\" class=\"s13-fr-small\"/>", 10
+    byte "  </grid>", 10
+    byte "  <label id=\"s13-long\" class=\"s13-long-lbl\">This is a deliberately long single-line paragraph exceeding one hundred and twenty characters so the exponential-probe and UTF-8-safe binary search word wrapper exercises multiple probe windows and clean space breaks across several lines.</label>", 10
+    byte "</window>", 10
+uiml_s13_w2_end:
 
 css_s13_app:
     byte ".s13-wrap-p { text-overflow: wrap; }", 10
