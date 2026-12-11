@@ -1564,7 +1564,7 @@ region text
             if t0 ~= 0 then
                 goto .early_inval
             end
-            movi @t1, 0x04000000                        // 64 MiB max single MMIO BAR VmObj
+            movi @t1, 0x10000000                        // 256 MiB max single MMIO BAR VmObj
             if in_sz >u t1 then
                 goto .early_inval
             end

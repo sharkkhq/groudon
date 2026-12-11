@@ -89,10 +89,15 @@ VIRTIO_BLK_T_OUT         = 1
 VIRTIO_BLK_T_FLUSH       = 4
 VIRTIO_BLK_T_DISCARD     = 11
 
-MAX_DEV_SLOTS            = 64               // 1..63 (idx 0 unused)
-MAX_PCI_RAW              = 32               // discovered PCIe endpoints for DEV_KIND_PCI_RAW
-MAX_DMABUFS              = 128
+MAX_DEV_SLOTS            = 128              // 1..127 (idx 0 unused)
+MAX_PCI_RAW              = 128              // discovered PCIe endpoints for DEV_KIND_PCI_RAW
+MAX_DMABUFS              = 512
 MAX_DEV_SESSIONS         = 128              // per-open handle session recording lease_epoch!
+
+PCI_MSI_VEC_BASE         = tt.VEC_PCI_MSI_BASE_X64
+PCI_MSI_VEC_MAX          = tt.VEC_EXT_MAX_X64
+PCI_MSI_VEC_COUNT        = PCI_MSI_VEC_MAX - PCI_MSI_VEC_BASE + 1
+assert PCI_MSI_VEC_COUNT <= 192
 
 // ---- Per-Open Device Session (56 bytes, OBJ_DEVICE handle points here!) ----
 struct DevSession, layout=c
@@ -226,14 +231,16 @@ region bss, nobits, align=64
     dev_ext_irq_total: reserve u64          // total external hardware IRQs handled by dev_on_ext_irq
     dev_irq_pending:   reserve u32          // atomic flag set when dev_on_ext_irq saw dev_lock contended
     dev_irq_enabled:   reserve u32          // 1 once any hardware device IRQ is active
-    pci_next_msi_vec:  reserve u32          // next x86_64 PCI MSI/MSI-X vector (64..127)
     pci_irq_pad:       reserve u32
+    pci_msi_vec_bitmap: reserve u64[3]      // 192-bit x86_64 PCI MSI/MSI-X vector allocator [PCI_MSI_VEC_BASE..PCI_MSI_VEC_MAX]
     hw_drivers_ptr:    reserve u64          // L5-registered HwDriversTable* (NVMe, xHCI, e1000e)
     disp_drv_ptr:      reserve u64          // L5-registered DisplayTable* (display.asm)
     input_drv_ptr:     reserve u64          // L5-registered InputTable* (input.asm)
     nvme_online:       reserve u32          // 1 when bare-metal NVMe controller is online
     xhci_online:       reserve u32          // 1 when bare-metal xHCI USB 3.0 controller is online
     e1000e_online:     reserve u32          // 1 when bare-metal Intel e1000e NIC is online
+    xhci_bdf:          reserve u32          // PCI BDF of kernel-owned bare-metal xHCI controller
+    xhci_irq_vec:      reserve u32          // routed x86_64 MSI vector of kernel-owned xHCI controller (0 if none)
     hw_pad:            reserve u32
 end
 
@@ -932,6 +939,104 @@ region text
                 r1 = err.ERR_RANGE
             .done:
             end
+            ret
+        end
+
+    // pci_msi_alloc_vec_locked() -> ret0=vec (PCI_MSI_VEC_BASE..PCI_MSI_VEC_MAX) or 0 if exhausted / aarch64
+    align 4
+    contract pci_msi_alloc_vec_locked
+        inputs    none
+        outputs   abi.ret0
+        clobbers  abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    pci_msi_alloc_vec_locked:
+        do
+            let idx @ abi.arg1, widx @ abi.arg2, bidx @ abi.arg3, mask @ abi.arg4
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            t0 = DEV_IS_ARM64
+            if t0 ~= 0 then
+                r0 = 0
+                ret
+            end
+
+            idx = 0
+            while idx <u PCI_MSI_VEC_COUNT do
+                widx = idx
+                widx >>= 6                              // word index 0..2
+                bidx = idx
+                bidx &= 63                              // bit index 0..63
+                if bidx <u 32 then
+                    addr @t0, bit32_lut
+                    mask:32 = mem32[t0 + bidx * 4]
+                else
+                    bidx -= 32
+                    addr @t0, bit32_lut
+                    mask:32 = mem32[t0 + bidx * 4]
+                    mask <<= 32
+                end
+                addr @t0, pci_msi_vec_bitmap
+                t1 = mem64[t0 + widx * 8]
+                r0 = t1
+                r0 &= mask
+                if r0 == 0 then
+                    t1 |= mask
+                    mem64[t0 + widx * 8] = t1
+                    r0 = idx
+                    r0 += PCI_MSI_VEC_BASE
+                    ret
+                end
+                idx += 1
+            end
+            r0 = 0
+            ret
+        end
+
+    // pci_msi_free_vec_locked(arg0=vec) — returns an x86_64 MSI/MSI-X vector to pci_msi_vec_bitmap
+    align 4
+    contract pci_msi_free_vec_locked
+        inputs    abi.arg0
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    pci_msi_free_vec_locked:
+        do
+            let vec @ abi.arg0, widx @ abi.arg1, bidx @ abi.arg2, mask @ abi.arg3
+            let t0 @ abi.t0, t1 @ abi.t1
+
+            t0 = DEV_IS_ARM64
+            if t0 ~= 0 then
+                ret
+            end
+            if vec <u PCI_MSI_VEC_BASE then
+                ret
+            end
+            if vec >u PCI_MSI_VEC_MAX then
+                ret
+            end
+            vec -= PCI_MSI_VEC_BASE
+            widx = vec
+            widx >>= 6
+            bidx = vec
+            bidx &= 63
+            if bidx <u 32 then
+                addr @t0, bit32_lut
+                mask:32 = mem32[t0 + bidx * 4]
+            else
+                bidx -= 32
+                addr @t0, bit32_lut
+                mask:32 = mem32[t0 + bidx * 4]
+                mask <<= 32
+            end
+            mask = ~mask
+            addr @t0, pci_msi_vec_bitmap
+            t1 = mem64[t0 + widx * 8]
+            t1 &= mask
+            mem64[t0 + widx * 8] = t1
             ret
         end
 
@@ -1646,11 +1751,11 @@ region text
                         mem64[stack + frame.bsz] = t0
                     end
 
-                    // Assign unassigned MMIO BAR within firmware PCI MMIO window (naturally aligned, <= 64 MiB)
+                    // Assign unassigned MMIO BAR within firmware PCI MMIO window (naturally aligned, <= 256 MiB)
                     t0 = mem64[stack + frame.bsz]
                     if t0 ~= 0 then
                         if bpa == 0 then
-                            movi @t1, 0x04000000
+                            movi @t1, 0x10000000
                             if t0 <=u t1 then
                                 a0 := t0
                                 movi @t1, typ.PAGE_SIZE
@@ -2010,6 +2115,26 @@ region text
                                 mem32[rec + PciRawRec.iommu_dom_id] = t0:32
                             end
 
+                            // Free x86_64 MSI/MSI-X vector back to pci_msi_vec_bitmap so re-claims never leak vectors
+                            t0 = DEV_IS_ARM64
+                            if t0 == 0 then
+                                t1:32 = mem32[rec + PciRawRec.irq_is_level]
+                                if t1:32 == 0 then
+                                    a0:32 = mem32[rec + PciRawRec.irq_vec]
+                                    if a0:32 ~= 0 then
+                                        invoke pci_msi_free_vec_locked
+                                        t0 = 0
+                                        mem32[rec + PciRawRec.irq_vec] = t0:32
+                                        t0:32 = mem32[rec + PciRawRec.raw_didx]
+                                        if t0:32 ~= 0 then
+                                            invoke dev_slot
+                                            t1 = 0
+                                            mem32[t0 + lt.DevRec.irq_mode] = t1:32
+                                        end
+                                    end
+                                end
+                            end
+
                             // Unmask shared GIC SPI if this dead raw session left it masked
                             t0:32 = mem32[rec + PciRawRec.irq_masked]
                             if t0:32 ~= 0 then
@@ -2051,11 +2176,14 @@ region text
             let rec @ abi.s0, rdidx @ abi.s1, sidx @ abi.s2, bdf @ abi.s3, kdr @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(msi_v: u64, msi_new: u64), align 16
                 rec = in_rec
                 rdidx = in_rdidx
                 sidx = in_sidx
                 bdf:32 = mem32[rec + PciRawRec.bdf]
+                t0 = 0
+                mem64[stack + frame.msi_v] = t0
+                mem64[stack + frame.msi_new] = t0
 
                 t0:32 = mem32[rec + PciRawRec.claimed_raw]
                 if t0:32 ~= 0 then
@@ -2127,6 +2255,33 @@ region text
                     end
                 end
 
+                // 1b. Detach bare-metal kernel xHCI controller (tracked via xhci_online/xhci_bdf, no DevRec slot)
+                addr @t0, xhci_online
+                t1:32 = mem32[t0]
+                if t1:32 ~= 0 then
+                    addr @a0, xhci_bdf
+                    a1:32 = mem32[a0]
+                    t1:32 = mem32[rec + PciRawRec.class_rev]
+                    t1 >>= 8
+                    movi @a0, 0x0c0330
+                    if a1:32 == bdf:32 then
+                        goto .detach_xhci
+                    end
+                    if t1 == a0 then
+                    .detach_xhci:
+                        addr @a0, xhci_online
+                        a1 = 0
+                        invoke atom.store_release_u32
+                        addr @t0, xhci_irq_vec
+                        a0:32 = mem32[t0]
+                        if a0:32 ~= 0 then
+                            t1 = 0
+                            mem32[t0] = t1:32
+                            invoke pci_msi_free_vec_locked
+                        end
+                    end
+                end
+
                 // 2. Run hardware quiesce & reset ladder on raw_didx (FLR / PM D3hot->D0 + BAR restore)
                 a0 := rdidx
                 a1 = 0
@@ -2137,34 +2292,69 @@ region text
                     goto .done
                 end
 
-                // 3. Route PCI IRQ (MSI/MSI-X on x86_64; GIC SPI on aarch64) if not already routed
-                t0:32 = mem32[rec + PciRawRec.irq_vec]
-                if t0:32 == 0 then
-                    addr @t0, pci_next_msi_vec
-                    a1:32 = mem32[t0]
-                    if a1 <u tt.VEC_PCI_MSI_BASE_X64 then
-                        a1 = tt.VEC_PCI_MSI_BASE_X64
-                    end
-                    t1 = a1
-                    t1 += 1
-                    if t1 >u tt.VEC_EXT_MAX_X64 then
-                        t1 = tt.VEC_PCI_MSI_BASE_X64
-                    end
-                    mem32[t0] = t1:32
-                    a0 := bdf
-                    a2 = 0
-                    a3 = 0
-                    invoke pci_setup_interrupt
-                    if r0 ~= 0 then
-                        t0 = r0
-                        t0 >>= 8
-                        t0 &= 0xff
-                        mem32[rec + PciRawRec.irq_vec] = t0:32
-                        t1 = r0
-                        t1 &= 4
-                        if t1 ~= 0 then
+                // 3. Route PCI IRQ (MSI/MSI-X via bitmap allocator on x86_64; GIC SPI on aarch64)
+                addr @a0, probe_bar_va
+                a1 = 48
+                invoke smem.zero
+                t0 = DEV_IS_ARM64
+                if t0 == 0 then
+                    a1:32 = mem32[rec + PciRawRec.irq_vec]
+                    if a1:32 == 0 then
+                        invoke pci_msi_alloc_vec_locked
+                        a1 := r0
+                        if a1 ~= 0 then
                             t0 = 1
+                            mem64[stack + frame.msi_new] = t0
+                        end
+                    end
+                    if a1 ~= 0 then
+                        mem64[stack + frame.msi_v] = a1
+                        a0 := bdf
+                        a2 = 0
+                        a3 = 0
+                        invoke pci_setup_interrupt
+                        if r0 ~= 0 then
+                            t0 = r0
+                            t0 >>= 8
+                            t0 &= 0xff
+                            mem32[rec + PciRawRec.irq_vec] = t0:32
+                            t0 = 0
                             mem32[rec + PciRawRec.irq_is_level] = t0:32
+                            t0 := rdidx
+                            invoke dev_slot
+                            mem32[t0 + lt.DevRec.irq_mode] = r0:32
+                        else
+                            t0 = mem64[stack + frame.msi_new]
+                            if t0 ~= 0 then
+                                a0 = mem64[stack + frame.msi_v]
+                                invoke pci_msi_free_vec_locked
+                                t0 = 0
+                                mem64[stack + frame.msi_new] = t0
+                            end
+                        end
+                    end
+                else
+                    t0:32 = mem32[rec + PciRawRec.irq_vec]
+                    if t0:32 == 0 then
+                        a0 := bdf
+                        a1 = 0
+                        a2 = 0
+                        a3 = 0
+                        invoke pci_setup_interrupt
+                        if r0 ~= 0 then
+                            t0 = r0
+                            t0 >>= 8
+                            t0 &= 0xff
+                            mem32[rec + PciRawRec.irq_vec] = t0:32
+                            t1 = r0
+                            t1 &= 4
+                            if t1 ~= 0 then
+                                t0 = 1
+                                mem32[rec + PciRawRec.irq_is_level] = t0:32
+                            end
+                            t0 := rdidx
+                            invoke dev_slot
+                            mem32[t0 + lt.DevRec.irq_mode] = r0:32
                         end
                     end
                 end
@@ -2177,6 +2367,19 @@ region text
                         a0 := bdf
                         invoke iommu.iommu_domain_alloc
                         if r1 ~= err.OK then
+                            t0 = mem64[stack + frame.msi_new]
+                            if t0 ~= 0 then
+                                kdr := r1
+                                a0 = mem64[stack + frame.msi_v]
+                                invoke pci_msi_free_vec_locked
+                                t0 = 0
+                                mem32[rec + PciRawRec.irq_vec] = t0:32
+                                t0 := rdidx
+                                invoke dev_slot
+                                t1 = 0
+                                mem32[t0 + lt.DevRec.irq_mode] = t1:32
+                                r1 := kdr
+                            end
                             r0 = 0
                             goto .done
                         end
@@ -2795,22 +2998,29 @@ region text
                 end
 
                 // 4b. Configure PCI MSI-X / MSI (x86_64) or GICv3/v2 PCIe INTx SPI (aarch64) BEFORE virtio_setup_vq!
-                addr @t0, pci_next_msi_vec
-                a1:32 = mem32[t0]
-                if a1 <u tt.VEC_PCI_MSI_BASE_X64 then
-                    a1 = tt.VEC_PCI_MSI_BASE_X64
+                t0 = 0
+                mem32[dr + lt.DevRec.irq_mode] = t0:32
+                invoke pci_msi_alloc_vec_locked
+                mem64[stack + frame.cap_n] = r0
+                t0 = DEV_IS_ARM64
+                if t0 == 0 then
+                    if r0 == 0 then
+                        goto .vq_irq_done
+                    end
                 end
-                t1 = a1
-                t1 += 1
-                if t1 >u tt.VEC_EXT_MAX_X64 then
-                    t1 = tt.VEC_PCI_MSI_BASE_X64
-                end
-                mem32[t0] = t1:32
+                a1 := r0
                 a0 := pdev
                 a2 = 1
                 a3 := cap_off
                 invoke pci_setup_interrupt
                 mem32[dr + lt.DevRec.irq_mode] = r0:32
+                if r0 == 0 then
+                    a0 = mem64[stack + frame.cap_n]
+                    if a0 ~= 0 then
+                        invoke pci_msi_free_vec_locked
+                    end
+                end
+            .vq_irq_done:
 
                 // 5. Setup Q0 (and Q1 for NET)
                 a0 := dr
@@ -2959,6 +3169,17 @@ region text
                 r0 := didx
                 goto .done
             .fail:
+                t0 = DEV_IS_ARM64
+                if t0 == 0 then
+                    a0:32 = mem32[dr + lt.DevRec.irq_mode]
+                    if a0:32 ~= 0 then
+                        a0 >>= 8
+                        a0 &= 0xff
+                        invoke pci_msi_free_vec_locked
+                        t0 = 0
+                        mem32[dr + lt.DevRec.irq_mode] = t0:32
+                    end
+                end
                 r0 = 0
             .done:
             end
@@ -3081,23 +3302,30 @@ region text
                     msr daifset, 2
                 end
 
-                // Allocate next x86 MSI vector and wire PCI interrupt (MSI-X / MSI / aarch64 GIC SPI)
-                addr @t0, pci_next_msi_vec
-                a1:32 = mem32[t0]
-                if a1 <u tt.VEC_PCI_MSI_BASE_X64 then
-                    a1 = tt.VEC_PCI_MSI_BASE_X64
+                // Allocate x86_64 MSI vector from bitmap and wire PCI interrupt (MSI-X / MSI / aarch64 GIC SPI)
+                t0 = 0
+                mem64[stack + frame.irq_m] = t0
+                invoke pci_msi_alloc_vec_locked
+                mem64[stack + frame.cap_s] = r0
+                t0 = DEV_IS_ARM64
+                if t0 == 0 then
+                    if r0 == 0 then
+                        goto .bm_irq_done
+                    end
                 end
-                t1 = a1
-                t1 += 1
-                if t1 >u tt.VEC_EXT_MAX_X64 then
-                    t1 = tt.VEC_PCI_MSI_BASE_X64
-                end
-                mem32[t0] = t1:32
+                a1 := r0
                 a0 := bdf
                 a2 = 0
                 a3 = 0
                 invoke pci_setup_interrupt
                 mem64[stack + frame.irq_m] = r0
+                if r0 == 0 then
+                    a0 = mem64[stack + frame.cap_s]
+                    if a0 ~= 0 then
+                        invoke pci_msi_free_vec_locked
+                    end
+                end
+            .bm_irq_done:
 
                 t0 = mem64[stack + frame.kind_s]
                 if t0 == 1 then
@@ -3169,9 +3397,16 @@ region text
                         goto .probe_fail
                     end
                     mem64[stack + frame.cap_s] = r0
-                    addr @t0, xhci_online
-                    t1 = 1
+                    addr @t0, xhci_bdf
+                    mem32[t0] = bdf:32
+                    t1 = mem64[stack + frame.irq_m]
+                    t1 >>= 8
+                    t1 &= 0xff
+                    addr @t0, xhci_irq_vec
                     mem32[t0] = t1:32
+                    addr @a0, xhci_online
+                    a1 = 1
+                    invoke atom.store_release_u32
 
                     if_arch x86
                         test @saved_irq, (1 << 9)
@@ -3262,6 +3497,15 @@ region text
                 a1 = 0x04
                 invoke pci_cfg_write32
             .restore_irq:
+                t0 = DEV_IS_ARM64
+                if t0 == 0 then
+                    a0 = mem64[stack + frame.irq_m]
+                    if a0 ~= 0 then
+                        a0 >>= 8
+                        a0 &= 0xff
+                        invoke pci_msi_free_vec_locked
+                    end
+                end
                 if_arch x86
                     test @saved_irq, (1 << 9)
                     jz .done
@@ -3289,7 +3533,7 @@ region text
             let boot @ abi.s0, pdev @ abi.s1, vd @ abi.s2, bus_i @ abi.s3, fn_lim @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(fn_i: u64, bdf_s: u64, bus_start: u64, bus_end: u64, bus_limit: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(fn_i: u64, bdf_s: u64, bus_start: u64, bus_end: u64, bus_limit: u64, is_acpi: u64), align 16
                 boot = in_boot
                 addr @a0, dev_lock
                 invoke lck.lock_init
@@ -3314,6 +3558,9 @@ region text
                 mem64[t1] = a2
 
                 a1 = mem64[t0 + pt.PlatformInfo.flags]
+                a2 := a1
+                a2 &= pt.PLAT_F_ACPI
+                mem64[stack + frame.is_acpi] = a2
                 a1 &= pt.PLAT_F_ECAM
                 a2 = mem64[t0 + pt.PlatformInfo.ecam_pa]
                 if a1 ~= 0 then
@@ -3368,9 +3615,12 @@ region text
                     t0:32 = mem32[t0]
                     if t0:32 ~= 0 then
                         a0 = bus_i
-                        t0 = mem64[stack + frame.bus_start]
-                        if t0 ~= 0 then
-                            a0 -= t0                    // always offset by ecam_bus_start when non-zero (ACPI + FDT)
+                        t1 = mem64[stack + frame.is_acpi]
+                        if t1 == 0 then
+                            t0 = mem64[stack + frame.bus_start]
+                            if t0 ~= 0 then
+                                a0 -= t0                // FDT reg starts at ecam_bus_start; ACPI MCFG Base Address is Bus-0 relative
+                            end
                         end
                         a0 <<= 20                       // 1 MiB per bus
                         addr @t0, pci_ecam_pa
@@ -6223,11 +6473,281 @@ region text
             ret
         end
 
-    // dev_sys_control(arg0=dev_h, arg1=op, arg2=arg0, arg3=arg1, cpu) -> (ret0=val, ret1=err)
+    // dev_dmabuf_get_sg_impl(arg0=sidx, arg1=dma_idx, arg2=user_va, arg3=max_entries, arg4=tmp_ptr, cpu) -> (ret0=entry_count, ret1=err)
+    // Coalesces DmaBuf IOVA (1 entry when IOMMU active) or contiguous host PAs into 16B DmaSgEntry records,
+    // copying out in 32-entry (512B) batches strictly outside dev_lock.
+    align 4
+    contract dev_dmabuf_get_sg_impl
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, cpu
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 320
+        stack_net 0
+    end
+    dev_dmabuf_get_sg_impl:
+        do
+            let in_sidx @ abi.arg0, in_didx @ abi.arg1, in_uva @ abi.arg2, in_max @ abi.arg3, in_tmp @ abi.arg4
+            let sidx @ abi.s0, didx @ abi.s1, pcur @ abi.s2, copied @ abi.s3, saved @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            if in_uva == 0 then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+            if in_max == 0 then
+                r0 = 0
+                r1 = err.ERR_INVAL
+                ret
+            end
+            if in_didx == 0 then
+                r0 = 0
+                r1 = err.ERR_BAD_HANDLE
+                ret
+            end
+            if in_didx >=u MAX_DMABUFS then
+                r0 = 0
+                r1 = err.ERR_BAD_HANDLE
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(uva: u64, max_e: u64, tmp_p: u64, npages: u64, bcnt: u64, drec: u64, run_pa: u64, run_len: u64, err_s: u64), align 16
+                sidx = in_sidx
+                didx = in_didx
+                mem64[stack + frame.uva] = in_uva
+                mem64[stack + frame.max_e] = in_max
+                mem64[stack + frame.tmp_p] = in_tmp
+                pcur = 0
+                copied = 0
+
+            .sg_batch_loop:
+                invoke dev_lock_take
+                saved := r0
+
+                a0 := sidx
+                invoke dev_resolve_session_locked
+                if r1 ~= err.OK then
+                    mem64[stack + frame.err_s] = r1
+                    a0 := saved
+                    invoke dev_lock_release
+                    r0 = 0
+                    r1 = mem64[stack + frame.err_s]
+                    goto .done
+                end
+                t0:32 = mem32[r0 + lt.DevRec.kind]
+                if t0:32 ~= devt.DEV_KIND_PCI_RAW then
+                    a0 := saved
+                    invoke dev_lock_release
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    goto .done
+                end
+
+                t0 := didx
+                invoke dmabuf_slot
+                mem64[stack + frame.drec] = t0
+                a0:32 = mem32[t0 + DmaBufRec.in_use]
+                if a0:32 == 0 then
+                    a0 := saved
+                    invoke dev_lock_release
+                    r0 = 0
+                    r1 = err.ERR_BAD_HANDLE
+                    goto .done
+                end
+                a0:32 = mem32[t0 + DmaBufRec.quarantined]
+                if a0:32 ~= 0 then
+                    a0 := saved
+                    invoke dev_lock_release
+                    r0 = 0
+                    r1 = err.ERR_DEVICE_LOST
+                    goto .done
+                end
+                a0:32 = mem32[t0 + DmaBufRec.pinned]
+                if a0:32 == 0 then
+                    a0 := saved
+                    invoke dev_lock_release
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // Verify DmaBuf is bound to THIS DEV_KIND_PCI_RAW device
+                t0 := sidx
+                invoke session_slot
+                a0:32 = mem32[t0 + DevSession.dev_idx]
+                t0 = mem64[stack + frame.drec]
+                a1:32 = mem32[t0 + DmaBufRec.dev_idx]
+                if a0:32 ~= a1:32 then
+                    a0 := saved
+                    invoke dev_lock_release
+                    r0 = 0
+                    r1 = err.ERR_ACCESS
+                    goto .done
+                end
+
+                a0:32 = mem32[t0 + DmaBufRec.num_pages]
+                mem64[stack + frame.npages] = a0
+                if a0 == 0 then
+                    a0 := saved
+                    invoke dev_lock_release
+                    r0 = 0
+                    r1 = err.OK
+                    goto .done
+                end
+
+                // IOMMU fast path: 1 single coalesced IOVA entry covering all pages
+                a1 = mem64[t0 + DmaBufRec.iova_base]
+                if a1 ~= 0 then
+                    a0 <<= typ.PAGE_SHIFT
+                    t1 = mem64[stack + frame.tmp_p]
+                    mem64[t1 + devt.DmaSgEntry.iova] = a1
+                    mem64[t1 + devt.DmaSgEntry.len] = a0
+                    a0 := saved
+                    invoke dev_lock_release
+                    a0 = mem64[stack + frame.uva]
+                    a1 = mem64[stack + frame.tmp_p]
+                    a2 = devt.DmaSgEntry.SIZE
+                    invoke uacc.copy_to_user
+                    if r0 ~= err.OK then
+                        r1 := r0
+                        r0 = 0
+                        goto .done
+                    end
+                    r0 = 1
+                    r1 = err.OK
+                    goto .done
+                end
+
+                // Identity host PA path: coalesce contiguous physical pages in 32-entry batches
+                a1 = mem64[t0 + DmaBufRec.pages_pa_va]
+                if a1 == 0 then
+                    a0 := saved
+                    invoke dev_lock_release
+                    r0 = 0
+                    r1 = err.ERR_INVAL
+                    goto .done
+                end
+
+                a2 = 0
+                mem64[stack + frame.bcnt] = a2
+                while pcur <u a0 do
+                    a2 = mem64[stack + frame.bcnt]
+                    if a2 >=u 32 then
+                        break
+                    end
+                    t1 = copied
+                    t1 += a2
+                    a3 = mem64[stack + frame.max_e]
+                    if t1 >=u a3 then
+                        a0 := saved
+                        invoke dev_lock_release
+                        r0 = 0
+                        r1 = err.ERR_RANGE
+                        goto .done
+                    end
+
+                    // Start new contiguous physical run at pcur
+                    t0 = mem64[stack + frame.drec]
+                    t1 = mem64[t0 + DmaBufRec.start_page]
+                    t1 += pcur
+                    a1 = mem64[t0 + DmaBufRec.pages_pa_va]
+                    a3 = mem64[a1 + t1 * 8]
+                    mem64[stack + frame.run_pa] = a3
+                    movi @t1, typ.PAGE_SIZE
+                    mem64[stack + frame.run_len] = t1
+                    pcur += 1
+
+                    while pcur <u a0 do
+                        t0 = mem64[stack + frame.drec]
+                        t1 = mem64[t0 + DmaBufRec.start_page]
+                        t1 += pcur
+                        a1 = mem64[t0 + DmaBufRec.pages_pa_va]
+                        a3 = mem64[a1 + t1 * 8]
+                        t0 = mem64[stack + frame.run_pa]
+                        t1 = mem64[stack + frame.run_len]
+                        t0 += t1
+                        if a3 ~= t0 then
+                            break
+                        end
+                        movi @t0, typ.PAGE_SIZE
+                        t1 += t0
+                        mem64[stack + frame.run_len] = t1
+                        pcur += 1
+                    end
+
+                    // Append DmaSgEntry to staging batch buffer
+                    a2 = mem64[stack + frame.bcnt]
+                    t0 := a2
+                    t0 <<= 4                            // * DmaSgEntry.SIZE (16)
+                    t1 = mem64[stack + frame.tmp_p]
+                    t1 += t0
+                    a3 = mem64[stack + frame.run_pa]
+                    mem64[t1 + devt.DmaSgEntry.iova] = a3
+                    a3 = mem64[stack + frame.run_len]
+                    mem64[t1 + devt.DmaSgEntry.len] = a3
+                    a2 += 1
+                    mem64[stack + frame.bcnt] = a2
+                end
+
+                // If more pages remain AND this batch already filled max_entries, fail ERR_RANGE before copying
+                if pcur <u a0 then
+                    a2 = mem64[stack + frame.bcnt]
+                    t1 = copied
+                    t1 += a2
+                    a3 = mem64[stack + frame.max_e]
+                    if t1 >=u a3 then
+                        a0 := saved
+                        invoke dev_lock_release
+                        r0 = 0
+                        r1 = err.ERR_RANGE
+                        goto .done
+                    end
+                end
+
+                a0 := saved
+                invoke dev_lock_release
+
+                a2 = mem64[stack + frame.bcnt]
+                if a2 ~= 0 then
+                    t0 := copied
+                    t0 <<= 4
+                    a0 = mem64[stack + frame.uva]
+                    t1 := a0
+                    a0 += t0
+                    if a0 <u t1 then
+                        r0 = 0
+                        r1 = err.ERR_FAULT
+                        goto .done
+                    end
+                    a1 = mem64[stack + frame.tmp_p]
+                    a2 <<= 4
+                    invoke uacc.copy_to_user
+                    if r0 ~= err.OK then
+                        r1 := r0
+                        r0 = 0
+                        goto .done
+                    end
+                    a2 = mem64[stack + frame.bcnt]
+                    copied += a2
+                end
+
+                a0 = mem64[stack + frame.npages]
+                if pcur <u a0 then
+                    goto .sg_batch_loop
+                end
+
+                r0 := copied
+                r1 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // dev_sys_control(arg0=dev_h, arg1=op, arg2=arg0, arg3=arg1, arg4=arg2, cpu) -> (ret0=val, ret1=err)
     align 4
 if_arch aarch64
     contract dev_sys_control
-        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, cpu
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, cpu
         outputs   abi.ret0, abi.ret1
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, x6, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
         stack_max 1600
@@ -6235,7 +6755,7 @@ if_arch aarch64
     end
 elseif_arch x86
     contract dev_sys_control
-        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, cpu
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, cpu
         outputs   abi.ret0, abi.ret1
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
         stack_max 1600
@@ -6244,14 +6764,15 @@ elseif_arch x86
 end
     dev_sys_control:
         do
-            let in_dh @ abi.arg0, in_op @ abi.arg1, in_a0 @ abi.arg2, in_a1 @ abi.arg3
+            let in_dh @ abi.arg0, in_op @ abi.arg1, in_a0 @ abi.arg2, in_a1 @ abi.arg3, in_a2 @ abi.arg4
             let op @ abi.s0, ca0 @ abi.s1, ca1 @ abi.s2, sidx @ abi.s3, saved @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(res_v: u64, res_e: u64, dr_s: u64, aux_s: u64, tmp: u8[768]), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(ca2: u64, res_v: u64, res_e: u64, dr_s: u64, aux_s: u64, tmp: u8[768]), align 16
                 op = in_op
                 ca0 = in_a0
                 ca1 = in_a1
+                mem64[stack + frame.ca2] = in_a2
                 t0 = 0
                 mem64[stack + frame.res_v] = t0
                 mem64[stack + frame.aux_s] = t0
@@ -6263,6 +6784,8 @@ end
                 if op == devt.DEV_OP_QUERY_RESET_CAPS then
                     a2 = typ.RIGHT_INSPECT
                 elseif op == devt.DEV_OP_DMABUF_IOVA then
+                    movi @a2, typ.RIGHT_DMA
+                elseif op == devt.DEV_OP_DMABUF_GET_SG then
                     movi @a2, typ.RIGHT_DMA
                 end
                 invoke core.core_handle_resolve_cur
@@ -6324,6 +6847,22 @@ end
                         goto .done
                     end
                     mem64[stack + frame.aux_s] = r0
+                elseif op == devt.DEV_OP_DMABUF_GET_SG then
+                    a0 := ca0
+                    a1 = typ.OBJ_DMABUF
+                    movi @a2, typ.RIGHT_DMA
+                    invoke core.core_handle_resolve_cur
+                    if r1 ~= err.OK then
+                        r0 = 0
+                        goto .done
+                    end
+                    a1 := r0
+                    a0 := sidx
+                    a2 := ca1
+                    a3 = mem64[stack + frame.ca2]
+                    addr_stack @a4, frame.tmp
+                    invoke dev_dmabuf_get_sg_impl
+                    goto .done
                 end
 
                 invoke dev_lock_take
@@ -6357,7 +6896,7 @@ end
                     a1 = devt.DEV_KIND_NET
                 when devt.DEV_OP_BLK_SCOPE then
                     a1 = devt.DEV_KIND_BLK
-                when devt.DEV_OP_PCI_CFG_READ, devt.DEV_OP_PCI_CFG_WRITE, devt.DEV_OP_PCI_BAR_INFO, devt.DEV_OP_PCI_MAP_BAR, devt.DEV_OP_PCI_IRQ_ACK, devt.DEV_OP_DMABUF_IOVA, devt.DEV_OP_PCI_CLAIM_RAW then
+                when devt.DEV_OP_PCI_CFG_READ, devt.DEV_OP_PCI_CFG_WRITE, devt.DEV_OP_PCI_BAR_INFO, devt.DEV_OP_PCI_MAP_BAR, devt.DEV_OP_PCI_MAP_BAR_RANGE, devt.DEV_OP_PCI_IRQ_ACK, devt.DEV_OP_DMABUF_IOVA, devt.DEV_OP_PCI_CLAIM_RAW then
                     a1 = devt.DEV_KIND_PCI_RAW
                 end
                 if a1 ~= 0 then
@@ -6622,21 +7161,24 @@ end
                         end
                     end
                 when devt.DEV_OP_PCI_CFG_READ then
-                    // ca0 = reg_off (4B-aligned < 256) -> (val32, OK)
+                    // ca0 = reg_off (4B-aligned < 4096) -> (val32, OK)
                     t0 = ca0
                     t0 &= 3
                     if t0 ~= 0 then
                         t0 = err.ERR_INVAL
                         mem64[stack + frame.res_e] = t0
-                    elseif ca0 >=u 256 then
-                        t0 = err.ERR_INVAL
-                        mem64[stack + frame.res_e] = t0
                     else
-                        a0:32 = mem32[t1 + lt.DevRec.bdf]
-                        a1 := ca0
-                        invoke pci_cfg_read32
-                        mem64[stack + frame.res_v] = r0
-                        goto .rel_ok
+                        movi @t0, 4096
+                        if ca0 >=u t0 then
+                            t0 = err.ERR_INVAL
+                            mem64[stack + frame.res_e] = t0
+                        else
+                            a0:32 = mem32[t1 + lt.DevRec.bdf]
+                            a1 := ca0
+                            invoke pci_cfg_read32
+                            mem64[stack + frame.res_v] = r0
+                            goto .rel_ok
+                        end
                     end
                 when devt.DEV_OP_PCI_CFG_WRITE then
                     // ca0 = (val32 << 32) | reg_off (mediated PCI config write)
@@ -6716,11 +7258,11 @@ end
                                     t1 = err.ERR_INVAL
                                     mem64[stack + frame.res_e] = t1
                                 else
-                                    // Round BAR size up to 4 KiB page multiple (capped at 64 MiB)
+                                    // Round BAR size up to 4 KiB page multiple (capped at 256 MiB)
                                     movi @t1, typ.PAGE_OFFSET_MASK
                                     a0 += t1
                                     a0 &= ~typ.PAGE_OFFSET_MASK
-                                    movi @t1, 0x04000000
+                                    movi @t1, 0x10000000
                                     if a0 >u t1 then
                                         t1 = err.ERR_RANGE
                                         mem64[stack + frame.res_e] = t1
@@ -6734,6 +7276,113 @@ end
                                         end
                                         mem64[t1 + 16] = a2         // vmo_flags
                                         goto .rel_ok
+                                    end
+                                end
+                            end
+                        end
+                    end
+                when devt.DEV_OP_PCI_MAP_BAR_RANGE then
+                    // ca0 = bar_idx | (flags << 8), ca1 = page-aligned off, frame.ca2 = page-aligned len
+                    a2 = ca0
+                    a2 &= 0xff                          // bar_idx (0..5)
+                    a3 = ca0
+                    a3 >>= 8                            // flags (0=UC, 1=WC_HINT)
+                    a0 = mem64[stack + frame.ca2]       // len
+                    if a2 >=u 6 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    elseif a3 >u 1 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    elseif a0 == 0 then
+                        t0 = err.ERR_INVAL
+                        mem64[stack + frame.res_e] = t0
+                    else
+                        t0 := ca1
+                        t0 |= a0
+                        t0 &= typ.PAGE_OFFSET_MASK
+                        if t0 ~= 0 then
+                            t0 = err.ERR_INVAL
+                            mem64[stack + frame.res_e] = t0
+                        else
+                            movi @t0, 0x10000000        // 256 MiB max single MMIO BAR range VmObj
+                            if a0 >u t0 then
+                                t0 = err.ERR_RANGE
+                                mem64[stack + frame.res_e] = t0
+                            else
+                                a1 := ca1
+                                a1 += a0                // end = off + len
+                                if a1 <u ca1 then
+                                    t0 = err.ERR_RANGE
+                                    mem64[stack + frame.res_e] = t0
+                                else
+                                    t0:32 = mem32[t1 + lt.DevRec.backend]
+                                    invoke pci_raw_slot
+                                    t1 := t0
+                                    t1 += PciRawRec.bar_size
+                                    a0 = mem64[t1 + a2 * 8]
+                                    if a0 == 0 then
+                                        t1 = err.ERR_NOT_FOUND
+                                        mem64[stack + frame.res_e] = t1
+                                    else
+                                        movi @t1, typ.PAGE_OFFSET_MASK
+                                        a4 := a0
+                                        a0 += t1
+                                        if a0 <u a4 then
+                                            a0 := a4
+                                        end
+                                        a0 &= ~typ.PAGE_OFFSET_MASK
+                                        if a1 >u a0 then
+                                            t1 = err.ERR_RANGE
+                                            mem64[stack + frame.res_e] = t1
+                                        else
+                                            t1 := t0
+                                            t1 += PciRawRec.bar_flags
+                                            a1:32 = mem32[t1 + a2 * 4]
+                                            a1 &= 1
+                                            if a1 ~= 0 then
+                                                t1 = err.ERR_UNSUPPORTED
+                                                mem64[stack + frame.res_e] = t1
+                                            else
+                                                t1 := t0
+                                                t1 += PciRawRec.bar_pa
+                                                a1 = mem64[t1 + a2 * 8]
+                                                a0 := a1
+                                                a0 &= typ.PAGE_OFFSET_MASK
+                                                if a1 == 0 then
+                                                    t1 = err.ERR_INVAL
+                                                    mem64[stack + frame.res_e] = t1
+                                                elseif a0 ~= 0 then
+                                                    t1 = err.ERR_INVAL
+                                                    mem64[stack + frame.res_e] = t1
+                                                else
+                                                    a0 := a1
+                                                    a0 += ca1           // map_pa = bar_pa + off
+                                                    if a0 <u a1 then
+                                                        t1 = err.ERR_RANGE
+                                                        mem64[stack + frame.res_e] = t1
+                                                    else
+                                                        t0 = mem64[stack + frame.ca2]
+                                                        a1 := a0
+                                                        a1 += t0        // map_pa + len wraparound check
+                                                        if a1 <u a0 then
+                                                            t1 = err.ERR_RANGE
+                                                            mem64[stack + frame.res_e] = t1
+                                                        else
+                                                            addr_stack @t1, frame.tmp
+                                                            mem64[t1 + 0] = a0  // map_pa
+                                                            mem64[t1 + 8] = t0  // map_len
+                                                            a2 = 0
+                                                            if a3 ~= 0 then
+                                                                a2 = mm.VMO_F_MMIO_WC
+                                                            end
+                                                            mem64[t1 + 16] = a2 // vmo_flags
+                                                            goto .rel_ok
+                                                        end
+                                                    end
+                                                end
+                                            end
+                                        end
                                     end
                                 end
                             end
@@ -6875,7 +7524,7 @@ end
                     goto .done
                 end
                 match op
-                when devt.DEV_OP_PCI_MAP_BAR then
+                when devt.DEV_OP_PCI_MAP_BAR, devt.DEV_OP_PCI_MAP_BAR_RANGE then
                     invoke core.core_cur_proc_job_idx
                     a0 := r0
                     addr_stack @t0, frame.tmp
@@ -9389,6 +10038,7 @@ end
                 a1 = devt.DEV_OP_PCI_CFG_READ
                 a2 = 0x00
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -605
@@ -9405,6 +10055,7 @@ end
                 a1 = devt.DEV_OP_PCI_CFG_READ
                 a2 = 0x01
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 t0 = err.ERR_INVAL
                 if r1 ~= t0 then
@@ -9417,6 +10068,7 @@ end
                 a1 = devt.DEV_OP_PCI_CFG_WRITE
                 movi @a2, 0xdeadbeef00000010
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 t0 = err.ERR_ACCESS
                 if r1 ~= t0 then
@@ -9434,6 +10086,7 @@ end
                     a1 = devt.DEV_OP_PCI_BAR_INFO
                     a2 := a4
                     a3 = 0
+                    a4 = 0
                     invoke dev_sys_control
                     if r1 == err.OK then
                         if r0 ~= 0 then
@@ -9441,6 +10094,7 @@ end
                             a1 = devt.DEV_OP_PCI_BAR_INFO
                             a2 = mem64[stack + frame.bar_idx]
                             a3 = 1
+                            a4 = 0
                             invoke dev_sys_control
                             if r1 == err.OK then
                                 r0 &= 1
@@ -9461,6 +10115,7 @@ end
                 a1 = devt.DEV_OP_PCI_MAP_BAR
                 a2 = mem64[stack + frame.bar_idx]
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -610
@@ -9512,6 +10167,7 @@ end
                 a1 = devt.DEV_OP_DMABUF_IOVA
                 a2 := dma_h
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -614
@@ -9533,6 +10189,7 @@ end
                 a1 = devt.DEV_OP_DMABUF_IOVA
                 a2 := dma_h
                 a3 = 1
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -617
@@ -9554,6 +10211,7 @@ end
                 a1 = devt.DEV_OP_DMABUF_IOVA
                 a2 := dma_h
                 a3 = 2
+                a4 = 0
                 invoke dev_sys_control
                 t0 = err.ERR_RANGE
                 if r1 ~= t0 then
@@ -9566,6 +10224,7 @@ end
                 a1 = devt.DEV_OP_QUERY_RESET_CAPS
                 a2 = 0
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -621
@@ -9581,6 +10240,7 @@ end
                 a1 = devt.DEV_OP_PCI_CLAIM_RAW
                 a2 = 0
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -623
@@ -9591,6 +10251,7 @@ end
                 a1 = devt.DEV_OP_PCI_IRQ_ACK
                 a2 = 0
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -624
@@ -9735,6 +10396,7 @@ end
                 a1 = devt.DEV_OP_PCI_CLAIM_RAW
                 a2 = 0
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -709
@@ -9791,6 +10453,7 @@ end
                 a1 = devt.DEV_OP_DMABUF_IOVA
                 a2 := dma_h
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -714
@@ -9812,6 +10475,7 @@ end
                 a1 = devt.DEV_OP_DMABUF_IOVA
                 a2 := dma_h
                 a3 = 1
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -717
@@ -9836,6 +10500,7 @@ end
                 a1 = devt.DEV_OP_PCI_CFG_WRITE
                 movi @a2, 0x0000040600000004
                 a3 = 0
+                a4 = 0
                 invoke dev_sys_control
                 if r1 ~= err.OK then
                     res = -720
