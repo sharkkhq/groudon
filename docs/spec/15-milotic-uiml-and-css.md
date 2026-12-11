@@ -162,7 +162,7 @@ Checked before allocation on every `.uiml` / `.css` load:
 | Tree nesting depth | `32` |
 | Compiled CSS rules per app | `1,024` |
 | Classes per node | `8` |
-| Layout passes per frame | `2` (strict `measure` → `arrange`, zero iterative reflow loops) |
+| Layout passes per frame | `2` phases (`4` linear `O(N)` sweeps: horizontal `measure_w → assign_w`, then height-for-width `measure_h → arrange_h`; `O(1)` stack, zero iterative reflow loops) |
 
 ---
 

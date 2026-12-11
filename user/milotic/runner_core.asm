@@ -2631,7 +2631,7 @@ init:
             mem64[stack + frame.e0] = t0
             t0 = 1024
             mem64[stack + frame.e1] = t0
-            t0 = 596
+            t0 = 608
             t1 := t0
             t0 = mem64[stack + frame.e1]
             t0 *= t1
@@ -4443,7 +4443,7 @@ on_scroll:
                 goto .L49
             end
             t0 := r_s0
-            t0 += 256
+            t0 += 268
             t0 += 7
             t0 = mem8[t0]
             t1 = 2
@@ -4459,7 +4459,7 @@ on_scroll:
             t0 = smem32[t0]
             mem64[stack + frame.e0] = t0
             t0 := r_s0
-            t0 += 224
+            t0 += 236
             t0 += 12
             t0 = smem32[t0]
             t1 := t0
@@ -18876,11 +18876,11 @@ end
 // @hydro-input kind=asm path=user/lib/gfx/math.asm ver=0.0.0 blake3=0e6eb8591449651450366050054bbcb2f7f1318253b3ab707e47c97e0e5b3bff
 // @hydro-input kind=asm path=user/lib/gfx/surface.asm ver=0.0.0 blake3=ba817f04828b7675fee81f91f93d0160cfb03a9ab9af9c87d66a288d0e4a2d03
 // @hydro-input kind=asm path=user/lib/grd1.asm ver=0.0.0 blake3=a29b7a3db61b14ceefbc6e1a5b6f0a19a38382acf355391cb51eb24d205a7317
-// @hydro-input kind=hydro path=user/lib/milotic/css.hydro ver=0.0.0 blake3=68be99ac292699608d0fe504adc6a54592317c7acb7ccf38da6262a593fc3e24
-// @hydro-input kind=hydro path=user/lib/milotic/layout.hydro ver=0.0.0 blake3=75a2cca484448872f27cc19ef8db56c1cee062486af47821df39a44462228928
+// @hydro-input kind=hydro path=user/lib/milotic/css.hydro ver=0.0.0 blake3=e75a5b2949d5ae3757594ca776cecfc85a563384b1ad656d8f883e5efe758520
+// @hydro-input kind=hydro path=user/lib/milotic/layout.hydro ver=0.0.0 blake3=0d4ea1902c3a858a341b18dca20cf295de918d22457ec2158b1dd5537a3785ad
 // @hydro-input kind=hydro path=user/lib/milotic/milotic.hydro ver=0.0.0 blake3=46e52fdf7a314b3ee8087c6b985997bb7d8bc50c1628070c3bf35d72897903f4
-// @hydro-input kind=hydro path=user/lib/milotic/render.hydro ver=0.0.0 blake3=d47aa6440eaf8e712db43aea599d80e2e3452f033cd3b1a1b6cd5a2c9f90b64e
-// @hydro-input kind=hydro path=user/lib/milotic/types.hydro ver=0.0.0 blake3=709f8de2c991e19a6c5294fc32318b66ab783762f2d1bb76740c8dae6522a0e2
+// @hydro-input kind=hydro path=user/lib/milotic/render.hydro ver=0.0.0 blake3=03ae25f2155c4164a35bb3e76df196dbd34f1c5f51812489cc6eb992a99a6731
+// @hydro-input kind=hydro path=user/lib/milotic/types.hydro ver=0.0.0 blake3=52e269980c3480c1188321d42fdf015e32b1d44b365d2e9b2479ccd7b4896a4a
 // @hydro-input kind=hydro path=user/lib/milotic/uiml.hydro ver=0.0.0 blake3=d4bbeae3b37ad913a3cd3f5ad76c689580fa3d4955a4707a5da00dbb37ed80d8
 // @hydro-input kind=asm path=user/vex/vector.asm ver=0.0.0 blake3=6bc4714d9961e08b85fc8934ec81744999faac86757fb0e5f4c78c02babdf5ec
 // @hydro-input kind=asm path=user/vex/vector_parse.asm ver=0.0.0 blake3=fefd0e3b81c452fee6a6383b3b9f1f4f48343eaa98bfb6c0e3fde3119446f671

@@ -4203,6 +4203,362 @@ test_wave1b_cursors_suite:
     ret
 
 // ============================================================================
+// Suite 13: 2-Phase HFW Layout (Showcase #card-dialogs/#card-vector, Deep Nesting,
+//           \n\n Empty Lines, Padded ScrollView, Grid Gap & 1.5x Retina Wrap Parity)
+// ============================================================================
+
+test_hfw_layout_suite:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 32
+
+    // ---- 13.1: Real Showcase.app view.uiml + style.css + system.css at narrow 640x520 ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 131
+    call reset_sheet_arena
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + css_file_buf]
+    mov rdx, qword [rip + css_file_len]
+    lea rcx, [rip + diag_buf]
+    call milotic.load_css
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + s_showcase_css]
+    lea rsi, [rip + ppm_buf]
+    mov edx, 65536
+    call harness.read_entire_file
+    test rax, rax
+    jle .fail
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + ppm_buf]
+    mov rdx, rax
+    lea rcx, [rip + diag_buf]
+    call milotic.append_css
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + s_showcase_uiml]
+    lea rsi, [rip + ppm_buf]
+    mov edx, 131072
+    call harness.read_entire_file
+    test rax, rax
+    jle .fail
+    mov r12, rax
+    call reset_tree_arena
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ppm_buf]
+    mov rdx, r12
+    lea rcx, [rip + diag_buf]
+    call milotic.load_uiml
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_BLUE
+    call milotic.resolve
+
+    // Narrow 640x520 window forces #card-dialogs buttons to wrap onto 2+ rows AND caption to wrap!
+    lea rdi, [rip + ui_tree]
+    mov esi, 640
+    mov edx, 520
+    mov ecx, 65536
+    lea r8, [rip + font_svc]
+    call milotic.layout
+
+    // Locate #card-dialogs, #btn-demo-menu, #btn-demo-paste, #dialog-status
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 132
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_card_dlg]
+    mov edx, 12
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax                   // #card-dialogs
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_btn_menu]
+    mov edx, 13
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r13d, eax                   // #btn-demo-menu
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_btn_paste]
+    mov edx, 14
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r14d, eax                   // #btn-demo-paste
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_dlg_stat]
+    mov edx, 13
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r15d, eax                   // #dialog-status
+
+    // Assert btn-demo-paste wrapped below btn-demo-menu (btn_paste.y > btn_menu.y)
+    mov edi, r13d
+    call node_ptr_by_id
+    mov ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    mov edi, r14d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.y], ebx
+    jle .fail
+
+    // Assert #dialog-status starts BELOW btn-demo-paste bottom (zero overlap!)
+    mov ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.h]
+    mov edi, r15d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.y], ebx
+    jle .fail
+
+    // Assert #dialog-status bottom + 13pt card inset (12pt pad + 1pt border) <= #card-dialogs bottom (ZERO clipping!)
+    mov ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.h]
+    add ebx, 13
+    mov edi, r12d
+    call node_ptr_by_id
+    mov ecx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add ecx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.h]
+    cmp ebx, ecx
+    jg .fail
+
+    // Assert #btn-demo-menu right <= #card-dialogs right - 13 (ZERO horizontal clipping!)
+    mov ecx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add ecx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.w]
+    sub ecx, 13
+    mov edi, r13d
+    call node_ptr_by_id
+    mov ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.w]
+    cmp ebx, ecx
+    jg .fail
+
+    // ---- 13.2: Switch Showcase Stack to page-icons -> verify #card-vector ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 133
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_stack]
+    mov edx, 10
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov esi, eax
+    lea rdi, [rip + ui_tree]
+    lea rdx, [rip + id_s13_pg_icons]
+    mov ecx, 10
+    call mtypes.set_text_value
+    lea rdi, [rip + ui_tree]
+    mov esi, 640
+    mov edx, 520
+    mov ecx, 65536
+    lea r8, [rip + font_svc]
+    call milotic.layout
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_card_vec]
+    mov edx, 11
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax
+    mov edi, r12d
+    call node_ptr_by_id
+    mov r13d, dword [rax + mtypes.Node.first_child]   // row
+    test r13d, r13d
+    js .fail
+    mov ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.h]
+    sub ebx, 13                                       // card inner bottom (12pt pad + 1pt border)
+    mov edi, r13d
+    call node_ptr_by_id
+    mov ecx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add ecx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.h]
+    cmp ecx, ebx
+    jg .fail
+    mov edi, dword [rax + mtypes.Node.first_child]    // vector
+    call node_ptr_by_id
+    mov edi, dword [rax + mtypes.Node.next_sibling]   // grow-col
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.w], 120
+    jl .fail
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.h], 50
+    jl .fail
+
+    // ---- 13.3: Deep Nesting (Grid -> Card -> Wrapping Label), \n\n Empty Line,
+    //            Padded ScrollView Outer content_h, Grid gap attr, Non-Inherited text-overflow,
+    //            min-width/min-height XML attr & 1.5x Retina Wrap Parity ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 134
+    call reset_sheet_arena
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + css_file_buf]
+    mov rdx, qword [rip + css_file_len]
+    lea rcx, [rip + diag_buf]
+    call milotic.load_css
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + css_s13_app]
+    mov rdx, css_s13_app_end - css_s13_app
+    lea rcx, [rip + diag_buf]
+    call milotic.append_css
+    test eax, eax
+    jnz .fail
+
+    call reset_tree_arena
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + uiml_s13]
+    mov rdx, uiml_s13_end - uiml_s13
+    lea rcx, [rip + diag_buf]
+    call milotic.load_uiml
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_BLUE
+    call milotic.resolve
+
+    // Layout at 1.5x Retina (scale_q16 = 98304)!
+    lea rdi, [rip + ui_tree]
+    mov esi, 500
+    mov edx, 400
+    mov ecx, 98304
+    lea r8, [rip + font_svc]
+    call milotic.layout
+
+    // A. Deep nested wrapping inside Grid cell: #s13-gcard must strictly contain #s13-gwrap (multi-line)!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 135
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_gcard]
+    mov edx, 9
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_gwrap]
+    mov edx, 9
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r13d, eax
+    mov edi, r13d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.h], 48
+    jl .fail
+    mov ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.h]
+    mov edi, r12d
+    call node_ptr_by_id
+    mov ecx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add ecx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.h]
+    cmp ebx, ecx
+    jg .fail
+
+    // B. Grid gap="4" attribute NOT clobbered by system.css (cell2.x - (cell1.x + cell1.w) == 4)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 136
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_g2]
+    mov edx, 6
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r14d, eax
+    mov edi, r12d
+    call node_ptr_by_id
+    mov ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add ebx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.w]
+    mov edi, r14d
+    call node_ptr_by_id
+    mov ecx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    sub ecx, ebx
+    cmp ecx, 4
+    jne .fail
+
+    // C. Non-inherited text-overflow: parent #s13-wrap-parent has text-overflow: wrap,
+    //    child button #s13-child-btn MUST still have TEXT_CLIP (0)!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 137
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_cbtn]
+    mov edx, 13
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov edi, eax
+    call node_ptr_by_id
+    cmp byte [rax + mtypes.Node.style + mtypes.ComputedStyle.text_overflow], mtypes.TEXT_CLIP
+    jne .fail
+
+    // D. Explicit \n\n empty line preservation: #s13-nl has "Line 1\n\nLine 3" -> >= 3 lines tall (>= 48pt)!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 138
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_nl]
+    mov edx, 6
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov edi, eax
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.h], 48
+    jl .fail
+
+    // E. Padded ScrollView outer border-box content_h == sum_children (120+120+10=250) + pad_y (40) = 290pt!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 139
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_sv]
+    mov edx, 6
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov edi, eax
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.content_h], 290
+    jne .fail
+
+    // F. min-width / min-height XML attributes on non-Window node (#s13-minbox min-width="95" min-height="37")
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 140
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_s13_minbox]
+    mov edx, 10
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov edi, eax
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.w], 95
+    jl .fail
+    cmp dword [rax + mtypes.Node.box_pt + mtypes.Rect.h], 37
+    jl .fail
+
+    lea rdi, [rip + t_s13_suite]
+    mov rsi, t_s13_suite_end - t_s13_suite
+    call record_pass
+    jmp .done
+.fail:
+    lea rdi, [rip + t_s13_suite]
+    mov rsi, t_s13_suite_end - t_s13_suite
+    call record_fail
+.done:
+    add rsp, 32
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+// ============================================================================
 // Entry Point
 // ============================================================================
 
@@ -4237,6 +4593,7 @@ _start:
     call test_fix2a_suite
     call test_enablers_suite
     call test_wave1b_cursors_suite
+    call test_hfw_layout_suite
 
     // Summary line
     lea rdi, [rip + s_sum_pre]
@@ -4743,6 +5100,54 @@ css_s12_bad_cur_end:
 css_s12_bad_pfx:
     byte ".x { cursor: grab-bad; }", 10
 css_s12_bad_pfx_end:
+
+t_s13_suite:     byte "13. 2-Phase HFW Layout (Showcase #card-dialogs/#card-vector, Nested Grid, \\n\\n, Padded ScrollView, 1.5x Retina)"
+t_s13_suite_end:
+
+s_showcase_uiml: byte "user/apps/showcase/view.uiml", 0
+s_showcase_css:  byte "user/apps/showcase/style.css", 0
+id_s13_card_dlg: byte "card-dialogs"
+id_s13_btn_menu: byte "btn-demo-menu"
+id_s13_btn_paste: byte "btn-demo-paste"
+id_s13_dlg_stat: byte "dialog-status"
+id_s13_stack:    byte "main-stack"
+id_s13_pg_icons: byte "page-icons"
+id_s13_card_vec: byte "card-vector"
+id_s13_gcard:    byte "s13-gcard"
+id_s13_gwrap:    byte "s13-gwrap"
+id_s13_g2:       byte "s13-g2"
+id_s13_cbtn:     byte "s13-child-btn"
+id_s13_nl:       byte "s13-nl"
+id_s13_sv:       byte "s13-sv"
+id_s13_minbox:   byte "s13-minbox"
+
+css_s13_app:
+    byte ".s13-wrap-p { text-overflow: wrap; }", 10
+    byte ".s13-sv { height: 140pt; padding: 20pt; gap: 10pt; }", 10
+    byte ".s13-item { height: 120pt; }", 10
+    byte ".s13-w { text-overflow: wrap; }", 10
+css_s13_app_end:
+
+uiml_s13:
+    byte "<window title=\"HFW Suite 13\" width=\"500\" height=\"400\">", 10
+    byte "  <grid columns=\"2\" gap=\"4\">", 10
+    byte "    <box id=\"s13-gcard\" class=\"card\">", 10
+    byte "      <label id=\"s13-gwrap\" class=\"s13-w\">Deeply nested wrapping text inside a two-column grid card at 1.5x Retina scaling must never clip its bottom line.</label>", 10
+    byte "    </box>", 10
+    byte "    <box id=\"s13-g2\" class=\"card\">", 10
+    byte "      <box id=\"s13-wrap-parent\" class=\"s13-wrap-p\">", 10
+    byte "        <button id=\"s13-child-btn\">OK</button>", 10
+    byte "      </box>", 10
+    byte "      <label id=\"s13-nl\" class=\"s13-w\">Line 1", 10, 10, "Line 3</label>", 10
+    byte "      <box id=\"s13-minbox\" min-width=\"95\" min-height=\"37\"/>", 10
+    byte "    </box>", 10
+    byte "  </grid>", 10
+    byte "  <scroll-view id=\"s13-sv\" class=\"s13-sv\">", 10
+    byte "    <box class=\"s13-item\"/>", 10
+    byte "    <box class=\"s13-item\"/>", 10
+    byte "  </scroll-view>", 10
+    byte "</window>", 10
+uiml_s13_end:
 
 align 4096
 text_end:

@@ -114,7 +114,6 @@ box {
 
 grid {
     display: grid;
-    gap: 12pt;
 }
 
 split-pane {
@@ -202,6 +201,7 @@ header-bar > label {
     font-size: 13pt;
     font-weight: semibold;
     text-align: center;
+    text-overflow: ellipsis;
 }
 
 header-bar:backdrop > label {
