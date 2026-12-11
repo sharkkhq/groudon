@@ -642,10 +642,11 @@ region text
                     goto .done
                 end
 
-                // 6. "DMAR" (Intel VT-d: 48B header + remapping structures; Type 0 DRHD reg base at +8)
+                // 6. "DMAR" (Intel VT-d: 48B header + remapping structures; Type 0 DRHD: flags at +4, reg base at +8)
                 movi @t0, 0x52414d44
                 if a0:32 == t0:32 then
                     if tlen >=u 48 then
+                        a0 = 0                          // picked_all = 0 (prefer DRHD with INCLUDE_PCI_ALL flag bit 0)
                         a1 = 48
                         while a1 <u tlen do
                             t0 = tlen
@@ -667,9 +668,19 @@ region text
                                 if a4 >=u 16 then
                                     a5 = mem64[a2 + 8]  // DRHD Register Base Address
                                     if a5 ~= 0 then
+                                        t1 = mem8[a2 + 4]   // DRHD flags (bit 0 = INCLUDE_PCI_ALL)
+                                        t1 &= 1
                                         t0 = mem64[pinfo + pt.PlatformInfo.iommu_base]
                                         if t0 == 0 then
                                             mem64[pinfo + pt.PlatformInfo.iommu_base] = a5
+                                            if t1 ~= 0 then
+                                                a0 = 1
+                                            end
+                                        elseif t1 ~= 0 then
+                                            if a0 == 0 then
+                                                mem64[pinfo + pt.PlatformInfo.iommu_base] = a5
+                                                a0 = 1
+                                            end
                                         end
                                         t0:32 = mem32[pinfo + pt.PlatformInfo.iommu_count]
                                         t0:32 += 1

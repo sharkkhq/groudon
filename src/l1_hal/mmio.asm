@@ -379,4 +379,57 @@ region text
             end
             ret
         end
+
+    // cache_clean_range(arg0=va, arg1=len) — clean CPU cache lines covering [va, va+len) to memory/PoC
+    // x86_64: clflush loop over [va & ~63 .. va + len) bracketed by mfence (non-coherent VT-d ECAP.C==0)
+    // aarch64: CTR_EL0.DminLine stride dc cvac loop + dsb sy
+    align 4
+    contract cache_clean_range
+        inputs    abi.arg0, abi.arg1
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    cache_clean_range:
+        do
+            if_arch x86
+                test rsi, rsi
+                jz .x64_cc_ret
+                lea r10, [rdi + rsi]                    // end_va = va + len
+                cmp r10, rdi
+                jbe .x64_cc_ret                         // overflow guard
+                and rdi, -64                            // align start down to 64-byte cache line
+                mfence
+            .x64_cc_loop:
+                cmp rdi, r10
+                jae .x64_cc_done
+                clflush [rdi]
+                add rdi, 64
+                jnc .x64_cc_loop
+            .x64_cc_done:
+                mfence
+            .x64_cc_ret:
+            elseif_arch aarch64
+                cbz x1, .a64_cc_ret
+                adds x10, x0, x1                        // end_va = va + len
+                b.cs .a64_cc_ret                        // overflow guard
+                mrs x1, ctr_el0
+                ubfx x1, x1, 16, 4                      // CTR_EL0.DminLine [19:16]
+                mov x9, 4
+                lsl x9, x9, x1                          // dline = 4 << DminLine
+                sub x1, x9, 1                           // dline - 1
+                bic x0, x0, x1                          // align start down to dline
+            .a64_cc_loop:
+                cmp x0, x10
+                b.hs .a64_cc_done
+                dc cvac, x0
+                adds x0, x0, x9
+                b.cc .a64_cc_loop
+            .a64_cc_done:
+                dsb sy
+            .a64_cc_ret:
+            end
+            ret
+        end
 end

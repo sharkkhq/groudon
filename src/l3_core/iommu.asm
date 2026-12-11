@@ -5,6 +5,7 @@
 
 import "std/mem.asm" as mem
 import "std/atomic.asm" as atom
+import "std/ds/freelist.asm" as fl
 import "l0/errors.asm" as err
 import "l0/types.asm" as typ
 import "l0/lock_types.asm" as lt
@@ -20,7 +21,8 @@ IOMMU_NONE          = 0
 IOMMU_KIND_VTD      = 1
 IOMMU_KIND_SMMUV3   = 2
 
-IOMMU_MAX_DOMAINS   = 16                    // domain IDs 1..16 (0 reserved/invalid)
+IOMMU_MAX_DOMAINS   = 64                    // domain IDs 1..64 (0 reserved/invalid)
+IOMMU_MAX_EXTENTS   = 64                    // 64 coalescing extents per domain (64 * 16 B = 1 KiB/domain)
 IOMMU_IOVA_BASE     = 0x10000000            // 256 MiB: deliberately non-identity IOVA start
 IOMMU_IOVA_MAX      = 0x7000000000          // 448 GiB (< 512 GiB: fits both 39-bit 3-level & 48-bit 4-level!)
 
@@ -89,18 +91,20 @@ SMMU_CMD_TLBI_ASID  = 0x11
 SMMU_CMD_TLBI_VA    = 0x12
 SMMU_CMD_SYNC       = 0x46
 
-// ---- Per-Domain Isolation Descriptor (48 bytes) ----
+// ---- Per-Domain Isolation Descriptor (72 bytes) ----
 struct IommuDomain, layout=c
-    in_use:       u32                       // +0x00 1 if allocated
-    domain_id:    u32                       // +0x04 hardware DID / ASID (1..16)
-    bdf:          u32                       // +0x08 attached PCIe BDF (bus<<8)|(dev<<3)|func
-    pad0:         u32                       // +0x0C
-    root_pt_pa:   u64                       // +0x10 4 KiB physical root PT (VT-d SLPT / SMMUv3 S1 L0)
-    next_iova:    u64                       // +0x18 monotonic IOVA allocator (>= IOMMU_IOVA_BASE)
-    mapped_pages: u64                       // +0x20 count of mapped 4 KiB pages
-    pt_pages:     u64                       // +0x28 count of allocated PT pages (including root)
+    in_use:        u32                      // +0x00 1 if allocated
+    domain_id:     u32                      // +0x04 hardware DID / ASID (1..64)
+    bdf:           u32                      // +0x08 attached PCIe BDF (bus<<8)|(dev<<3)|func
+    pending_count: u32                      // +0x0C count of coalesced pending-free IOVA extents
+    root_pt_pa:    u64                      // +0x10 4 KiB physical root PT (VT-d SLPT / SMMUv3 S1 L0)
+    mapped_pages:  u64                      // +0x18 count of mapped 4 KiB pages
+    pt_pages:      u64                      // +0x20 count of allocated PT pages (including root)
+    iova_fl:       u8[fl.FreeList.SIZE]     // +0x28 per-domain coalescing IOVA FreeList (32 B)
 end
-assert IommuDomain.SIZE == 48
+assert IommuDomain.SIZE == 72
+assert IommuDomain.pending_count == 12
+assert IommuDomain.iova_fl == 40
 
 region rodata
     str_vtd_ok:     byte "[IOMMU] Intel VT-d active base=", 0
@@ -128,7 +132,7 @@ region bss, nobits, align=64
     vtd_nfr:            reserve u32
     vtd_aw:             reserve u32
     vtd_levels:         reserve u32
-    vtd_pad:            reserve u32
+    vtd_coherent:       reserve u32         // ECAP.C (bit 0): 1 = coherent page-table walk, 0 = clflush required
     vtd_root_tbl_pa:    reserve u64
     vtd_pt_ctx_pa:      reserve u64
 
@@ -150,17 +154,20 @@ region bss, nobits, align=64
     smmu_cmdq_wrap:     reserve u32         // (1 << (cmdq_log2 + 1)) - 1
     smmu_cmdq_mask:     reserve u32         // (1 << cmdq_log2) - 1
     smmu_evq_wrap:      reserve u32         // (1 << (eventq_log2 + 1)) - 1
+    smmu_fault_total:   reserve u64         // cumulative drained Event Queue + GERROR count
 
     // Serialized PT-tree walk scratchpad (protected by iommu_lock; keeps destroy stack <= 208 B!)
     iommu_walk_pa:      reserve u64[4]
     iommu_walk_idx:     reserve u32[4]
 
-    // Isolated hardware domains (1..IOMMU_MAX_DOMAINS)
+    // Isolated hardware domains (1..IOMMU_MAX_DOMAINS) + per-domain coalescing IOVA FreeList & pending extents
     iommu_domains:      reserve u8[IOMMU_MAX_DOMAINS * IommuDomain.SIZE]
+    iommu_extents:      reserve u8[IOMMU_MAX_DOMAINS * IOMMU_MAX_EXTENTS * fl.Extent.SIZE]
+    iommu_pending:      reserve u8[IOMMU_MAX_DOMAINS * IOMMU_MAX_EXTENTS * fl.Extent.SIZE]
 end
 
 region text
-    // iommu_domain_slot(t0=dom_id [1..16]) -> t0=IommuDomain* (0 if out of range)
+    // iommu_domain_slot(t0=dom_id [1..64]) -> t0=IommuDomain* (0 if out of range)
     align 4
     contract iommu_domain_slot
         inputs    abi.t0
@@ -185,6 +192,291 @@ region text
             t0 *= t1
             addr @t1, iommu_domains
             t0 += t1
+            ret
+        end
+
+    // iommu_domain_extents(t0=dom_id [1..64]) -> t0=Extent* (0 if out of range)
+    align 4
+    contract iommu_domain_extents
+        inputs    abi.t0
+        outputs   abi.t0
+        clobbers  abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    iommu_domain_extents:
+        do
+            let t0 @ abi.t0, t1 @ abi.t1
+            if t0 == 0 then
+                t0 = 0
+                ret
+            end
+            if t0 >u IOMMU_MAX_DOMAINS then
+                t0 = 0
+                ret
+            end
+            t0 -= 1
+            t0 <<= 10                       // IOMMU_MAX_EXTENTS(64) * Extent.SIZE(16) = 1024
+            addr @t1, iommu_extents
+            t0 += t1
+            ret
+        end
+
+    // iommu_domain_pending(t0=dom_id [1..64]) -> t0=Extent* (0 if out of range)
+    align 4
+    contract iommu_domain_pending
+        inputs    abi.t0
+        outputs   abi.t0
+        clobbers  abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    iommu_domain_pending:
+        do
+            let t0 @ abi.t0, t1 @ abi.t1
+            if t0 == 0 then
+                t0 = 0
+                ret
+            end
+            if t0 >u IOMMU_MAX_DOMAINS then
+                t0 = 0
+                ret
+            end
+            t0 -= 1
+            t0 <<= 10                       // IOMMU_MAX_EXTENTS(64) * Extent.SIZE(16) = 1024
+            addr @t1, iommu_pending
+            t0 += t1
+            ret
+        end
+
+    // iommu_sync_table_range(arg0=va, arg1=len) — ensures hardware IOMMU walker sees table writes
+    // x86_64: clflush+mfence via mmio.cache_clean_range when ECAP.C==0 (non-coherent), else mfence
+    // aarch64: dc cvac + dsb sy via mmio.cache_clean_range
+    align 4
+    contract iommu_sync_table_range
+        inputs    abi.arg0, abi.arg1
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.t0, abi.t1, flags
+        stack_max 16
+        stack_net 0
+    end
+    iommu_sync_table_range:
+if_arch x86
+        do
+            let t0 @ abi.t0
+            frame save abi.lr, align 16
+                addr @t0, vtd_coherent
+                t0:32 = mem32[t0]
+                if t0:32 == 0 then
+                    invoke mmio.cache_clean_range
+                else
+                    invoke mmio.mb
+                end
+            end
+            ret
+        end
+elseif_arch aarch64
+        do
+            frame save abi.lr, align 16
+                invoke mmio.cache_clean_range
+            end
+            ret
+        end
+end
+
+    // iommu_fl_free_locked(arg0=fl_ptr, arg1=base, arg2=size) -> ret0=ok(1/0)
+    // Wraps std/ds/freelist.free while preserving extra aapcs64 volatile regs outside standard kernel clobbers.
+    align 4
+    contract iommu_fl_free_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 160
+        stack_net 0
+    end
+    iommu_fl_free_locked:
+if_arch x86
+        do
+            frame save abi.lr, align 16
+                invoke fl.free
+            end
+            ret
+        end
+elseif_arch aarch64
+        sub sp, sp, 96
+        stp x30, x6,  [sp, 0]
+        stp x7,  x8,  [sp, 16]
+        stp x11, x12, [sp, 32]
+        stp x13, x14, [sp, 48]
+        stp x15, x16, [sp, 64]
+        str x17,      [sp, 80]
+        bl fl.free
+        ldr x17,      [sp, 80]
+        ldp x15, x16, [sp, 64]
+        ldp x13, x14, [sp, 48]
+        ldp x11, x12, [sp, 32]
+        ldp x7,  x8,  [sp, 16]
+        ldp x30, x6,  [sp, 0]
+        add sp, sp, 96
+        ret
+end
+
+    // iommu_fl_alloc_locked(arg0=fl_ptr, arg1=size, arg2=align, arg3=max_addr) -> (ret0=base, ret1=ok)
+    // Wraps std/ds/freelist.alloc while preserving extra aapcs64 volatile regs outside standard kernel clobbers.
+    align 4
+    contract iommu_fl_alloc_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 192
+        stack_net 0
+    end
+    iommu_fl_alloc_locked:
+if_arch x86
+        do
+            frame save abi.lr, align 16
+                invoke fl.alloc
+            end
+            ret
+        end
+elseif_arch aarch64
+        sub sp, sp, 96
+        stp x30, x6,  [sp, 0]
+        stp x7,  x8,  [sp, 16]
+        stp x11, x12, [sp, 32]
+        stp x13, x14, [sp, 48]
+        stp x15, x16, [sp, 64]
+        str x17,      [sp, 80]
+        bl fl.alloc
+        ldr x17,      [sp, 80]
+        ldp x15, x16, [sp, 64]
+        ldp x13, x14, [sp, 48]
+        ldp x11, x12, [sp, 32]
+        ldp x7,  x8,  [sp, 16]
+        ldp x30, x6,  [sp, 0]
+        add sp, sp, 96
+        ret
+end
+
+    // iommu_pending_push_locked(arg0=drec, arg1=base, arg2=size) — coalesces freed IOVA into pending buffer
+    // Keeps iommu_domain_unmap within 144 B / narrow clobbers on both x86_64 and aarch64.
+    align 4
+    contract iommu_pending_push_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.t0, abi.t1, flags
+        stack_max 48
+        stack_net 0
+    end
+    iommu_pending_push_locked:
+        do
+            let drec @ abi.arg0, base @ abi.arg1, size @ abi.arg2, end_a @ abi.arg3
+            let arr @ abi.s0, cnt @ abi.s1, idx @ abi.s2, ep @ abi.s3
+            let t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                if size == 0 then
+                    goto .done
+                end
+                end_a = base
+                end_a += size
+                if end_a <=u base then
+                    goto .done
+                end
+                t0:32 = mem32[drec + IommuDomain.domain_id]
+                invoke iommu_domain_pending
+                if t0 == 0 then
+                    goto .done
+                end
+                arr := t0
+                cnt:32 = mem32[drec + IommuDomain.pending_count]
+
+                // Try to coalesce with an existing pending extent (left-adjacent or right-adjacent)
+                idx = 0
+                while idx <u cnt do
+                    ep = idx
+                    ep <<= 4
+                    ep += arr
+                    t0 = mem64[ep + fl.Extent.base]
+                    t1 = mem64[ep + fl.Extent.size]
+                    t0 += t1
+                    if t0 == base then
+                        // Extend entry rightward: [ep.base, ep.size + size)
+                        t1 += size
+                        mem64[ep + fl.Extent.size] = t1
+                        goto .done
+                    end
+                    t0 = mem64[ep + fl.Extent.base]
+                    if end_a == t0 then
+                        // Extend entry leftward: [base, ep.size + size)
+                        t1 += size
+                        mem64[ep + fl.Extent.base] = base
+                        mem64[ep + fl.Extent.size] = t1
+                        goto .done
+                    end
+                    idx += 1
+                end
+
+                // Append new pending extent if space remains
+                if cnt <u IOMMU_MAX_EXTENTS then
+                    ep = cnt
+                    ep <<= 4
+                    ep += arr
+                    mem64[ep + fl.Extent.base] = base
+                    mem64[ep + fl.Extent.size] = size
+                    cnt += 1
+                    mem32[drec + IommuDomain.pending_count] = cnt:32
+                end
+            .done:
+            end
+            ret
+        end
+
+    // iommu_drain_pending_locked(arg0=drec) — flushes all pending-free IOVA extents into drec.iova_fl via fl.free
+    align 4
+    contract iommu_drain_pending_locked
+        inputs    abi.arg0
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 208
+        stack_net 0
+    end
+    iommu_drain_pending_locked:
+        do
+            let in_drec @ abi.arg0
+            let drec @ abi.s0, arr @ abi.s1, cnt @ abi.s2, idx @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, t0 @ abi.t0
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                drec = in_drec
+                cnt:32 = mem32[drec + IommuDomain.pending_count]
+                if cnt == 0 then
+                    goto .done
+                end
+                t0:32 = mem32[drec + IommuDomain.domain_id]
+                invoke iommu_domain_pending
+                if t0 == 0 then
+                    t0 = 0
+                    mem32[drec + IommuDomain.pending_count] = t0:32
+                    goto .done
+                end
+                arr := t0
+                idx = 0
+                while idx <u cnt do
+                    t0 = idx
+                    t0 <<= 4
+                    t0 += arr
+                    a0 = drec
+                    a0 += IommuDomain.iova_fl
+                    a1 = mem64[t0 + fl.Extent.base]
+                    a2 = mem64[t0 + fl.Extent.size]
+                    invoke iommu_fl_free_locked
+                    idx += 1
+                end
+                t0 = 0
+                mem32[drec + IommuDomain.pending_count] = t0:32
+            .done:
+            end
             ret
         end
 
@@ -378,6 +670,31 @@ if_arch x86
             ret
         end
 
+    // iommu_hw_write_leaf_noflush_locked(arg0=leaf_va, arg1=pa, arg2=prot_rw) — writes VT-d leaf PTE + cache clean (no IOTLB flush)
+    align 4
+    contract iommu_hw_write_leaf_noflush_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.t0, abi.t1, flags
+        stack_max 32
+        stack_net 0
+    end
+    iommu_hw_write_leaf_noflush_locked:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
+            let t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, align 16
+                t0 = a1                             // pa
+                t1 = a2
+                t1 &= 3                             // bit0=R, bit1=W
+                t0 |= t1
+                mem64[a0] = t0
+                a1 = 8
+                invoke iommu_sync_table_range
+            end
+            ret
+        end
+
     // iommu_hw_write_leaf_locked(arg0=dom_id, arg1=iova, arg2=leaf_va, arg3=pa, arg4=prot_rw)
     align 4
     contract iommu_hw_write_leaf_locked
@@ -391,18 +708,12 @@ if_arch x86
         do
             let dom @ abi.s0
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
-            let t0 @ abi.t0, t1 @ abi.t1
             frame save abi.lr, abi.s0, align 16
                 dom = a0
-                t0 = a3                             // pa
-                t1 = a4
-                t1 &= 3                             // bit0=R, bit1=W
-                t0 |= t1
-                mem64[a2] = t0
                 a0 := a2
-                a1 = 8
-                a2 = 1
-                invoke mmio.dma_cache_sync
+                a1 := a3
+                a2 := a4
+                invoke iommu_hw_write_leaf_noflush_locked
                 a0 := dom
                 invoke iommu_hw_flush_dom_locked
             end
@@ -465,6 +776,12 @@ if_arch x86
                 ecap := r0
                 addr @t0, vtd_ecap
                 mem64[t0] = ecap
+
+                // Record ECAP.C (bit 0: Page-walk Coherency; 0 = non-coherent -> clflush required on table writes)
+                t0 = ecap
+                t0 &= 1
+                addr @t1, vtd_coherent
+                mem32[t1] = t0:32
 
                 // Require ECAP.PT (bit 6: Pass-Through) so kernel-owned PCI devices bypass cleanly
                 t0 = ecap
@@ -595,7 +912,22 @@ if_arch x86
                     a0 += 16
                     i += 1
                 end
-                invoke mmio.mb
+                // Clean Root & Context Tables to memory for non-coherent VT-d (ECAP.C==0) + full barrier
+                movi @t0, typ.RUBY_HHDM_BASE
+                a0 = mem64[stack + frame.pt_pa]
+                a0 += t0
+                a1 = typ.PAGE_SIZE
+                invoke iommu_sync_table_range
+                movi @t0, typ.RUBY_HHDM_BASE
+                a0 = mem64[stack + frame.b0_pa]
+                a0 += t0
+                a1 = typ.PAGE_SIZE
+                invoke iommu_sync_table_range
+                movi @t0, typ.RUBY_HHDM_BASE
+                a0 = mem64[stack + frame.rt_pa]
+                a0 += t0
+                a1 = typ.PAGE_SIZE
+                invoke iommu_sync_table_range
 
                 // 4. Write RTADDR_REG = root_tbl_pa, assert GCMD_SRTP, poll GSTS_RTPS
                 a0 = base
@@ -751,6 +1083,11 @@ if_arch x86
                     a1 += t0
                     a2 = typ.PAGE_SIZE
                     invoke mem.copy
+                    movi @t0, typ.RUBY_HHDM_BASE
+                    a0 := ctx_pa
+                    a0 += t0
+                    a1 = typ.PAGE_SIZE
+                    invoke iommu_sync_table_range
                     // Update Root Entry[bus] to private Context Table
                     a1 = bdf
                     a1 >>= 8
@@ -763,6 +1100,10 @@ if_arch x86
                     t1 = ctx_pa
                     t1 |= 1
                     mem64[t0 + a1] = t1
+                    a0 = t0
+                    a0 += a1
+                    a1 = 16
+                    invoke iommu_sync_table_range
                 end
 
                 // Write isolated Context Entry[devfn]: T=0b00, P=1, SLPTPTR=rpa, DID=dom_id, AW=vtd_aw
@@ -782,7 +1123,9 @@ if_arch x86
                 a1 |= t1                            // AW [2:0]
                 mem64[a2 + 0] = a0
                 mem64[a2 + 8] = a1
-                invoke mmio.mb
+                a0 := a2
+                a1 = 16
+                invoke iommu_sync_table_range
                 invoke vtd_flush_context_global
                 a0 := dom_id
                 invoke iommu_hw_flush_dom_locked
@@ -834,7 +1177,9 @@ if_arch x86
                         t1 = 0
                         mem64[a2 + 0] = t1
                         mem64[a2 + 8] = t1
-                        invoke mmio.mb
+                        a0 := a2
+                        a1 = 16
+                        invoke iommu_sync_table_range
                     end
                 end
                 invoke vtd_flush_context_global
@@ -849,7 +1194,7 @@ if_arch x86
     contract iommu_hw_fault_count
         inputs    none
         outputs   abi.ret0
-        clobbers  abi.arg0, abi.ret0, abi.t0, abi.t1, flags
+        clobbers  abi.arg0, abi.arg1, abi.ret0, abi.t0, abi.t1, flags
         stack_max 64
         stack_net 0
     end
@@ -1052,6 +1397,34 @@ elseif_arch aarch64
             ret
         end
 
+    // iommu_hw_write_leaf_noflush_locked(arg0=leaf_va, arg1=pa, arg2=prot_rw) — writes SMMUv3 Stage-1 leaf PTE + cache clean (no TLBI)
+    align 4
+    contract iommu_hw_write_leaf_noflush_locked
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   none
+        clobbers  abi.arg0, abi.arg1, abi.t0, abi.t1, flags
+        stack_max 32
+        stack_net 0
+    end
+    iommu_hw_write_leaf_noflush_locked:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
+            let t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, align 16
+                movi @t0, SMMU_PTE_BASE
+                t0 |= a1                            // pa
+                t1 = a2
+                t1 &= IOMMU_PROT_WRITE
+                if t1 == 0 then
+                    t0 |= SMMU_PTE_AP_RO            // Read-Only if WRITE not requested
+                end
+                mem64[a0] = t0
+                a1 = 8
+                invoke iommu_sync_table_range
+            end
+            ret
+        end
+
     // iommu_hw_write_leaf_locked(arg0=dom_id, arg1=iova, arg2=leaf_va, arg3=pa, arg4=prot_rw)
     align 4
     contract iommu_hw_write_leaf_locked
@@ -1065,22 +1438,13 @@ elseif_arch aarch64
         do
             let dom @ abi.s0, iova @ abi.s1
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
-            let t0 @ abi.t0, t1 @ abi.t1
             frame save abi.lr, abi.s0, abi.s1, align 16
                 dom = a0
                 iova = a1
-                movi @t0, SMMU_PTE_BASE
-                t0 |= a3                            // pa
-                t1 = a4
-                t1 &= IOMMU_PROT_WRITE
-                if t1 == 0 then
-                    t0 |= SMMU_PTE_AP_RO            // Read-Only if WRITE not requested
-                end
-                mem64[a2] = t0
                 a0 := a2
-                a1 = 8
-                a2 = 1
-                invoke mmio.dma_cache_sync
+                a1 := a3
+                a2 := a4
+                invoke iommu_hw_write_leaf_noflush_locked
                 a0 := dom
                 a1 := iova
                 invoke iommu_hw_flush_va_locked
@@ -1866,18 +2230,20 @@ elseif_arch aarch64
         end
 
     // iommu_hw_fault_count() -> ret0=u64
+    // Drains SMMUv3 Event Queue (advancing EVENTQ_CONS + OVACKFLG) and acknowledges GERROR mismatches via GERRORN
+    // so the Event Queue and Global Error logic never stall permanently.
     align 4
     contract iommu_hw_fault_count
         inputs    none
         outputs   abi.ret0
-        clobbers  abi.arg0, abi.ret0, abi.t0, abi.t1, flags
+        clobbers  abi.arg0, abi.arg1, abi.ret0, abi.t0, abi.t1, flags
         stack_max 64
         stack_net 0
     end
     iommu_hw_fault_count:
         do
             let base @ abi.s0, cnt @ abi.s1, pval @ abi.s2, cval @ abi.s3
-            let a0 @ abi.arg0, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            let a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
                 cnt = 0
                 addr @t0, iommu_mmio_va
@@ -1885,6 +2251,7 @@ elseif_arch aarch64
                 if base == 0 then
                     goto .done
                 end
+                // 1. Drain Event Queue: count unread events + OVFLG overflow and advance EVENTQ_CONS cleanly
                 a0 = base
                 a0 += SMMU_EVENTQ_PROD
                 invoke mmio.mmio_read32
@@ -1895,10 +2262,29 @@ elseif_arch aarch64
                 cval := r0
                 addr @t0, smmu_evq_wrap
                 t1:32 = mem32[t0]
-                pval -= cval
-                pval &= t1
-                cnt := pval
+                t0 = pval
+                t0 -= cval
+                t0 &= t1
+                movi @a0, 0x80000000                // OVFLG (bit 31) mask
+                a1 = pval
+                a1 ^= cval
+                a1 &= a0                            // OVFLG (bit 31) mismatch?
+                if t0 ~= 0 then
+                    cnt += t0
+                elseif a1 ~= 0 then
+                    cnt += 1
+                end
+                if cnt ~= 0 then
+                    // Advance EVENTQ_CONS to PROD (preserving wrap + OVACKFLG bit 31)
+                    a1 = t1
+                    a1 |= a0
+                    a1 &= pval
+                    a0 = base
+                    a0 += SMMU_EVENTQ_CONS
+                    invoke mmio.mmio_write32
+                end
 
+                // 2. Check GERROR ^ GERRORN and acknowledge active global errors via GERRORN = GERROR
                 a0 = base
                 a0 += SMMU_GERROR
                 invoke mmio.mmio_read32
@@ -1906,10 +2292,24 @@ elseif_arch aarch64
                 a0 = base
                 a0 += SMMU_GERRORN
                 invoke mmio.mmio_read32
-                pval ^= r0
-                if pval ~= 0 then
+                t0 = pval
+                t0 ^= r0
+                if t0 ~= 0 then
                     cnt += 1
+                    a0 = base
+                    a0 += SMMU_GERRORN
+                    a1 := pval
+                    invoke mmio.mmio_write32
                 end
+
+                // Accumulate drained faults so cumulative fault telemetry is never lost after drain
+                addr @t0, smmu_fault_total
+                t1 = mem64[t0]
+                if cnt ~= 0 then
+                    t1 += cnt
+                    mem64[t0] = t1
+                end
+                cnt := t1
             .done:
                 r0 := cnt
             end
@@ -2016,8 +2416,7 @@ end
                 a0 := rpa
                 a0 += t0
                 a1 = typ.PAGE_SIZE
-                a2 = 1
-                invoke mmio.dma_cache_sync
+                invoke iommu_sync_table_range
 
                 // Attach BDF to isolated domain in hardware
                 a0 := dom_id
@@ -2033,18 +2432,32 @@ end
                     goto .rel
                 end
 
-                // Publish IommuDomain record
+                // Publish IommuDomain record & initialize per-domain coalescing IOVA FreeList [IOMMU_IOVA_BASE .. IOMMU_IOVA_MAX)
                 t0 = 1
                 mem32[drec + IommuDomain.in_use] = t0:32
                 mem32[drec + IommuDomain.domain_id] = dom_id:32
                 mem32[drec + IommuDomain.bdf] = bdf:32
-                mem64[drec + IommuDomain.root_pt_pa] = rpa
-                movi @t0, IOMMU_IOVA_BASE
-                mem64[drec + IommuDomain.next_iova] = t0
                 t0 = 0
+                mem32[drec + IommuDomain.pending_count] = t0:32
+                mem64[drec + IommuDomain.root_pt_pa] = rpa
                 mem64[drec + IommuDomain.mapped_pages] = t0
                 t0 = 1
                 mem64[drec + IommuDomain.pt_pages] = t0
+
+                t0 := dom_id
+                invoke iommu_domain_extents
+                a0 = drec
+                a0 += IommuDomain.iova_fl
+                a1 := t0
+                a2 = IOMMU_MAX_EXTENTS
+                invoke fl.init
+
+                a0 = drec
+                a0 += IommuDomain.iova_fl
+                movi @a1, IOMMU_IOVA_BASE
+                movi @a2, IOMMU_IOVA_MAX - IOMMU_IOVA_BASE
+                invoke iommu_fl_free_locked
+
                 t0 = err.OK
                 mem64[stack + frame.err_s] = t0
 
@@ -2061,20 +2474,21 @@ end
         end
 
     // iommu_domain_alloc_iova(arg0=dom_id, arg1=page_count, cpu) -> (ret0=base_iova, ret1=err)
-    // Allocates a contiguous non-identity IOVA range (>= 0x1000_0000) within dom_id.
+    // Allocates a page-aligned contiguous non-identity IOVA range (>= 0x1000_0000) via per-domain FreeList.
     align 4
     contract iommu_domain_alloc_iova
         inputs    abi.arg0, abi.arg1, cpu
         outputs   abi.ret0, abi.ret1
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 112
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 256
         stack_net 0
     end
     iommu_domain_alloc_iova:
         do
             let in_dom @ abi.arg0, in_np @ abi.arg1
             let dom_id @ abi.s0, np @ abi.s1, saved @ abi.s2, base_v @ abi.s3, err_v @ abi.s4
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
                 dom_id = in_dom
@@ -2107,22 +2521,23 @@ end
                     goto .rel
                 end
 
-                a0 = mem64[t0 + IommuDomain.next_iova]
+                // Drain any pending coalesced unmaps into FreeList before allocating
+                dom_id := t0                        // reuse s0 to hold drec
+                a0 := dom_id
+                invoke iommu_drain_pending_locked
+
+                a0 = dom_id
+                a0 += IommuDomain.iova_fl
                 a1 = np
                 a1 <<= typ.PAGE_SHIFT
-                a2 = a0
-                a2 += a1
-                if a2 <u a0 then
+                a2 = typ.PAGE_SIZE
+                movi @a3, IOMMU_IOVA_MAX
+                invoke iommu_fl_alloc_locked
+                if r1 == 0 then
                     err_v = err.ERR_OOM
                     goto .rel
                 end
-                movi @t1, IOMMU_IOVA_MAX
-                if a2 >u t1 then
-                    err_v = err.ERR_OOM
-                    goto .rel
-                end
-                mem64[t0 + IommuDomain.next_iova] = a2
-                base_v := a0
+                base_v := r0
                 err_v = err.OK
 
             .rel:
@@ -2137,6 +2552,98 @@ end
             ret
         end
 
+    // iommu_domain_free_iova(arg0=dom_id, arg1=base_iova, arg2=page_count, cpu) -> ret0=err
+    // Returns a page-aligned contiguous IOVA range back to dom_id's coalescing FreeList.
+    align 4
+    contract iommu_domain_free_iova
+        inputs    abi.arg0, abi.arg1, abi.arg2, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 256
+        stack_net 0
+    end
+    iommu_domain_free_iova:
+        do
+            let in_dom @ abi.arg0, in_iova @ abi.arg1, in_np @ abi.arg2
+            let dom_id @ abi.s0, iova @ abi.s1, nbytes @ abi.s2, saved @ abi.s3, res @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
+                dom_id = in_dom
+                iova = in_iova
+                res = err.ERR_INVAL
+
+                if in_np == 0 then
+                    goto .done
+                end
+                movi @t0, 0x100000
+                if in_np >u t0 then
+                    res = err.ERR_RANGE
+                    goto .done
+                end
+                t0 = iova
+                t0 &= typ.PAGE_OFFSET_MASK
+                if t0 ~= 0 then
+                    goto .done
+                end
+                movi @t0, IOMMU_IOVA_BASE
+                if iova <u t0 then
+                    res = err.ERR_RANGE
+                    goto .done
+                end
+                nbytes = in_np
+                nbytes <<= typ.PAGE_SHIFT
+                t0 = iova
+                t0 += nbytes
+                if t0 <=u iova then
+                    res = err.ERR_RANGE
+                    goto .done
+                end
+                movi @t1, IOMMU_IOVA_MAX
+                if t0 >u t1 then
+                    res = err.ERR_RANGE
+                    goto .done
+                end
+
+                addr @a0, iommu_lock
+                a1 = lt.LOCK_RANK_VMOBJ
+                invoke lck.lock_take
+                saved := r0
+
+                t0 := dom_id
+                invoke iommu_domain_slot
+                if t0 == 0 then
+                    res = err.ERR_INVAL
+                    goto .rel
+                end
+                t1:32 = mem32[t0 + IommuDomain.in_use]
+                if t1:32 == 0 then
+                    res = err.ERR_NOT_FOUND
+                    goto .rel
+                end
+
+                dom_id := t0                        // reuse s0 to hold drec
+                a0 := dom_id
+                invoke iommu_drain_pending_locked
+
+                a0 = dom_id
+                a0 += IommuDomain.iova_fl
+                a1 := iova
+                a2 := nbytes
+                invoke iommu_fl_free_locked
+                res = err.OK
+
+            .rel:
+                addr @a0, iommu_lock
+                a1 := saved
+                a2 = lt.LOCK_RANK_VMOBJ
+                invoke lck.lock_release
+            .done:
+                r0 := res
+            end
+            ret
+        end
+
     // iommu_ensure_pt_locked(arg0=tbl_pa, arg1=idx, arg2=drec, cpu) -> (ret0=child_pa, ret1=err)
     // Walks one page-table level, allocating & syncing a zeroed child PT page if absent.
     align 4
@@ -2144,7 +2651,7 @@ end
         inputs    abi.arg0, abi.arg1, abi.arg2, cpu
         outputs   abi.ret0, abi.ret1
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 256
+        stack_max 224
         stack_net 0
     end
     iommu_ensure_pt_locked:
@@ -2185,8 +2692,7 @@ end
                 a0 := child_pa
                 a0 += t0
                 a1 = typ.PAGE_SIZE
-                a2 = 1
-                invoke mmio.dma_cache_sync
+                invoke iommu_sync_table_range
 
                 // Install non-leaf table descriptor (both VT-d R|W and ARM64 Table bits == 0x3!)
                 t0 = child_pa
@@ -2194,8 +2700,7 @@ end
                 mem64[ent_va] = t0
                 a0 := ent_va
                 a1 = 8
-                a2 = 1
-                invoke mmio.dma_cache_sync
+                invoke iommu_sync_table_range
 
                 t0 = mem64[drec + IommuDomain.pt_pages]
                 t0 += 1
@@ -2203,6 +2708,188 @@ end
 
                 r0 := child_pa
                 r1 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // iommu_walk_ensure_leaf_locked(arg0=drec, arg1=iova, cpu) -> (ret0=leaf_va, ret1=err)
+    // Walks page-table levels (3-level or 4-level), allocating missing directories, and returns leaf PTE VA.
+    align 4
+    contract iommu_walk_ensure_leaf_locked
+        inputs    abi.arg0, abi.arg1, cpu
+        outputs   abi.ret0, abi.ret1
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 256
+        stack_net 0
+    end
+    iommu_walk_ensure_leaf_locked:
+        do
+            let in_drec @ abi.arg0, in_iova @ abi.arg1
+            let drec @ abi.s0, iova @ abi.s1, cur_pa @ abi.s2
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
+                drec = in_drec
+                iova = in_iova
+                cur_pa = mem64[drec + IommuDomain.root_pt_pa]
+
+                // Walk top level (L4 / L0 [47:39]) when 4-level page table is active
+                invoke iommu_hw_pt_levels
+                if r0 == 4 then
+                    a0 := cur_pa
+                    a1 = iova
+                    a1 >>= 39
+                    a1 &= 0x1ff
+                    a2 := drec
+                    invoke iommu_ensure_pt_locked
+                    if r1 ~= err.OK then
+                        r0 = 0
+                        goto .done
+                    end
+                    cur_pa := r0
+                end
+
+                // Walk L3 / L1 [38:30]
+                a0 := cur_pa
+                a1 = iova
+                a1 >>= 30
+                a1 &= 0x1ff
+                a2 := drec
+                invoke iommu_ensure_pt_locked
+                if r1 ~= err.OK then
+                    r0 = 0
+                    goto .done
+                end
+                cur_pa := r0
+
+                // Walk L2 [29:21]
+                a0 := cur_pa
+                a1 = iova
+                a1 >>= 21
+                a1 &= 0x1ff
+                a2 := drec
+                invoke iommu_ensure_pt_locked
+                if r1 ~= err.OK then
+                    r0 = 0
+                    goto .done
+                end
+                cur_pa := r0
+
+                // Compute leaf PTE VA at L1 / L3 [20:12]
+                movi @t0, typ.RUBY_HHDM_BASE
+                r0 := cur_pa
+                r0 += t0
+                t1 = iova
+                t1 >>= 12
+                t1 &= 0x1ff
+                t1 <<= 3
+                r0 += t1
+                r1 = err.OK
+            .done:
+            end
+            ret
+        end
+
+    // iommu_walk_clear_leaf_locked(arg0=drec, arg1=iova) -> ret0=was_mapped(1/0)
+    // Walks PT without allocating; if a leaf PTE is present, clears it, cleans cache, and decrements mapped_pages.
+    align 4
+    contract iommu_walk_clear_leaf_locked
+        inputs    abi.arg0, abi.arg1
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 48
+        stack_net 0
+    end
+    iommu_walk_clear_leaf_locked:
+        do
+            let in_drec @ abi.arg0, in_iova @ abi.arg1
+            let drec @ abi.s0, iova @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                drec = in_drec
+                iova = in_iova
+
+                invoke iommu_hw_pt_levels
+                t1 := r0
+                a0 = mem64[drec + IommuDomain.root_pt_pa]
+                movi @a2, typ.RUBY_HHDM_BASE
+
+                if t1 == 4 then
+                    a1 = iova
+                    a1 >>= 39
+                    a1 &= 0x1ff
+                    t0 = a0
+                    t0 += a2
+                    t0 = mem64[t0 + a1 * 8]
+                    t1 = t0
+                    t1 &= 3
+                    if t1 == 0 then
+                        r0 = 0
+                        goto .done
+                    end
+                    movi @t1, IOMMU_ADDR_MASK
+                    a0 = t0
+                    a0 &= t1
+                end
+
+                // Walk L3 / L1 [38:30]
+                a1 = iova
+                a1 >>= 30
+                a1 &= 0x1ff
+                t0 = a0
+                t0 += a2
+                t0 = mem64[t0 + a1 * 8]
+                t1 = t0
+                t1 &= 3
+                if t1 == 0 then
+                    r0 = 0
+                    goto .done
+                end
+                movi @t1, IOMMU_ADDR_MASK
+                a0 = t0
+                a0 &= t1
+
+                // Walk L2 [29:21]
+                a1 = iova
+                a1 >>= 21
+                a1 &= 0x1ff
+                t0 = a0
+                t0 += a2
+                t0 = mem64[t0 + a1 * 8]
+                t1 = t0
+                t1 &= 3
+                if t1 == 0 then
+                    r0 = 0
+                    goto .done
+                end
+                movi @t1, IOMMU_ADDR_MASK
+                a0 = t0
+                a0 &= t1
+
+                // Clear leaf PTE at L1 / L3 [20:12]
+                a1 = iova
+                a1 >>= 12
+                a1 &= 0x1ff
+                a0 += a2
+                a1 <<= 3
+                a0 += a1                            // leaf_va
+                t0 = mem64[a0]
+                if t0 == 0 then
+                    r0 = 0
+                    goto .done
+                end
+                t0 = 0
+                mem64[a0] = t0
+                a1 = 8
+                invoke iommu_sync_table_range
+                t0 = mem64[drec + IommuDomain.mapped_pages]
+                if t0 ~= 0 then
+                    t0 -= 1
+                    mem64[drec + IommuDomain.mapped_pages] = t0
+                end
+                r0 = 1
             .done:
             end
             ret
@@ -2221,11 +2908,11 @@ end
     iommu_domain_map:
         do
             let in_dom @ abi.arg0, in_iova @ abi.arg1, in_pa @ abi.arg2, in_prot @ abi.arg3
-            let dom_id @ abi.s0, iova @ abi.s1, pa @ abi.s2, drec @ abi.s3, cur_pa @ abi.s4
+            let dom_id @ abi.s0, iova @ abi.s1, pa @ abi.s2, drec @ abi.s3
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(prot_s: u64, saved: u64, res_s: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, locals(prot_s: u64, saved: u64, res_s: u64), align 16
                 dom_id = in_dom
                 iova = in_iova
                 pa = in_pa
@@ -2274,59 +2961,14 @@ end
                     goto .rel
                 end
 
-                cur_pa = mem64[drec + IommuDomain.root_pt_pa]
-
-                // Walk top level (L4 / L0 [47:39]) when 4-level page table is active
-                invoke iommu_hw_pt_levels
-                if r0 == 4 then
-                    a0 := cur_pa
-                    a1 = iova
-                    a1 >>= 39
-                    a1 &= 0x1ff
-                    a2 := drec
-                    invoke iommu_ensure_pt_locked
-                    if r1 ~= err.OK then
-                        mem64[stack + frame.res_s] = r1
-                        goto .rel
-                    end
-                    cur_pa := r0
-                end
-
-                // Walk L3 / L1 [38:30]
-                a0 := cur_pa
-                a1 = iova
-                a1 >>= 30
-                a1 &= 0x1ff
-                a2 := drec
-                invoke iommu_ensure_pt_locked
+                a0 := drec
+                a1 := iova
+                invoke iommu_walk_ensure_leaf_locked
                 if r1 ~= err.OK then
                     mem64[stack + frame.res_s] = r1
                     goto .rel
                 end
-                cur_pa := r0
-
-                // Walk L2 [29:21]
-                a0 := cur_pa
-                a1 = iova
-                a1 >>= 21
-                a1 &= 0x1ff
-                a2 := drec
-                invoke iommu_ensure_pt_locked
-                if r1 ~= err.OK then
-                    mem64[stack + frame.res_s] = r1
-                    goto .rel
-                end
-                cur_pa := r0
-
-                // Write leaf PTE at L1 / L3 [20:12] + flush IOTLB
-                movi @t0, typ.RUBY_HHDM_BASE
-                a2 := cur_pa
-                a2 += t0
-                t1 = iova
-                t1 >>= 12
-                t1 &= 0x1ff
-                t1 <<= 3
-                a2 += t1                            // leaf_va
+                a2 := r0                            // leaf_va
 
                 t0 = mem64[a2]
                 if t0 == 0 then
@@ -2355,8 +2997,158 @@ end
             ret
         end
 
+    // iommu_domain_map_range(arg0=dom_id, arg1=base_iova, arg2=pas_ptr, arg3=page_count, arg4=prot_rw, cpu) -> ret0=err
+    // Maps a contiguous range of page_count 4 KiB pages under one lock and flushes IOTLB ONCE at the end!
+    align 4
+    contract iommu_domain_map_range
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+        stack_max 384
+        stack_net 0
+    end
+    iommu_domain_map_range:
+        do
+            let in_dom @ abi.arg0, in_iova @ abi.arg1, in_pas @ abi.arg2, in_np @ abi.arg3, in_prot @ abi.arg4
+            let dom_id @ abi.s0, base_iova @ abi.s1, pas @ abi.s2, np @ abi.s3, idx @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(prot_s: u64, drec_s: u64, saved: u64, res_s: u64), align 16
+                dom_id = in_dom
+                base_iova = in_iova
+                pas = in_pas
+                np = in_np
+                mem64[stack + frame.prot_s] = in_prot
+
+                if np == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                movi @t0, 0x100000
+                if np >u t0 then
+                    r0 = err.ERR_RANGE
+                    goto .done
+                end
+                if pas == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                t0 = base_iova
+                t0 &= typ.PAGE_OFFSET_MASK
+                if t0 ~= 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                t0 = np
+                t0 <<= typ.PAGE_SHIFT
+                t1 = base_iova
+                t1 += t0
+                if t1 <=u base_iova then
+                    r0 = err.ERR_RANGE
+                    goto .done
+                end
+                movi @t0, IOMMU_IOVA_MAX
+                if t1 >u t0 then
+                    r0 = err.ERR_RANGE
+                    goto .done
+                end
+                t0 = in_prot
+                if t0 == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                if t0 >u IOMMU_PROT_RW then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                addr @a0, iommu_lock
+                a1 = lt.LOCK_RANK_VMOBJ
+                invoke lck.lock_take
+                mem64[stack + frame.saved] = r0
+
+                t0 := dom_id
+                invoke iommu_domain_slot
+                if t0 == 0 then
+                    t1 = err.ERR_INVAL
+                    mem64[stack + frame.res_s] = t1
+                    goto .rel
+                end
+                mem64[stack + frame.drec_s] = t0
+                t1:32 = mem32[t0 + IommuDomain.in_use]
+                if t1:32 == 0 then
+                    t1 = err.ERR_NOT_FOUND
+                    mem64[stack + frame.res_s] = t1
+                    goto .rel
+                end
+
+                idx = 0
+                while idx <u np do
+                    t0 = mem64[pas + idx * 8]
+                    t1 = t0
+                    t1 &= typ.PAGE_OFFSET_MASK
+                    if t1 ~= 0 then
+                        t1 = err.ERR_INVAL
+                        mem64[stack + frame.res_s] = t1
+                        goto .rollback
+                    end
+
+                    a0 = mem64[stack + frame.drec_s]
+                    a1 = idx
+                    a1 <<= typ.PAGE_SHIFT
+                    a1 += base_iova
+                    invoke iommu_walk_ensure_leaf_locked
+                    if r1 ~= err.OK then
+                        mem64[stack + frame.res_s] = r1
+                        goto .rollback
+                    end
+                    a0 := r0                        // leaf_va
+                    t0 = mem64[a0]
+                    if t0 == 0 then
+                        t0 = mem64[stack + frame.drec_s]
+                        t1 = mem64[t0 + IommuDomain.mapped_pages]
+                        t1 += 1
+                        mem64[t0 + IommuDomain.mapped_pages] = t1
+                    end
+                    a1 = mem64[pas + idx * 8]
+                    a2 = mem64[stack + frame.prot_s]
+                    invoke iommu_hw_write_leaf_noflush_locked
+                    idx += 1
+                end
+
+                // Single batched hardware IOTLB invalidation for the entire mapped range!
+                a0 := dom_id
+                invoke iommu_hw_flush_dom_locked
+                t0 = err.OK
+                mem64[stack + frame.res_s] = t0
+                goto .rel
+
+            .rollback:
+                while idx ~= 0 do
+                    idx -= 1
+                    a0 = mem64[stack + frame.drec_s]
+                    a1 = idx
+                    a1 <<= typ.PAGE_SHIFT
+                    a1 += base_iova
+                    invoke iommu_walk_clear_leaf_locked
+                end
+                a0 := dom_id
+                invoke iommu_hw_flush_dom_locked
+
+            .rel:
+                addr @a0, iommu_lock
+                a1 = mem64[stack + frame.saved]
+                a2 = lt.LOCK_RANK_VMOBJ
+                invoke lck.lock_release
+                r0 = mem64[stack + frame.res_s]
+            .done:
+            end
+            ret
+        end
+
     // iommu_domain_unmap(arg0=dom_id, arg1=iova, cpu) -> ret0=err
-    // Clears leaf PTE + synchronous hardware IOTLB flush. Never clobbers abi.arg5 (safe under cb_dev_handle_fn!).
+    // Clears leaf PTE + synchronous hardware IOTLB flush + enqueues freed IOVA for FreeList reclamation.
+    // Never clobbers abi.arg5 & keeps stack_max <= 144 B (safe under dmabuf_unpin_all_locked / cb_dev_handle_fn!).
     align 4
     contract iommu_domain_unmap
         inputs    abi.arg0, abi.arg1, cpu
@@ -2405,86 +3197,25 @@ end
                     goto .rel
                 end
 
-                // Walk L4 / L0 [47:39] if 4-level (call iommu_hw_pt_levels BEFORE loading a0 — a0/r0 alias on aarch64!)
-                invoke iommu_hw_pt_levels
-                t1 := r0
-                a0 = mem64[drec + IommuDomain.root_pt_pa]
-                movi @a2, typ.RUBY_HHDM_BASE
+                a0 := drec
+                a1 := iova
+                invoke iommu_walk_clear_leaf_locked
+                res := r0                           // remember was_mapped across IOTLB flush
 
-                if t1 == 4 then
-                    a1 = iova
-                    a1 >>= 39
-                    a1 &= 0x1ff
-                    t0 = a0
-                    t0 += a2
-                    t0 = mem64[t0 + a1 * 8]
-                    t1 = t0
-                    t1 &= 3
-                    if t1 == 0 then
-                        goto .flush_only
-                    end
-                    movi @t1, IOMMU_ADDR_MASK
-                    a0 = t0
-                    a0 &= t1
-                end
-
-                // Walk L3 / L1 [38:30]
-                a1 = iova
-                a1 >>= 30
-                a1 &= 0x1ff
-                t0 = a0
-                t0 += a2
-                t0 = mem64[t0 + a1 * 8]
-                t1 = t0
-                t1 &= 3
-                if t1 == 0 then
-                    goto .flush_only
-                end
-                movi @t1, IOMMU_ADDR_MASK
-                a0 = t0
-                a0 &= t1
-
-                // Walk L2 [29:21]
-                a1 = iova
-                a1 >>= 21
-                a1 &= 0x1ff
-                t0 = a0
-                t0 += a2
-                t0 = mem64[t0 + a1 * 8]
-                t1 = t0
-                t1 &= 3
-                if t1 == 0 then
-                    goto .flush_only
-                end
-                movi @t1, IOMMU_ADDR_MASK
-                a0 = t0
-                a0 &= t1
-
-                // Clear leaf PTE at L1 / L3 [20:12]
-                a1 = iova
-                a1 >>= 12
-                a1 &= 0x1ff
-                a0 += a2
-                a1 <<= 3
-                a0 += a1                            // leaf_va
-                t0 = mem64[a0]
-                if t0 ~= 0 then
-                    t0 = 0
-                    mem64[a0] = t0
-                    a1 = 8
-                    a2 = 1
-                    invoke mmio.dma_cache_sync
-                    t0 = mem64[drec + IommuDomain.mapped_pages]
-                    if t0 ~= 0 then
-                        t0 -= 1
-                        mem64[drec + IommuDomain.mapped_pages] = t0
-                    end
-                end
-
-            .flush_only:
                 a0 := dom_id
                 a1 := iova
                 invoke iommu_hw_flush_va_locked
+
+                // Return reclaimed IOVA page into coalescing pending buffer (drained on next alloc/free)
+                if res ~= 0 then
+                    movi @t0, IOMMU_IOVA_BASE
+                    if iova >=u t0 then
+                        a0 := drec
+                        a1 := iova
+                        a2 = typ.PAGE_SIZE
+                        invoke iommu_pending_push_locked
+                    end
+                end
                 res = err.OK
 
             .rel:
@@ -2494,6 +3225,118 @@ end
                 invoke lck.lock_release
             .done:
                 r0 := res
+            end
+            ret
+        end
+
+    // iommu_domain_unmap_range(arg0=dom_id, arg1=base_iova, arg2=page_count, cpu) -> ret0=err
+    // Unmaps a contiguous range of page_count pages, flushes IOTLB ONCE, and frees the IOVA range via FreeList!
+    align 4
+    contract iommu_domain_unmap_range
+        inputs    abi.arg0, abi.arg1, abi.arg2, cpu
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 288
+        stack_net 0
+    end
+    iommu_domain_unmap_range:
+        do
+            let in_dom @ abi.arg0, in_iova @ abi.arg1, in_np @ abi.arg2
+            let dom_id @ abi.s0, base_iova @ abi.s1, np @ abi.s2, drec @ abi.s3, idx @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(saved: u64, res_s: u64), align 16
+                dom_id = in_dom
+                base_iova = in_iova
+                np = in_np
+
+                if np == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                movi @t0, 0x100000
+                if np >u t0 then
+                    r0 = err.ERR_RANGE
+                    goto .done
+                end
+                t0 = base_iova
+                t0 &= typ.PAGE_OFFSET_MASK
+                if t0 ~= 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                t0 = np
+                t0 <<= typ.PAGE_SHIFT
+                t1 = base_iova
+                t1 += t0
+                if t1 <=u base_iova then
+                    r0 = err.ERR_RANGE
+                    goto .done
+                end
+                movi @t0, IOMMU_IOVA_MAX
+                if t1 >u t0 then
+                    r0 = err.ERR_RANGE
+                    goto .done
+                end
+
+                addr @a0, iommu_lock
+                a1 = lt.LOCK_RANK_VMOBJ
+                invoke lck.lock_take
+                mem64[stack + frame.saved] = r0
+
+                t0 := dom_id
+                invoke iommu_domain_slot
+                if t0 == 0 then
+                    t1 = err.ERR_INVAL
+                    mem64[stack + frame.res_s] = t1
+                    goto .rel
+                end
+                drec := t0
+                t1:32 = mem32[drec + IommuDomain.in_use]
+                if t1:32 == 0 then
+                    t1 = err.ERR_NOT_FOUND
+                    mem64[stack + frame.res_s] = t1
+                    goto .rel
+                end
+
+                // Clear all leaf PTEs in range without per-page IOTLB flushes
+                idx = 0
+                while idx <u np do
+                    a0 := drec
+                    a1 = idx
+                    a1 <<= typ.PAGE_SHIFT
+                    a1 += base_iova
+                    invoke iommu_walk_clear_leaf_locked
+                    idx += 1
+                end
+
+                // Single batched hardware IOTLB invalidation for the entire unmapped range!
+                a0 := dom_id
+                invoke iommu_hw_flush_dom_locked
+
+                // Return the contiguous IOVA range to the domain FreeList
+                movi @t0, IOMMU_IOVA_BASE
+                if base_iova >=u t0 then
+                    a0 := drec
+                    invoke iommu_drain_pending_locked
+                    a0 = drec
+                    a0 += IommuDomain.iova_fl
+                    a1 := base_iova
+                    a2 = np
+                    a2 <<= typ.PAGE_SHIFT
+                    invoke iommu_fl_free_locked
+                end
+
+                t0 = err.OK
+                mem64[stack + frame.res_s] = t0
+
+            .rel:
+                addr @a0, iommu_lock
+                a1 = mem64[stack + frame.saved]
+                a2 = lt.LOCK_RANK_VMOBJ
+                invoke lck.lock_release
+                r0 = mem64[stack + frame.res_s]
+            .done:
             end
             ret
         end
@@ -2664,15 +3507,19 @@ end
                 .walk_done:
                 end
 
-                // 3. Clear domain slot
+                // 3. Clear domain slot (including FreeList & pending count)
                 t0 = 0
                 mem32[drec + IommuDomain.in_use] = t0:32
                 mem32[drec + IommuDomain.domain_id] = t0:32
                 mem32[drec + IommuDomain.bdf] = t0:32
+                mem32[drec + IommuDomain.pending_count] = t0:32
                 mem64[drec + IommuDomain.root_pt_pa] = t0
-                mem64[drec + IommuDomain.next_iova] = t0
                 mem64[drec + IommuDomain.mapped_pages] = t0
                 mem64[drec + IommuDomain.pt_pages] = t0
+                mem64[drec + IommuDomain.iova_fl + 0] = t0
+                mem64[drec + IommuDomain.iova_fl + 8] = t0
+                mem64[drec + IommuDomain.iova_fl + 16] = t0
+                mem64[drec + IommuDomain.iova_fl + 24] = t0
                 r0 = err.OK
 
             .rel:
@@ -2693,7 +3540,7 @@ end
     contract iommu_get_fault_count
         inputs    none
         outputs   abi.ret0
-        clobbers  abi.arg0, abi.ret0, abi.t0, abi.t1, flags
+        clobbers  abi.arg0, abi.arg1, abi.ret0, abi.t0, abi.t1, flags
         stack_max 80
         stack_net 0
     end

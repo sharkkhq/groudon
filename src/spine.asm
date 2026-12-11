@@ -9,6 +9,7 @@ import "std/mem.asm" as std_mem
 import "std/arena.asm" as std_arena
 import "std/atomic.asm" as std_atom
 import "std/slab.asm" as std_slab
+import "std/ds/freelist.asm" as std_fl
 import "std/hash/crc32c.asm" as std_crc
 import "exe/exe.asm" as std_gex
 import "l0/types.asm" as typ
@@ -121,6 +122,7 @@ emit std_mem.text
 emit std_arena.text
 emit std_atom.text
 emit std_slab.text
+emit std_fl.text
 emit std_crc.text
 emit std_gex.text
 emit serial.text
