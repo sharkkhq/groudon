@@ -1251,6 +1251,274 @@ test_elevation_shadow:
     pop rbx
     ret
 
+test_surface_padding_box_and_bevel:
+    push rbx
+    push r12
+    // 1. Padding-box border test: #FFFFFF fill on #FAFAFA dst with 0x64000000 (39% linear black) border.
+    //    Straight border MUST composite over dst (#FAFAFA -> #C8C8C8, <= 0xC9), NOT over fill (#FFFFFF -> #CDCDCD).
+    mov edi, 0xFFFAFAFA
+    call clear_canvas
+    call init_canvas_surf
+
+    lea rsi, [rip + corner_spec]
+    mov dword [rsi + surface.CornerBoxSpec.x], 8
+    mov dword [rsi + surface.CornerBoxSpec.y], 8
+    mov dword [rsi + surface.CornerBoxSpec.width], 40
+    mov dword [rsi + surface.CornerBoxSpec.height], 28
+    mov dword [rsi + surface.CornerBoxSpec.radius_tl], 4
+    mov dword [rsi + surface.CornerBoxSpec.radius_tr], 4
+    mov dword [rsi + surface.CornerBoxSpec.radius_br], 4
+    mov dword [rsi + surface.CornerBoxSpec.radius_bl], 4
+    mov dword [rsi + surface.CornerBoxSpec.fill_top_argb], 0xFFFFFFFF
+    mov dword [rsi + surface.CornerBoxSpec.fill_bottom_argb], 0xFFFFFFFF
+    mov dword [rsi + surface.CornerBoxSpec.border_argb], 0x64000000
+    mov dword [rsi + surface.CornerBoxSpec.border_width_px], 1
+    mov dword [rsi + surface.CornerBoxSpec.border_sides_mask], surface.BORDER_SIDE_ALL
+    mov dword [rsi + surface.CornerBoxSpec.inner_highlight_argb], 0
+
+    lea rdi, [rip + canvas_surf]
+    call surface.draw_bordered_box_ex
+
+    // Top straight border (28, 8): linear 39% black over #FAFAFA -> ~0xC8 (strictly <= 0xCA, not 0xCD)
+    mov edi, 28
+    mov esi, 8
+    call get_pixel
+    and eax, 0xFF
+    cmp eax, 0xC6
+    jb .fail
+    cmp eax, 0xCA
+    ja .fail
+
+    // Interior (28, 20) == pure white 0xFFFFFFFF
+    mov edi, 28
+    mov esi, 20
+    call get_pixel
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    // 2. 4-sided Pantheon outset bevel test on #FFE0E0E0 box with 0xCCFFFFFF highlight:
+    //    top (28, 9) > bottom (28, 34) > left/right sides (9, 20) > interior (28, 20 == 0xE0)
+    mov edi, 0xFFFAFAFA
+    call clear_canvas
+    lea rsi, [rip + corner_spec]
+    mov dword [rsi + surface.CornerBoxSpec.fill_top_argb], 0xFFE0E0E0
+    mov dword [rsi + surface.CornerBoxSpec.fill_bottom_argb], 0xFFE0E0E0
+    mov dword [rsi + surface.CornerBoxSpec.border_sides_mask], surface.BORDER_SIDE_ALL | surface.BOX_FLAG_OUTSET_BEVEL
+    mov dword [rsi + surface.CornerBoxSpec.inner_highlight_argb], 0xCCFFFFFF
+    lea rdi, [rip + canvas_surf]
+    call surface.draw_bordered_box_ex
+
+    mov edi, 28
+    mov esi, 9                  // top inner bevel
+    call get_pixel
+    and eax, 0xFF
+    mov ebx, eax
+    mov edi, 28
+    mov esi, 34                 // bottom inner bevel (y=8+28-2=34)
+    call get_pixel
+    and eax, 0xFF
+    mov r12d, eax
+    cmp ebx, r12d               // top > bottom
+    jbe .fail
+
+    mov edi, 9                  // left inner bevel (x=8+1=9)
+    mov esi, 20
+    call get_pixel
+    and eax, 0xFF
+    cmp r12d, eax               // bottom > side
+    jbe .fail
+    cmp eax, 0xE0               // side > interior 0xE0
+    jbe .fail
+
+    // 3. 4-sided recessed inset rim test on #FFFFFFFF entry with 0x38000000 dark rim:
+    //    top (28, 9) < side (9, 20) < interior (28, 20 == 0xFF)
+    mov edi, 0xFFFAFAFA
+    call clear_canvas
+    lea rsi, [rip + corner_spec]
+    mov dword [rsi + surface.CornerBoxSpec.fill_top_argb], 0xFFFFFFFF
+    mov dword [rsi + surface.CornerBoxSpec.fill_bottom_argb], 0xFFFFFFFF
+    mov dword [rsi + surface.CornerBoxSpec.border_sides_mask], surface.BORDER_SIDE_ALL | surface.BOX_FLAG_INSET_RIM
+    mov dword [rsi + surface.CornerBoxSpec.inner_highlight_argb], 0x38000000
+    lea rdi, [rip + canvas_surf]
+    call surface.draw_bordered_box_ex
+
+    mov edi, 28
+    mov esi, 9                  // top recess
+    call get_pixel
+    and eax, 0xFF
+    mov ebx, eax
+    mov edi, 9                  // left recess
+    mov esi, 20
+    call get_pixel
+    and eax, 0xFF
+    cmp ebx, eax                // top darker than side
+    jae .fail
+    cmp eax, 0xFF               // side darker than #FF interior
+    jae .fail
+
+    lea rdi, [rip + tn_surf_bevel]
+    mov rsi, tn_surf_bevel_e - tn_surf_bevel
+    call record_pass
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_surf_bevel]
+    mov rsi, tn_surf_bevel_e - tn_surf_bevel
+    call record_fail
+    pop r12
+    pop rbx
+    ret
+
+test_linear_blur_and_shadow_ex:
+    push rbx
+    push r12
+    // 1. blur_backdrop_linear: 50/50 red (#FFFF0000) + green (#FF00FF00) vertical stripes
+    //    Linear-light blur MUST produce luminous yellow (R, G >= 0xB0), NOT muddy sRGB 0x80!
+    lea rdi, [rip + blur_buf]
+    xor ebx, ebx
+.chk_y:
+    cmp ebx, 32
+    jae .chk_run
+    xor r12d, r12d
+.chk_x:
+    cmp r12d, 32
+    jae .chk_ny
+    mov eax, r12d
+    and eax, 1
+    jz .put_red
+    mov ecx, 0xFF00FF00
+    jmp .put_px
+.put_red:
+    mov ecx, 0xFFFF0000
+.put_px:
+    mov eax, ebx
+    shl eax, 5
+    add eax, r12d
+    mov dword [rdi + rax * 4], ecx
+    inc r12d
+    jmp .chk_x
+.chk_ny:
+    inc ebx
+    jmp .chk_y
+
+.chk_run:
+    lea rdi, [rip + blur_buf]
+    mov esi, 32
+    mov edx, 32
+    mov ecx, 32
+    mov r8d, 3                  // 7x7 kernel
+    lea r9, [rip + scratch_buf]
+    call effects.blur_backdrop_linear
+
+    // Center pixel (16, 16) in 7-wide kernel sees 3 red + 4 green:
+    //   Linear: R = 3/7 -> ~0xAE, G = 4/7 -> ~0xC7 (vs muddy sRGB 0x6D / 0x92!)
+    lea rdx, [rip + blur_buf]
+    mov eax, dword [rdx + (16 * 32 + 16) * 4]
+    mov ecx, eax
+    shr ecx, 24
+    cmp ecx, 0xFF
+    jne .fail
+    mov ecx, eax
+    and ecx, 0xFF
+    test ecx, ecx
+    jnz .fail
+    mov ecx, eax
+    shr ecx, 8
+    and ecx, 0xFF
+    cmp ecx, 0xC0
+    jb .fail
+    mov ecx, eax
+    shr ecx, 16
+    and ecx, 0xFF
+    cmp ecx, 0xA8
+    jb .fail
+
+    // 2. draw_elevation_shadow_ex: crisp white outer catch-light (spread=0, offset_y=1, color=0xFFFFFF, alpha=128)
+    mov edi, 0xFF808080
+    call clear_canvas
+    call init_canvas_surf
+
+    lea rsi, [rip + shadow_ex_spec]
+    mov dword [rsi + effects.ShadowSpecEx.x], 16
+    mov dword [rsi + effects.ShadowSpecEx.y], 16
+    mov dword [rsi + effects.ShadowSpecEx.width], 24
+    mov dword [rsi + effects.ShadowSpecEx.height], 16
+    mov dword [rsi + effects.ShadowSpecEx.corner_radius], 3
+    mov dword [rsi + effects.ShadowSpecEx.offset_y], 1
+    mov dword [rsi + effects.ShadowSpecEx.spread], 0
+    mov dword [rsi + effects.ShadowSpecEx.alpha], 128
+    mov dword [rsi + effects.ShadowSpecEx.offset_x], 0
+    mov dword [rsi + effects.ShadowSpecEx.color_rgb], 0x00FFFFFF
+    lea rdi, [rip + canvas_surf]
+    call effects.draw_elevation_shadow_ex
+
+    // Directly under caster (28, 32) MUST brighten in linear light (> 0xA8)
+    mov edi, 28
+    mov esi, 32
+    call get_pixel
+    and eax, 0xFF
+    cmp eax, 0xA8
+    jb .fail
+    // 2px below caster (28, 33) MUST remain untouched 0xFF808080
+    mov edi, 28
+    mov esi, 33
+    call get_pixel
+    cmp eax, 0xFF808080
+    jne .fail
+    // Inside caster (28, 24) MUST remain untouched 0xFF808080
+    mov edi, 28
+    mov esi, 24
+    call get_pixel
+    cmp eax, 0xFF808080
+    jne .fail
+
+    // 3. draw_elevation_shadow_ex: independent offset_x=3, spread=0, black alpha=128 on #FFFFFF -> #BCBCBC on right only
+    mov edi, 0xFFFFFFFF
+    call clear_canvas
+    lea rsi, [rip + shadow_ex_spec]
+    mov dword [rsi + effects.ShadowSpecEx.offset_y], 0
+    mov dword [rsi + effects.ShadowSpecEx.offset_x], 3
+    mov dword [rsi + effects.ShadowSpecEx.color_rgb], 0x00000000
+    lea rdi, [rip + canvas_surf]
+    call effects.draw_elevation_shadow_ex
+
+    // Inside caster (28, 24) untouched #FFFFFFFF
+    mov edi, 28
+    mov esi, 24
+    call get_pixel
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+    // Right of caster (40, 24) == linear 50% black over white = 0xFFBCBCBC (0xBB..0xBD)
+    mov edi, 40
+    mov esi, 24
+    call get_pixel
+    and eax, 0xFF
+    cmp eax, 0xBA
+    jb .fail
+    cmp eax, 0xBE
+    ja .fail
+    // Left of caster (15, 24) untouched #FFFFFFFF
+    mov edi, 15
+    mov esi, 24
+    call get_pixel
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    lea rdi, [rip + tn_shadow_ex]
+    mov rsi, tn_shadow_ex_e - tn_shadow_ex
+    call record_pass
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_shadow_ex]
+    mov rsi, tn_shadow_ex_e - tn_shadow_ex
+    call record_fail
+    pop r12
+    pop rbx
+    ret
+
 // ============================================================================
 // Entry Point
 // ============================================================================
@@ -1271,6 +1539,8 @@ _start:
     call test_surface_blit_retina
     call test_blur_separable
     call test_elevation_shadow
+    call test_surface_padding_box_and_bevel
+    call test_linear_blur_and_shadow_ex
 
     mov rax, [rip + n_fail]
     test rax, rax
@@ -1324,7 +1594,7 @@ expected_accents:
 
 s_banner:       byte "=== Emerald Graphics Foundation (user/lib/gfx/*) Host Verification ===\n"
 s_banner_e:
-s_all_ok:       byte "=== ALL 11 GFX HOST TESTS PASSED ===\n"
+s_all_ok:       byte "=== ALL 13 GFX HOST TESTS PASSED ===\n"
 s_all_ok_e:
 s_some_fail:    byte "=== SOME GFX HOST TESTS FAILED ===\n"
 s_some_fail_e:
@@ -1351,6 +1621,10 @@ tn_blur:        byte "10. blur_shadow: blur_box_separable (uniform preservation 
 tn_blur_e:
 tn_shadow:      byte "11. blur_shadow: draw_elevation_shadow (interior skip & monotonic falloff)"
 tn_shadow_e:
+tn_surf_bevel:  byte "12. surface: padding-box translucent border + 4-sided outset bevel & inset rim"
+tn_surf_bevel_e:
+tn_shadow_ex:   byte "13. blur_shadow: linear blur_backdrop_linear & linear shadow_ex (RGB/spread=0/dx)"
+tn_shadow_ex_e:
 
 align 4096
 text_end:
@@ -1359,14 +1633,16 @@ text_end:
 // BSS (RW, nobits)
 // ============================================================================
 
-canvas_buf  = text_end
-blur_buf    = canvas_buf + CANVAS_W * CANVAS_H * 4
-scratch_buf = blur_buf + 32 * 32 * 4
-src_tex     = scratch_buf + 256 * 4
-canvas_surf = src_tex + 16 * 4
-box_spec    = canvas_surf + 64
-blit_spec   = box_spec + 64
-shadow_spec = blit_spec + 64
-n_pass      = shadow_spec + 64
-n_fail      = n_pass + 8
-mem_end     = n_fail + 4096
+canvas_buf     = text_end
+blur_buf       = canvas_buf + CANVAS_W * CANVAS_H * 4
+scratch_buf    = blur_buf + 32 * 32 * 4
+src_tex        = scratch_buf + 256 * 4
+canvas_surf    = src_tex + 16 * 4
+box_spec       = canvas_surf + 64
+corner_spec    = box_spec + 64
+blit_spec      = corner_spec + 64
+shadow_spec    = blit_spec + 64
+shadow_ex_spec = shadow_spec + 64
+n_pass         = shadow_ex_spec + 64
+n_fail         = n_pass + 8
+mem_end        = n_fail + 4096
