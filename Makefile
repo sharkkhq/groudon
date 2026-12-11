@@ -115,6 +115,8 @@ DRV_R8169_X64    := $(BUILD_DIR)/x64/r8169.exe
 DRV_R8169_ARM64  := $(BUILD_DIR)/arm64/r8169.exe
 DRV_XHCI_X64     := $(BUILD_DIR)/x64/xhci.exe
 DRV_XHCI_ARM64   := $(BUILD_DIR)/arm64/xhci.exe
+DRV_DISP_INTEL_X64   := $(BUILD_DIR)/x64/disp-intel.exe
+DRV_DISP_INTEL_ARM64 := $(BUILD_DIR)/arm64/disp-intel.exe
 GCHECK_TOOL      := $(BUILD_DIR)/gcheck
 PORYGON_X64      := $(BUILD_DIR)/x64/porygon.exe
 PORYGON_ARM64    := $(BUILD_DIR)/arm64/porygon.exe
@@ -189,7 +191,7 @@ export SAPPHIRE KYOGRE HYDRO HOST_ABI OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS 
 
 KAHLUA_SENTINEL  := user/kahlua/kahlua/kahlua_lib.asm
 
-.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-pack test-gcheck test-signer test-drivers test-baremetal-drivers test-igb test-r8169 test-fullstack-driver-swap test-iommu test-live-update test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
+.PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-pack test-gcheck test-signer test-drivers test-baremetal-drivers test-igb test-r8169 test-xhci-usb test-disp-intel test-fullstack-driver-swap test-iommu test-live-update test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
 
 all: kernel direct uefi initrd $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64)
 
@@ -268,7 +270,7 @@ define BUILD_HOST_TEST
 	@chmod +x $(1)
 endef
 
-user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(PACK_X64) $(PACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(UPDATE_X64) $(UPDATE_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(DRV_RNG_X64) $(DRV_RNG_ARM64) $(DRV_BLK_X64) $(DRV_BLK_ARM64) $(DRV_NET_X64) $(DRV_NET_ARM64) $(DRV_NVME_X64) $(DRV_NVME_ARM64) $(DRV_E1000E_X64) $(DRV_E1000E_ARM64) $(DRV_IGB_X64) $(DRV_IGB_ARM64) $(DRV_R8169_X64) $(DRV_R8169_ARM64) $(DRV_XHCI_X64) $(DRV_XHCI_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
+user: $(OVERSEER_X64) $(OVERSEER_ARM64) $(M4CHK_X64) $(M4CHK_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(SHELL_X64) $(SHELL_ARM64) $(AGENT_X64) $(AGENT_ARM64) $(CLOCK_X64) $(CLOCK_ARM64) $(LUA_X64) $(LUA_ARM64) $(HELLO_X64) $(HELLO_ARM64) $(INFO_X64) $(INFO_ARM64) $(GLYF_X64) $(GLYF_ARM64) $(GIMG_X64) $(GIMG_ARM64) $(VEX_X64) $(VEX_ARM64) $(PACK_X64) $(PACK_ARM64) $(GFS_X64) $(GFS_ARM64) $(SIGNER_X64) $(SIGNER_ARM64) $(UPDATE_X64) $(UPDATE_ARM64) $(SAPPHIRE_X64) $(SAPPHIRE_ARM64) $(HYDRO_X64) $(HYDRO_ARM64) $(DRV_RNG_X64) $(DRV_RNG_ARM64) $(DRV_BLK_X64) $(DRV_BLK_ARM64) $(DRV_NET_X64) $(DRV_NET_ARM64) $(DRV_NVME_X64) $(DRV_NVME_ARM64) $(DRV_E1000E_X64) $(DRV_E1000E_ARM64) $(DRV_IGB_X64) $(DRV_IGB_ARM64) $(DRV_R8169_X64) $(DRV_R8169_ARM64) $(DRV_XHCI_X64) $(DRV_XHCI_ARM64) $(DRV_DISP_INTEL_X64) $(DRV_DISP_INTEL_ARM64) $(PORYGON_X64) $(PORYGON_ARM64) $(WINGULL_X64) $(WINGULL_ARM64) $(PELIPPER_X64) $(PELIPPER_ARM64) $(EMERALD_X64) $(EMERALD_ARM64) $(MILOTIC_X64) $(MILOTIC_ARM64) $(TERMINAL_X64) $(TERMINAL_ARM64) $(CODE_X64) $(CODE_ARM64)
 
 # ---- Userspace Hydro -> Portable Kyogre .asm Modules ----
 user/network/tcp_core.asm: user/network/tcp_core.hydro
@@ -568,6 +570,14 @@ $(DRV_XHCI_X64): user/drivers/xhci/xhci.asm user/lib/driver.asm user/lib/handove
 	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
 
 $(DRV_XHCI_ARM64): user/drivers/xhci/xhci.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_ARM64)
+	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
+
+$(DRV_DISP_INTEL_X64): user/drivers/disp_intel/disp_intel.asm user/drivers/disp_intel/disp_intel_core.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
+	$(BUILD_USER_X64)
+	./$(GCHECK_TOOL) exe --arch x86_64 --kind user $@
+
+$(DRV_DISP_INTEL_ARM64): user/drivers/disp_intel/disp_intel.asm user/drivers/disp_intel/disp_intel_core.asm user/lib/driver.asm user/lib/handover.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) $(GCHECK_TOOL) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
 	./$(GCHECK_TOOL) exe --arch aarch64 --kind user $@
 
@@ -1091,6 +1101,18 @@ test-r8169: $(DRV_R8169_X64) $(DRV_R8169_ARM64) | $(BUILD_DIR)
 	$(call BUILD_HOST_TEST,$(BUILD_DIR)/r8169_host_test,user/drivers/r8169/r8169_host_test.asm)
 	./$(BUILD_DIR)/r8169_host_test
 
+test-xhci-usb: check direct $(DRV_XHCI_X64) $(DRV_XHCI_ARM64) $(PACK_TOOL) $(GCHECK_TOOL)
+	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
+		$(PYTHON) tools/ci/test_xhci_usb_e2e.py --arch both; \
+	else \
+		$(PYTHON) tools/ci/test_xhci_usb_e2e.py --arch x86_64; \
+	fi
+
+test-disp-intel: $(DRV_DISP_INTEL_X64) $(DRV_DISP_INTEL_ARM64) | $(BUILD_DIR)
+	$(KYOGRE) check --emit exe --no-simd --contracts --target sysv_x64,aapcs64 -I . user/drivers/disp_intel/disp_intel.asm
+	$(call BUILD_HOST_TEST,$(BUILD_DIR)/disp_intel_host_test,user/drivers/disp_intel/disp_intel_host_test.asm)
+	./$(BUILD_DIR)/disp_intel_host_test
+
 test-fullstack-driver-swap: check direct $(DRV_NVME_X64) $(DRV_NVME_ARM64) $(DRV_E1000E_X64) $(DRV_E1000E_ARM64) $(STORAGE_X64) $(STORAGE_ARM64) $(NETWORK_X64) $(NETWORK_ARM64) $(GFS_TOOL) $(PACK_TOOL) $(GCHECK_TOOL)
 	@if command -v $(QEMU_ARM64) >/dev/null 2>&1; then \
 		$(PYTHON) tools/ci/test_fullstack_driver_swap_e2e.py --arch both; \
@@ -1144,7 +1166,7 @@ define MKGFS_DISK_RECIPE
 			System/Commands/glyf.exe=$(6) System/Commands/gimg.exe=$(7) System/Commands/vex.exe=$(8) System/Commands/pack.exe=$(9) System/Commands/gfs.exe=$(10) System/Commands/update.exe=$(14) \
 			System/Drivers/virtio-rng.exe=$(15) System/Drivers/virtio-blk.exe=$(16) System/Drivers/virtio-net.exe=$(17) \
 			System/Drivers/nvme.exe=$(18) System/Drivers/e1000e.exe=$(19) System/Drivers/xhci.exe=$(20) \
-			System/Drivers/igb.exe=$(21) System/Drivers/r8169.exe=$(22) \
+			System/Drivers/igb.exe=$(21) System/Drivers/r8169.exe=$(22) System/Drivers/disp-intel.exe=$(23) \
 			System/Toolchain/sapphire.exe=$(11) System/Toolchain/hydro.exe=$(12) System/Toolchain/signer.exe=$(13) \
 			System/Fonts/default.glyf=assets/emerald/fonts/fonts.glyf \
 			System/Fonts/RobotoMono-Regular.ttf=assets/emerald/fonts/RobotoMono-Regular.ttf \
@@ -1160,11 +1182,11 @@ define MKGFS_DISK_RECIPE
 			Applications/ImageViewer.app=user/apps/viewer
 endef
 
-$(DISK_IMG_X64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_X64) $(INFO_X64) $(LUA_X64) $(GLYF_X64) $(GIMG_X64) $(VEX_X64) $(PACK_X64) $(GFS_X64) $(UPDATE_X64) $(SAPPHIRE_X64) $(HYDRO_X64) $(SIGNER_X64) $(DRV_RNG_X64) $(DRV_BLK_X64) $(DRV_NET_X64) $(DRV_NVME_X64) $(DRV_E1000E_X64) $(DRV_IGB_X64) $(DRV_R8169_X64) $(DRV_XHCI_X64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_X64) $(CODE_APP_X64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
-	$(call MKGFS_DISK_RECIPE,$(HELLO_X64),$(INFO_X64),$(LUA_X64),$(BUILD_DIR)/stage/x64/Terminal.app,$(BUILD_DIR)/stage/x64/Code.app,$(GLYF_X64),$(GIMG_X64),$(VEX_X64),$(PACK_X64),$(GFS_X64),$(SAPPHIRE_X64),$(HYDRO_X64),$(SIGNER_X64),$(UPDATE_X64),$(DRV_RNG_X64),$(DRV_BLK_X64),$(DRV_NET_X64),$(DRV_NVME_X64),$(DRV_E1000E_X64),$(DRV_XHCI_X64),$(DRV_IGB_X64),$(DRV_R8169_X64))
+$(DISK_IMG_X64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_X64) $(INFO_X64) $(LUA_X64) $(GLYF_X64) $(GIMG_X64) $(VEX_X64) $(PACK_X64) $(GFS_X64) $(UPDATE_X64) $(SAPPHIRE_X64) $(HYDRO_X64) $(SIGNER_X64) $(DRV_RNG_X64) $(DRV_BLK_X64) $(DRV_NET_X64) $(DRV_NVME_X64) $(DRV_E1000E_X64) $(DRV_IGB_X64) $(DRV_R8169_X64) $(DRV_XHCI_X64) $(DRV_DISP_INTEL_X64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_X64) $(CODE_APP_X64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
+	$(call MKGFS_DISK_RECIPE,$(HELLO_X64),$(INFO_X64),$(LUA_X64),$(BUILD_DIR)/stage/x64/Terminal.app,$(BUILD_DIR)/stage/x64/Code.app,$(GLYF_X64),$(GIMG_X64),$(VEX_X64),$(PACK_X64),$(GFS_X64),$(SAPPHIRE_X64),$(HYDRO_X64),$(SIGNER_X64),$(UPDATE_X64),$(DRV_RNG_X64),$(DRV_BLK_X64),$(DRV_NET_X64),$(DRV_NVME_X64),$(DRV_E1000E_X64),$(DRV_XHCI_X64),$(DRV_IGB_X64),$(DRV_R8169_X64),$(DRV_DISP_INTEL_X64))
 
-$(DISK_IMG_ARM64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_ARM64) $(INFO_ARM64) $(LUA_ARM64) $(GLYF_ARM64) $(GIMG_ARM64) $(VEX_ARM64) $(PACK_ARM64) $(GFS_ARM64) $(UPDATE_ARM64) $(SAPPHIRE_ARM64) $(HYDRO_ARM64) $(SIGNER_ARM64) $(DRV_RNG_ARM64) $(DRV_BLK_ARM64) $(DRV_NET_ARM64) $(DRV_NVME_ARM64) $(DRV_E1000E_ARM64) $(DRV_IGB_ARM64) $(DRV_R8169_ARM64) $(DRV_XHCI_ARM64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_ARM64) $(CODE_APP_ARM64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
-	$(call MKGFS_DISK_RECIPE,$(HELLO_ARM64),$(INFO_ARM64),$(LUA_ARM64),$(BUILD_DIR)/stage/arm64/Terminal.app,$(BUILD_DIR)/stage/arm64/Code.app,$(GLYF_ARM64),$(GIMG_ARM64),$(VEX_ARM64),$(PACK_ARM64),$(GFS_ARM64),$(SAPPHIRE_ARM64),$(HYDRO_ARM64),$(SIGNER_ARM64),$(UPDATE_ARM64),$(DRV_RNG_ARM64),$(DRV_BLK_ARM64),$(DRV_NET_ARM64),$(DRV_NVME_ARM64),$(DRV_E1000E_ARM64),$(DRV_XHCI_ARM64),$(DRV_IGB_ARM64),$(DRV_R8169_ARM64))
+$(DISK_IMG_ARM64): $(GFS_TOOL) user/startup.lua assets/emerald/fonts/fonts.glyf user/apps/onboarding/icon.vex user/apps/calculator/icon.vex $(LOCAL_WALLPAPERS) $(HELLO_ARM64) $(INFO_ARM64) $(LUA_ARM64) $(GLYF_ARM64) $(GIMG_ARM64) $(VEX_ARM64) $(PACK_ARM64) $(GFS_ARM64) $(UPDATE_ARM64) $(SAPPHIRE_ARM64) $(HYDRO_ARM64) $(SIGNER_ARM64) $(DRV_RNG_ARM64) $(DRV_BLK_ARM64) $(DRV_NET_ARM64) $(DRV_NVME_ARM64) $(DRV_E1000E_ARM64) $(DRV_IGB_ARM64) $(DRV_R8169_ARM64) $(DRV_XHCI_ARM64) $(DRV_DISP_INTEL_ARM64) $(SHOWCASE_APP) $(SETTINGS_APP) $(FILES_APP) $(TERMINAL_APP_ARM64) $(CODE_APP_ARM64) $(ONBOARDING_APP) $(CALCULATOR_APP) $(MONITOR_APP) $(VIEWER_APP) | $(BUILD_DIR)
+	$(call MKGFS_DISK_RECIPE,$(HELLO_ARM64),$(INFO_ARM64),$(LUA_ARM64),$(BUILD_DIR)/stage/arm64/Terminal.app,$(BUILD_DIR)/stage/arm64/Code.app,$(GLYF_ARM64),$(GIMG_ARM64),$(VEX_ARM64),$(PACK_ARM64),$(GFS_ARM64),$(SAPPHIRE_ARM64),$(HYDRO_ARM64),$(SIGNER_ARM64),$(UPDATE_ARM64),$(DRV_RNG_ARM64),$(DRV_BLK_ARM64),$(DRV_NET_ARM64),$(DRV_NVME_ARM64),$(DRV_E1000E_ARM64),$(DRV_XHCI_ARM64),$(DRV_IGB_ARM64),$(DRV_R8169_ARM64),$(DRV_DISP_INTEL_ARM64))
 
 ARCH  ?= auto
 ACCEL ?= auto
@@ -1285,7 +1307,7 @@ run-gui: $(RUN_KERNEL) $(RUN_INITRD) $(RUN_DISK)
 		-device virtio-rng-pci,rng=rng0,disable-legacy=on \
 		-netdev user,id=net0 \
 		-device virtio-net-pci,netdev=net0,disable-legacy=on \
-		-device virtio-gpu-pci,xres=$(XRES),yres=$(YRES),disable-legacy=on \
+		-device virtio-gpu-pci,xres=$(XRES),yres=$(YRES),edid=on,disable-legacy=on \
 		-device virtio-keyboard-pci,disable-legacy=on \
 		-device virtio-tablet-pci,disable-legacy=on \
 		$(RUN_EXTRA_DEVS) \
