@@ -1151,10 +1151,16 @@ else
 $(error Unsupported ARCH='$(ARCH)': expected auto, aarch64, arm64, or x86_64)
 endif
 
+ifeq ($(_HOST_OS),Darwin)
+XRES    ?= 2560
+YRES    ?= 1600
+MEM     ?= 1G
+else
 XRES    ?= 1920
 YRES    ?= 1080
-SMP     ?= 4
 MEM     ?= 512M
+endif
+SMP     ?= 4
 DISK_MB ?= 48
 
 _RUN_ACCEL := $(ACCEL)
@@ -1217,7 +1223,7 @@ GUI_DISPLAY := $(shell d="$$($(RUN_QEMU) -display help 2>/dev/null)"; \
 	if printf '%s\n' "$$d" | grep -qx gtk; then \
 		echo "-display gtk,zoom-to-fit=off,show-menubar=off"; \
 	elif printf '%s\n' "$$d" | grep -qx cocoa; then \
-		echo "-display cocoa,zoom-to-fit=off,show-cursor=off,left-command-key=off"; \
+		echo "-display cocoa,zoom-to-fit=on,show-cursor=off,left-command-key=off"; \
 	elif printf '%s\n' "$$d" | grep -qx sdl; then \
 		echo "-display sdl"; \
 	fi)
