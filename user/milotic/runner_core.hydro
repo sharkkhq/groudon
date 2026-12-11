@@ -1530,7 +1530,7 @@ region text
     end
 
     function extract_bool(v: *const KValView): u32
-        if v.tag == KVAL_BOOL and v.data ~= 0 then
+        if v.tag == KVAL_BOOL and (v.aux ~= 0 or v.data ~= 0) then
             return 1
         elseif v.tag == KVAL_INT and v.data ~= 0 then
             return 1
@@ -1542,7 +1542,7 @@ region text
         if v.tag == KVAL_NIL then
             return 0xFFFFFFFF
         elseif v.tag == KVAL_BOOL then
-            if v.data ~= 0 then return 1 end
+            if v.aux ~= 0 or v.data ~= 0 then return 1 end
             return 0
         elseif v.tag == KVAL_INT then
             local iv: i64 = v.data as i64
@@ -1808,6 +1808,465 @@ region text
         return cnt
     end
 
+    function parse_menu_placement(ptr: *const u8, len: u64): (u8, bool)
+        if (ptr as u64) == 0 or len < 3 or len > 12 then
+            return mtypes.MENU_PLACE_BOTTOM_START, false
+        end
+        local b0: u8 = ptr[0]
+        if b0 == 't' then
+            if mtypes.bytes_equal(ptr, len, "top", 3) then return mtypes.MENU_PLACE_TOP, true end
+            if mtypes.bytes_equal(ptr, len, "top-start", 9) then return mtypes.MENU_PLACE_TOP_START, true end
+            if mtypes.bytes_equal(ptr, len, "top-end", 7) then return mtypes.MENU_PLACE_TOP_END, true end
+        elseif b0 == 'b' then
+            if mtypes.bytes_equal(ptr, len, "bottom", 6) then return mtypes.MENU_PLACE_BOTTOM, true end
+            if mtypes.bytes_equal(ptr, len, "bottom-start", 12) then return mtypes.MENU_PLACE_BOTTOM_START, true end
+            if mtypes.bytes_equal(ptr, len, "bottom-end", 10) then return mtypes.MENU_PLACE_BOTTOM_END, true end
+        elseif b0 == 'l' then
+            if mtypes.bytes_equal(ptr, len, "left", 4) then return mtypes.MENU_PLACE_LEFT, true end
+            if mtypes.bytes_equal(ptr, len, "left-start", 10) then return mtypes.MENU_PLACE_LEFT_START, true end
+            if mtypes.bytes_equal(ptr, len, "left-end", 8) then return mtypes.MENU_PLACE_LEFT_END, true end
+        elseif b0 == 'r' then
+            if mtypes.bytes_equal(ptr, len, "right", 5) then return mtypes.MENU_PLACE_RIGHT, true end
+            if mtypes.bytes_equal(ptr, len, "right-start", 11) then return mtypes.MENU_PLACE_RIGHT_START, true end
+            if mtypes.bytes_equal(ptr, len, "right-end", 9) then return mtypes.MENU_PLACE_RIGHT_END, true end
+        elseif b0 == 'a' then
+            if mtypes.bytes_equal(ptr, len, "auto", 4) then return mtypes.MENU_PLACE_AUTO, true end
+            if mtypes.bytes_equal(ptr, len, "auto-start", 10) then return mtypes.MENU_PLACE_AUTO_START, true end
+            if mtypes.bytes_equal(ptr, len, "auto-end", 8) then return mtypes.MENU_PLACE_AUTO_END, true end
+        end
+        return mtypes.MENU_PLACE_BOTTOM_START, false
+    end
+
+    function apply_menu_opts(runner: *RunnerState, vm_ptr: *u8, opts_tbl: *u8, spec: *mtypes.MenuPlaceSpec)
+        if (opts_tbl as u64) == 0 then return end
+        local _r: *RunnerState = runner
+        local fv: KValView
+
+        table_get_field(vm_ptr, opts_tbl, "placement", 9, &fv)
+        if fv.tag == KVAL_STR then
+            local p, l = extract_str(&fv)
+            local pl, ok = parse_menu_placement(p, l)
+            if ok then spec.placement = pl end
+        end
+
+        table_get_field(vm_ptr, opts_tbl, "fallback_placements", 19, &fv)
+        if fv.tag == KVAL_TABLE and fv.data ~= 0 then
+            local farr: *u8 = fv.data as *u8
+            local flen: i64 = kcore.ktable_len(farr)
+            if flen > 0 then
+                spec.fallback_count = 0
+                local max_i: i64 = flen
+                if max_i > 8 then max_i = 8 end
+                for fi in 1 ..< (max_i + 1) do
+                    if spec.fallback_count >= 4 then break end
+                    local ev: KValView
+                    kcore.ktable_get_int(farr, fi, (&ev) as *u8)
+                    if ev.tag == KVAL_STR then
+                        local ep, el = extract_str(&ev)
+                        local fpl, fok = parse_menu_placement(ep, el)
+                        if fok then
+                            spec.fallbacks[spec.fallback_count as u64] = fpl
+                            spec.fallback_count += 1
+                        end
+                    end
+                end
+            end
+        end
+
+        table_get_field(vm_ptr, opts_tbl, "offset", 6, &fv)
+        if fv.tag == KVAL_TABLE and fv.data ~= 0 then
+            local oarr: *u8 = fv.data as *u8
+            local ov: KValView
+            kcore.ktable_get_int(oarr, 1, (&ov) as *u8)
+            local sv, ok_s = extract_int(&ov)
+            if ok_s then
+                if sv < -2048 then sv = -2048 end
+                if sv > 2048 then sv = 2048 end
+                spec.offset_skid = sv as i32
+            end
+            kcore.ktable_get_int(oarr, 2, (&ov) as *u8)
+            local dv, ok_d = extract_int(&ov)
+            if ok_d then
+                if dv < -2048 then dv = -2048 end
+                if dv > 2048 then dv = 2048 end
+                spec.offset_dist = dv as i32
+            end
+        elseif fv.tag == KVAL_INT or fv.tag == KVAL_FLOAT then
+            local dv, ok_d = extract_int(&fv)
+            if ok_d then
+                if dv < -2048 then dv = -2048 end
+                if dv > 2048 then dv = 2048 end
+                spec.offset_dist = dv as i32
+            end
+        end
+
+        table_get_field(vm_ptr, opts_tbl, "flip", 4, &fv)
+        if fv.tag ~= KVAL_NIL then
+            if extract_bool(&fv) ~= 0 then
+                spec.opts |= mtypes.MENU_OPT_FLIP
+            else
+                spec.opts &= (~mtypes.MENU_OPT_FLIP)
+            end
+        end
+
+        table_get_field(vm_ptr, opts_tbl, "shift", 5, &fv)
+        if fv.tag ~= KVAL_NIL then
+            if extract_bool(&fv) ~= 0 then
+                spec.opts |= mtypes.MENU_OPT_SHIFT
+            else
+                spec.opts &= (~mtypes.MENU_OPT_SHIFT)
+            end
+        end
+
+        table_get_field(vm_ptr, opts_tbl, "padding", 7, &fv)
+        if fv.tag ~= KVAL_NIL then
+            local pv, ok_p = extract_int(&fv)
+            if ok_p then
+                if pv < 0 then pv = 0 end
+                if pv > 64 then pv = 64 end
+                spec.padding = pv as i32
+            end
+        end
+
+        table_get_field(vm_ptr, opts_tbl, "min_width", 9, &fv)
+        if fv.tag ~= KVAL_NIL then
+            local mv, ok_m = extract_int(&fv)
+            if ok_m then
+                if mv < 80 then mv = 80 end
+                if mv > 640 then mv = 640 end
+                spec.min_width = mv as i32
+            end
+        end
+
+        table_get_field(vm_ptr, opts_tbl, "max_width", 9, &fv)
+        if fv.tag ~= KVAL_NIL then
+            local mv, ok_m = extract_int(&fv)
+            if ok_m then
+                if mv < 80 then mv = 80 end
+                if mv > 640 then mv = 640 end
+                spec.max_width = mv as i32
+            end
+        end
+
+        table_get_field(vm_ptr, opts_tbl, "match_width", 11, &fv)
+        if fv.tag ~= KVAL_NIL then
+            if extract_bool(&fv) ~= 0 then
+                spec.opts |= mtypes.MENU_OPT_MATCH_WIDTH
+            else
+                spec.opts &= (~mtypes.MENU_OPT_MATCH_WIDTH)
+            end
+        end
+    end
+
+    function handle_show_menu(runner: *RunnerState, vm_ptr: *u8, nargs: u32): i64
+        if nargs < 1 then return 0 end
+        local vm: *VmView = vm_ptr as *VmView
+        local vw: i32 = runner.tree.viewport_w
+        local vh: i32 = runner.tree.viewport_h
+        if vw <= 0 then vw = 800 end
+        if vh <= 0 then vh = 540 end
+        local ptr_x: i32 = vw >> 1
+        local ptr_y: i32 = vh >> 1
+        if runner.tree.has_last_ptr ~= 0 then
+            ptr_x = runner.tree.last_ptr_x
+            ptr_y = runner.tree.last_ptr_y
+        end
+
+        local spec: mtypes.MenuPlaceSpec
+        spec.anchor_mode = mtypes.MENU_ANCHOR_CURSOR
+        spec.placement = mtypes.MENU_PLACE_BOTTOM_START
+        spec.opts = mtypes.MENU_OPT_FLIP | mtypes.MENU_OPT_SHIFT
+        spec.fallback_count = 0
+        spec.fallbacks[0] = mtypes.MENU_PLACE_BOTTOM_START
+        spec.fallbacks[1] = mtypes.MENU_PLACE_BOTTOM_START
+        spec.fallbacks[2] = mtypes.MENU_PLACE_BOTTOM_START
+        spec.fallbacks[3] = mtypes.MENU_PLACE_BOTTOM_START
+        spec.anchor_x = ptr_x
+        spec.anchor_y = ptr_y
+        spec.anchor_w = 0
+        spec.anchor_h = 0
+        spec.offset_skid = 2
+        spec.offset_dist = 2
+        spec.padding = 6
+        spec.min_width = 0
+        spec.max_width = 0
+
+        local items_tbl: *u8 = 0 as *u8
+        local opts_tbl: *u8 = 0 as *u8
+        local def_cb_p: *const u8 = 0 as *const u8
+        local def_cb_l: u64 = 0
+        local trail_idx: u32 = 0
+        local parse_trail: bool = false
+
+        local a0: *const KValView = arg_slot(vm, nargs, 0)
+        if a0.tag == KVAL_TABLE and a0.data ~= 0 then
+            local t0: *u8 = a0.data as *u8
+            local iv_chk: KValView
+            table_get_field(vm_ptr, t0, "items", 5, &iv_chk)
+            if iv_chk.tag == KVAL_TABLE and iv_chk.data ~= 0 then
+                // Form 1: Tippy single config table: ui_show_menu({ anchor=..., items=..., on_select=..., ... })
+                items_tbl = iv_chk.data as *u8
+                opts_tbl = t0
+
+                local cbv: KValView
+                table_get_field(vm_ptr, t0, "on_select", 9, &cbv)
+                if cbv.tag == KVAL_NIL then
+                    table_get_field(vm_ptr, t0, "callback", 8, &cbv)
+                end
+                if cbv.tag == KVAL_STR then
+                    local cp, cl = extract_str(&cbv)
+                    if (cp as u64) ~= 0 and cl > 0 then
+                        def_cb_p = cp
+                        def_cb_l = cl
+                    end
+                end
+
+                local av: KValView
+                table_get_field(vm_ptr, t0, "anchor", 6, &av)
+                if av.tag == KVAL_STR then
+                    local ap, al = extract_str(&av)
+                    if not mtypes.bytes_equal(ap, al, "cursor", 6) then
+                        local aid: i32 = resolve_node_arg(&runner.tree, &av)
+                        if aid >= 0 then
+                            local an: *const mtypes.Node = mtypes.node_const(&runner.tree, aid)
+                            if an.box_pt.w > 0 and an.box_pt.h > 0 then
+                                spec.anchor_mode = mtypes.MENU_ANCHOR_WIDGET
+                                spec.anchor_x = an.box_pt.x
+                                spec.anchor_y = an.box_pt.y
+                                spec.anchor_w = an.box_pt.w
+                                spec.anchor_h = an.box_pt.h
+                                spec.offset_skid = 0
+                                spec.offset_dist = 4
+                                spec.opts = mtypes.MENU_OPT_FLIP | mtypes.MENU_OPT_SHIFT
+                            end
+                        end
+                    end
+                elseif av.tag == KVAL_INT then
+                    local aid: i32 = resolve_node_arg(&runner.tree, &av)
+                    if aid >= 0 then
+                        local an: *const mtypes.Node = mtypes.node_const(&runner.tree, aid)
+                        if an.box_pt.w > 0 and an.box_pt.h > 0 then
+                            spec.anchor_mode = mtypes.MENU_ANCHOR_WIDGET
+                            spec.anchor_x = an.box_pt.x
+                            spec.anchor_y = an.box_pt.y
+                            spec.anchor_w = an.box_pt.w
+                            spec.anchor_h = an.box_pt.h
+                            spec.offset_skid = 0
+                            spec.offset_dist = 4
+                            spec.opts = mtypes.MENU_OPT_FLIP | mtypes.MENU_OPT_SHIFT
+                        end
+                    end
+                elseif av.tag == KVAL_TABLE and av.data ~= 0 then
+                    local atbl: *u8 = av.data as *u8
+                    local tv: KValView
+                    local ax: i32 = ptr_x
+                    local ay: i32 = ptr_y
+                    local aw: i32 = 0
+                    local ah: i32 = 0
+
+                    table_get_field(vm_ptr, atbl, "x", 1, &tv)
+                    if tv.tag == KVAL_NIL then kcore.ktable_get_int(atbl, 1, (&tv) as *u8) end
+                    local xv, ok_x = extract_int(&tv)
+                    if ok_x then ax = xv as i32 end
+
+                    table_get_field(vm_ptr, atbl, "y", 1, &tv)
+                    if tv.tag == KVAL_NIL then kcore.ktable_get_int(atbl, 2, (&tv) as *u8) end
+                    local yv, ok_y = extract_int(&tv)
+                    if ok_y then ay = yv as i32 end
+
+                    table_get_field(vm_ptr, atbl, "w", 1, &tv)
+                    if tv.tag == KVAL_NIL then table_get_field(vm_ptr, atbl, "width", 5, &tv) end
+                    if tv.tag == KVAL_NIL then kcore.ktable_get_int(atbl, 3, (&tv) as *u8) end
+                    local wv, ok_w = extract_int(&tv)
+                    if ok_w and wv > 0 then aw = wv as i32 end
+
+                    table_get_field(vm_ptr, atbl, "h", 1, &tv)
+                    if tv.tag == KVAL_NIL then table_get_field(vm_ptr, atbl, "height", 6, &tv) end
+                    if tv.tag == KVAL_NIL then kcore.ktable_get_int(atbl, 4, (&tv) as *u8) end
+                    local hv, ok_h = extract_int(&tv)
+                    if ok_h and hv > 0 then ah = hv as i32 end
+
+                    spec.anchor_x = ax
+                    spec.anchor_y = ay
+                    spec.anchor_w = aw
+                    spec.anchor_h = ah
+                    if aw > 0 or ah > 0 then
+                        spec.anchor_mode = mtypes.MENU_ANCHOR_WIDGET
+                        spec.offset_skid = 0
+                        spec.offset_dist = 4
+                        spec.opts = mtypes.MENU_OPT_FLIP | mtypes.MENU_OPT_SHIFT
+                    else
+                        spec.anchor_mode = mtypes.MENU_ANCHOR_CURSOR
+                        spec.offset_skid = 2
+                        spec.offset_dist = 2
+                        spec.opts = mtypes.MENU_OPT_FLIP | mtypes.MENU_OPT_SHIFT
+                    end
+                end
+            else
+                // Form 2: Cursor short form: ui_show_menu(items_array [, cb [, opts]])
+                items_tbl = t0
+                trail_idx = 1
+                parse_trail = true
+            end
+        elseif a0.tag == KVAL_STR then
+            // Form 3: Widget short form: ui_show_menu(anchor_node_id, items_array [, cb [, opts]])
+            if nargs < 2 then return 0 end
+            local items_arg: *const KValView = arg_slot(vm, nargs, 1)
+            if items_arg.tag ~= KVAL_TABLE or items_arg.data == 0 then return 0 end
+            items_tbl = items_arg.data as *u8
+            local aid: i32 = resolve_node_arg(&runner.tree, a0)
+            if aid >= 0 then
+                local an: *const mtypes.Node = mtypes.node_const(&runner.tree, aid)
+                if an.box_pt.w > 0 and an.box_pt.h > 0 then
+                    spec.anchor_mode = mtypes.MENU_ANCHOR_WIDGET
+                    spec.anchor_x = an.box_pt.x
+                    spec.anchor_y = an.box_pt.y
+                    spec.anchor_w = an.box_pt.w
+                    spec.anchor_h = an.box_pt.h
+                    spec.offset_skid = 0
+                    spec.offset_dist = 4
+                    spec.opts = mtypes.MENU_OPT_FLIP | mtypes.MENU_OPT_SHIFT
+                end
+            end
+            trail_idx = 2
+            parse_trail = true
+        else
+            // Form 4: Coordinate form: ui_show_menu(x, y, items_array [, cb [, opts]])
+            if nargs < 3 then return 0 end
+            if a0.tag ~= KVAL_NIL then
+                local x_v, ok_x = extract_int(a0)
+                if not ok_x then return 0 end
+                spec.anchor_x = x_v as i32
+            end
+            local a1: *const KValView = arg_slot(vm, nargs, 1)
+            if a1.tag ~= KVAL_NIL then
+                local y_v, ok_y = extract_int(a1)
+                if not ok_y then return 0 end
+                spec.anchor_y = y_v as i32
+            end
+            local items_arg: *const KValView = arg_slot(vm, nargs, 2)
+            if items_arg.tag ~= KVAL_TABLE or items_arg.data == 0 then return 0 end
+            items_tbl = items_arg.data as *u8
+            trail_idx = 3
+            parse_trail = true
+        end
+
+        if parse_trail and nargs > trail_idx then
+            local t_arg: *const KValView = arg_slot(vm, nargs, trail_idx)
+            if t_arg.tag == KVAL_STR then
+                local cp, cl = extract_str(t_arg)
+                if (cp as u64) ~= 0 and cl > 0 then
+                    def_cb_p = cp
+                    def_cb_l = cl
+                end
+                if nargs > trail_idx + 1 then
+                    local o_arg: *const KValView = arg_slot(vm, nargs, trail_idx + 1)
+                    if o_arg.tag == KVAL_TABLE and o_arg.data ~= 0 then
+                        opts_tbl = o_arg.data as *u8
+                    end
+                end
+            elseif t_arg.tag == KVAL_TABLE and t_arg.data ~= 0 then
+                opts_tbl = t_arg.data as *u8
+            elseif t_arg.tag == KVAL_NIL and nargs > trail_idx + 1 then
+                local o_arg: *const KValView = arg_slot(vm, nargs, trail_idx + 1)
+                if o_arg.tag == KVAL_TABLE and o_arg.data ~= 0 then
+                    opts_tbl = o_arg.data as *u8
+                end
+            end
+        end
+
+        if (items_tbl as u64) == 0 then return 0 end
+        if (opts_tbl as u64) ~= 0 then
+            apply_menu_opts(runner, vm_ptr, opts_tbl, &spec)
+        end
+
+        local cnt: i64 = kcore.ktable_len(items_tbl)
+        if cnt <= 0 then return 0 end
+        if cnt > (mtypes.MAX_MENU_ITEMS as i64) then cnt = mtypes.MAX_MENU_ITEMS as i64 end
+
+        milotic.menu_begin_placed(&runner.tree, &spec)
+        for i in 1 ..< (cnt + 1) do
+            local iv: KValView
+            kcore.ktable_get_int(items_tbl, i, (&iv) as *u8)
+            local sp: mtypes.MenuItemSpec
+            sp.kind = mtypes.MENU_ITEM_NORMAL
+            sp.flags = 0
+            sp._pad0 = 0
+            sp._pad1 = 0
+            sp.label_ptr = 0 as *const u8
+            sp.label_len = 0
+            sp.icon_ptr = 0 as *const u8
+            sp.icon_len = 0
+            sp.shortcut_ptr = 0 as *const u8
+            sp.shortcut_len = 0
+            sp.cb_ptr = def_cb_p
+            sp.cb_len = def_cb_l
+            sp.id_ptr = 0 as *const u8
+            sp.id_len = 0
+
+            if iv.tag == KVAL_STR then
+                local s_p, s_l = extract_str(&iv)
+                if mtypes.bytes_equal(s_p, s_l, "-", 1) then
+                    sp.kind = mtypes.MENU_ITEM_SEPARATOR
+                    milotic.menu_add_item(&runner.tree, &sp)
+                end
+            elseif iv.tag == KVAL_TABLE and iv.data ~= 0 then
+                local itbl: *u8 = iv.data as *u8
+                local fv: KValView
+                table_get_field(vm_ptr, itbl, "separator", 9, &fv)
+                if extract_bool(&fv) ~= 0 then
+                    sp.kind = mtypes.MENU_ITEM_SEPARATOR
+                    milotic.menu_add_item(&runner.tree, &sp)
+                    continue
+                end
+                table_get_field(vm_ptr, itbl, "id", 2, &fv)
+                if fv.tag == KVAL_STR then
+                    local p, l = extract_str(&fv)
+                    sp.id_ptr = p
+                    sp.id_len = l
+                end
+                table_get_field(vm_ptr, itbl, "label", 5, &fv)
+                if fv.tag == KVAL_STR then
+                    local p, l = extract_str(&fv)
+                    sp.label_ptr = p
+                    sp.label_len = l
+                end
+                table_get_field(vm_ptr, itbl, "icon", 4, &fv)
+                if fv.tag == KVAL_STR then
+                    local p, l = extract_str(&fv)
+                    sp.icon_ptr = p
+                    sp.icon_len = l
+                end
+                table_get_field(vm_ptr, itbl, "accel", 5, &fv)
+                if fv.tag == KVAL_NIL then
+                    table_get_field(vm_ptr, itbl, "shortcut", 8, &fv)
+                end
+                if fv.tag == KVAL_STR then
+                    local p, l = extract_str(&fv)
+                    sp.shortcut_ptr = p
+                    sp.shortcut_len = l
+                end
+                table_get_field(vm_ptr, itbl, "callback", 8, &fv)
+                if fv.tag == KVAL_NIL then
+                    table_get_field(vm_ptr, itbl, "on_click", 8, &fv)
+                end
+                if fv.tag == KVAL_STR then
+                    local p, l = extract_str(&fv)
+                    sp.cb_ptr = p
+                    sp.cb_len = l
+                end
+                table_get_field(vm_ptr, itbl, "disabled", 8, &fv)
+                if extract_bool(&fv) ~= 0 then sp.flags |= mtypes.MENU_FLAG_DISABLED end
+                table_get_field(vm_ptr, itbl, "destructive", 11, &fv)
+                if extract_bool(&fv) ~= 0 then sp.flags |= mtypes.MENU_FLAG_DESTRUCTIVE end
+                milotic.menu_add_item(&runner.tree, &sp)
+            end
+        end
+        milotic.menu_finish(&runner.tree)
+        runner.need_paint = 1
+        return 0
+    end
+
     // Handle all non-GFS Kahlua host bindings (`NAT_UI_*`)
     export function handle_native(runner: *RunnerState, vm_ptr: *u8, nat_id: u32, nargs: u32): i64
         local vm: *VmView = vm_ptr as *VmView
@@ -1829,7 +2288,7 @@ region text
                 local nlen: u64 = buf_append_i64(&nbuf[0], 0, 32, a1.data as i64)
                 milotic.set_text(&runner.tree, nid, &nbuf[0], nlen)
             elseif a1.tag == KVAL_BOOL then
-                if a1.data ~= 0 then
+                if a1.aux ~= 0 or a1.data ~= 0 then
                     milotic.set_text(&runner.tree, nid, "true", 4)
                 else
                     milotic.set_text(&runner.tree, nid, "false", 5)
@@ -2178,164 +2637,7 @@ region text
             return 0
 
         when NAT_UI_SHOW_MENU then
-            if nargs < 1 then return 0 end
-            local vw: i32 = runner.tree.viewport_w
-            local vh: i32 = runner.tree.viewport_h
-            if vw <= 0 then vw = 800 end
-            if vh <= 0 then vh = 540 end
-            local ptr_x: i32 = vw >> 1
-            local ptr_y: i32 = vh >> 1
-            if runner.tree.has_last_ptr ~= 0 then
-                ptr_x = runner.tree.last_ptr_x
-                ptr_y = runner.tree.last_ptr_y
-            end
-
-            local mode: u8 = mtypes.MENU_ANCHOR_CURSOR
-            local ax: i32 = ptr_x
-            local ay: i32 = ptr_y
-            local aw: i32 = 0
-            local ah: i32 = 0
-            local items_idx: u32 = 0
-            local cb_idx: u32 = 1
-
-            local a0: *const KValView = arg_slot(vm, nargs, 0)
-            if a0.tag == KVAL_TABLE then
-                // Signature 1: ui_show_menu(items_table [, default_cb]) — cursor-anchored
-                items_idx = 0
-                cb_idx = 1
-            elseif a0.tag == KVAL_STR then
-                // Signature 2: ui_show_menu(anchor_node_id, items_table [, default_cb]) — widget-anchored
-                if nargs < 2 then return 0 end
-                items_idx = 1
-                cb_idx = 2
-                local aid: i32 = resolve_node_arg(&runner.tree, a0)
-                if aid >= 0 then
-                    local an: *const mtypes.Node = mtypes.node_const(&runner.tree, aid)
-                    if an.box_pt.w > 0 and an.box_pt.h > 0 then
-                        mode = mtypes.MENU_ANCHOR_WIDGET
-                        ax = an.box_pt.x
-                        ay = an.box_pt.y
-                        aw = an.box_pt.w
-                        ah = an.box_pt.h
-                    end
-                end
-            else
-                // Signature 3: ui_show_menu(x, y, items_table [, default_cb]) — nil axis uses cursor
-                if nargs < 3 then return 0 end
-                items_idx = 2
-                cb_idx = 3
-                if a0.tag ~= KVAL_NIL then
-                    local x_v, ok_x = extract_int(a0)
-                    if not ok_x then return 0 end
-                    ax = x_v as i32
-                end
-                local a1: *const KValView = arg_slot(vm, nargs, 1)
-                if a1.tag ~= KVAL_NIL then
-                    local y_v, ok_y = extract_int(a1)
-                    if not ok_y then return 0 end
-                    ay = y_v as i32
-                end
-            end
-
-            local items_arg: *const KValView = arg_slot(vm, nargs, items_idx)
-            if items_arg.tag ~= KVAL_TABLE or items_arg.data == 0 then
-                return 0
-            end
-            local def_cb_p: *const u8 = 0 as *const u8
-            local def_cb_l: u64 = 0
-            if nargs > cb_idx then
-                local cp, cl = extract_str(arg_slot(vm, nargs, cb_idx))
-                if (cp as u64) ~= 0 and cl > 0 then
-                    def_cb_p = cp
-                    def_cb_l = cl
-                end
-            end
-            local arr: *u8 = items_arg.data as *u8
-            local cnt: i64 = kcore.ktable_len(arr)
-            if cnt <= 0 then return 0 end
-            if cnt > (mtypes.MAX_MENU_ITEMS as i64) then cnt = mtypes.MAX_MENU_ITEMS as i64 end
-
-            milotic.menu_begin_anchored(&runner.tree, mode, ax, ay, aw, ah)
-            for i in 1 ..< (cnt + 1) do
-                local iv: KValView
-                kcore.ktable_get_int(arr, i, (&iv) as *u8)
-                local sp: mtypes.MenuItemSpec
-                sp.kind = mtypes.MENU_ITEM_NORMAL
-                sp.flags = 0
-                sp._pad0 = 0
-                sp._pad1 = 0
-                sp.label_ptr = 0 as *const u8
-                sp.label_len = 0
-                sp.icon_ptr = 0 as *const u8
-                sp.icon_len = 0
-                sp.shortcut_ptr = 0 as *const u8
-                sp.shortcut_len = 0
-                sp.cb_ptr = def_cb_p
-                sp.cb_len = def_cb_l
-                sp.id_ptr = 0 as *const u8
-                sp.id_len = 0
-
-                if iv.tag == KVAL_STR then
-                    local s_p, s_l = extract_str(&iv)
-                    if mtypes.bytes_equal(s_p, s_l, "-", 1) then
-                        sp.kind = mtypes.MENU_ITEM_SEPARATOR
-                        milotic.menu_add_item(&runner.tree, &sp)
-                    end
-                elseif iv.tag == KVAL_TABLE and iv.data ~= 0 then
-                    local itbl: *u8 = iv.data as *u8
-                    local fv: KValView
-                    table_get_field(vm_ptr, itbl, "separator", 9, &fv)
-                    if extract_bool(&fv) ~= 0 then
-                        sp.kind = mtypes.MENU_ITEM_SEPARATOR
-                        milotic.menu_add_item(&runner.tree, &sp)
-                        continue
-                    end
-                    table_get_field(vm_ptr, itbl, "id", 2, &fv)
-                    if fv.tag == KVAL_STR then
-                        local p, l = extract_str(&fv)
-                        sp.id_ptr = p
-                        sp.id_len = l
-                    end
-                    table_get_field(vm_ptr, itbl, "label", 5, &fv)
-                    if fv.tag == KVAL_STR then
-                        local p, l = extract_str(&fv)
-                        sp.label_ptr = p
-                        sp.label_len = l
-                    end
-                    table_get_field(vm_ptr, itbl, "icon", 4, &fv)
-                    if fv.tag == KVAL_STR then
-                        local p, l = extract_str(&fv)
-                        sp.icon_ptr = p
-                        sp.icon_len = l
-                    end
-                    table_get_field(vm_ptr, itbl, "accel", 5, &fv)
-                    if fv.tag == KVAL_NIL then
-                        table_get_field(vm_ptr, itbl, "shortcut", 8, &fv)
-                    end
-                    if fv.tag == KVAL_STR then
-                        local p, l = extract_str(&fv)
-                        sp.shortcut_ptr = p
-                        sp.shortcut_len = l
-                    end
-                    table_get_field(vm_ptr, itbl, "callback", 8, &fv)
-                    if fv.tag == KVAL_NIL then
-                        table_get_field(vm_ptr, itbl, "on_click", 8, &fv)
-                    end
-                    if fv.tag == KVAL_STR then
-                        local p, l = extract_str(&fv)
-                        sp.cb_ptr = p
-                        sp.cb_len = l
-                    end
-                    table_get_field(vm_ptr, itbl, "disabled", 8, &fv)
-                    if extract_bool(&fv) ~= 0 then sp.flags |= mtypes.MENU_FLAG_DISABLED end
-                    table_get_field(vm_ptr, itbl, "destructive", 11, &fv)
-                    if extract_bool(&fv) ~= 0 then sp.flags |= mtypes.MENU_FLAG_DESTRUCTIVE end
-                    milotic.menu_add_item(&runner.tree, &sp)
-                end
-            end
-            milotic.menu_finish(&runner.tree)
-            runner.need_paint = 1
-            return 0
+            return handle_show_menu(runner, vm_ptr, nargs)
 
         when NAT_UI_SHOW_DIALOG then
             if nargs < 1 then return 0 end
