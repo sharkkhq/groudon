@@ -823,6 +823,11 @@ region text
         if (mask & bundle.PERM_SYSTEM_SETTINGS) ~= 0 then
             if not first then out_cstr(fd, ", ") end
             out_cstr(fd, "system_settings")
+            first = false
+        end
+        if (mask & bundle.PERM_SYSTEM_TELEMETRY) ~= 0 then
+            if not first then out_cstr(fd, ", ") end
+            out_cstr(fd, "system_telemetry")
         end
     end
 

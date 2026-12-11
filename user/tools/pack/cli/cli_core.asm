@@ -3805,6 +3805,32 @@ print_permissions:
             addr.near @t0, _hstr_3272
             a1 := t0
             invoke out_cstr
+            t0 = 0
+            r_s1 := t0
+            end
+            t0 := r_s2
+            t1 = 16
+            t0 &= t1
+            t1 = 0
+            if t0 ~= t1 then
+            t0 := r_s1
+            if t0 == 0 then
+                t0 = 1
+            else
+                t0 = 0
+            end
+            if t0 ~= 0 then
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_3291
+            a1 := t0
+            invoke out_cstr
+            end
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_3297
+            a1 := t0
+            invoke out_cstr
             end
         .ret:
         end
@@ -3827,7 +3853,7 @@ cmd_inspect:
             if t0 <u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3294
+            addr.near @t0, _hstr_3319
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3859,7 +3885,7 @@ cmd_inspect:
             if t0 <s t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3322
+            addr.near @t0, _hstr_3347
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -3869,7 +3895,7 @@ cmd_inspect:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3332
+            addr.near @t0, _hstr_3357
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3891,7 +3917,7 @@ cmd_inspect:
             t0 = mem64[stack + frame.l6]
             t1 = 0
             if t0 ~= t1 then
-            addr.near @t0, _hstr_3359
+            addr.near @t0, _hstr_3384
             a0 := t0
             t0 = mem64[stack + frame.l6]
             a1 := t0
@@ -3904,7 +3930,7 @@ cmd_inspect:
             end
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3369
+            addr.near @t0, _hstr_3394
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3914,7 +3940,7 @@ cmd_inspect:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3379
+            addr.near @t0, _hstr_3404
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3924,7 +3950,7 @@ cmd_inspect:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3391
+            addr.near @t0, _hstr_3416
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3934,7 +3960,7 @@ cmd_inspect:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3403
+            addr.near @t0, _hstr_3428
             a1 := t0
             invoke out_cstr
             t0 := r_s1
@@ -3960,7 +3986,7 @@ cmd_inspect:
             if t0 == t1 then
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3432
+            addr.near @t0, _hstr_3457
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3979,7 +4005,7 @@ cmd_inspect:
             invoke out_bytes
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3450
+            addr.near @t0, _hstr_3475
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -3998,7 +4024,7 @@ cmd_inspect:
             invoke out_bytes
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3468
+            addr.near @t0, _hstr_3493
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4022,7 +4048,7 @@ cmd_inspect:
             if t0 == t1 then
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3492
+            addr.near @t0, _hstr_3517
             a1 := t0
             invoke out_cstr
             else
@@ -4033,7 +4059,7 @@ cmd_inspect:
             if t0 == t1 then
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3502
+            addr.near @t0, _hstr_3527
             a1 := t0
             invoke out_cstr
             end
@@ -4041,7 +4067,7 @@ cmd_inspect:
             end
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3510
+            addr.near @t0, _hstr_3535
             a1 := t0
             invoke out_cstr
             addr_stack @t0, frame.l7
@@ -4066,13 +4092,13 @@ cmd_inspect:
             else
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3534
+            addr.near @t0, _hstr_3559
             a1 := t0
             invoke out_cstr
             end
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3540
+            addr.near @t0, _hstr_3565
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4091,7 +4117,7 @@ cmd_inspect:
             invoke out_bytes
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3558
+            addr.near @t0, _hstr_3583
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4110,7 +4136,7 @@ cmd_inspect:
             invoke out_bytes
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3576
+            addr.near @t0, _hstr_3601
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4122,19 +4148,19 @@ cmd_inspect:
             invoke print_permissions
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3587
+            addr.near @t0, _hstr_3612
             a1 := t0
             invoke out_cstr
             else
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3593
+            addr.near @t0, _hstr_3618
             a1 := t0
             invoke out_cstr
             end
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3599
+            addr.near @t0, _hstr_3624
             a1 := t0
             invoke out_cstr
             t0 = 0
@@ -4190,7 +4216,7 @@ cmd_inspect:
             mem64[stack + frame.l14] = t0
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3659
+            addr.near @t0, _hstr_3684
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4200,7 +4226,7 @@ cmd_inspect:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3671
+            addr.near @t0, _hstr_3696
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4212,7 +4238,7 @@ cmd_inspect:
             invoke out_bytes
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3682
+            addr.near @t0, _hstr_3707
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4222,7 +4248,7 @@ cmd_inspect:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3692
+            addr.near @t0, _hstr_3717
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4232,7 +4258,7 @@ cmd_inspect:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3702
+            addr.near @t0, _hstr_3727
             a1 := t0
             invoke out_cstr
             t0 := r_s0
@@ -4264,7 +4290,7 @@ cmd_unpack:
             if t0 <u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3729
+            addr.near @t0, _hstr_3754
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4304,7 +4330,7 @@ cmd_unpack:
             if t0 <s t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3763
+            addr.near @t0, _hstr_3788
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4314,7 +4340,7 @@ cmd_unpack:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3773
+            addr.near @t0, _hstr_3798
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4340,7 +4366,7 @@ cmd_unpack:
             t0 = mem64[stack + frame.l7]
             t1 = 0
             if t0 ~= t1 then
-            addr.near @t0, _hstr_3801
+            addr.near @t0, _hstr_3826
             a0 := t0
             t0 = mem64[stack + frame.l7]
             a1 := t0
@@ -4353,7 +4379,7 @@ cmd_unpack:
             end
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3811
+            addr.near @t0, _hstr_3836
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4363,7 +4389,7 @@ cmd_unpack:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3823
+            addr.near @t0, _hstr_3848
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4373,7 +4399,7 @@ cmd_unpack:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3833
+            addr.near @t0, _hstr_3858
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4383,7 +4409,7 @@ cmd_unpack:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_3843
+            addr.near @t0, _hstr_3868
             a1 := t0
             invoke out_cstr
             t0 = 0
@@ -4409,7 +4435,7 @@ cmd_new:
             if t0 <u t1 then
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_3866
+            addr.near @t0, _hstr_3891
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4554,7 +4580,7 @@ cmd_new:
             t0 = mem64[stack + frame.l10]
             t1 = 0
             if t0 ~= t1 then
-            addr.near @t0, _hstr_3988
+            addr.near @t0, _hstr_4013
             a0 := t0
             t0 = mem64[stack + frame.l10]
             a1 := t0
@@ -4587,7 +4613,7 @@ cmd_new:
             t0 = mem64[stack + frame.l12]
             t1 = 0
             if t0 ~= t1 then
-            addr.near @t0, _hstr_4018
+            addr.near @t0, _hstr_4043
             a0 := t0
             t0 = mem64[stack + frame.l12]
             a1 := t0
@@ -4616,7 +4642,7 @@ cmd_new:
             t0 = mem64[stack + frame.l15]
             t1 = 0
             if t0 ~= t1 then
-            addr.near @t0, _hstr_4049
+            addr.near @t0, _hstr_4074
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
@@ -4647,7 +4673,7 @@ cmd_new:
             t0 = mem64[stack + frame.l16]
             t1 = 0
             if t0 ~= t1 then
-            addr.near @t0, _hstr_4076
+            addr.near @t0, _hstr_4101
             a0 := t0
             t0 = mem64[stack + frame.l16]
             a1 := t0
@@ -4660,7 +4686,7 @@ cmd_new:
             end
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_4087
+            addr.near @t0, _hstr_4112
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4670,7 +4696,7 @@ cmd_new:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_4097
+            addr.near @t0, _hstr_4122
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4680,7 +4706,7 @@ cmd_new:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_4107
+            addr.near @t0, _hstr_4132
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4690,7 +4716,7 @@ cmd_new:
             invoke out_cstr
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_4117
+            addr.near @t0, _hstr_4142
             a1 := t0
             invoke out_cstr
             t0 = 1
@@ -4700,7 +4726,7 @@ cmd_new:
             invoke out_u64
             t0 = 1
             a0 := t0
-            addr.near @t0, _hstr_4129
+            addr.near @t0, _hstr_4154
             a1 := t0
             invoke out_cstr
             t0 = 0
@@ -4721,31 +4747,6 @@ print_usage:
             r_s0 := a0
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4140
-            a1 := t0
-            invoke out_cstr
-            t0 := r_s0
-            a0 := t0
-            addr.near @t0, _hstr_4145
-            a1 := t0
-            invoke out_cstr
-            t0 := r_s0
-            a0 := t0
-            addr.near @t0, _hstr_4150
-            a1 := t0
-            invoke out_cstr
-            t0 := r_s0
-            a0 := t0
-            addr.near @t0, _hstr_4155
-            a1 := t0
-            invoke out_cstr
-            t0 := r_s0
-            a0 := t0
-            addr.near @t0, _hstr_4160
-            a1 := t0
-            invoke out_cstr
-            t0 := r_s0
-            a0 := t0
             addr.near @t0, _hstr_4165
             a1 := t0
             invoke out_cstr
@@ -4762,6 +4763,31 @@ print_usage:
             t0 := r_s0
             a0 := t0
             addr.near @t0, _hstr_4180
+            a1 := t0
+            invoke out_cstr
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_4185
+            a1 := t0
+            invoke out_cstr
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_4190
+            a1 := t0
+            invoke out_cstr
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_4195
+            a1 := t0
+            invoke out_cstr
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_4200
+            a1 := t0
+            invoke out_cstr
+            t0 := r_s0
+            a0 := t0
+            addr.near @t0, _hstr_4205
             a1 := t0
             invoke out_cstr
         .ret:
@@ -4827,7 +4853,7 @@ run_cli:
             r_s0 := t0
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4222
+            addr.near @t0, _hstr_4247
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4836,7 +4862,7 @@ run_cli:
             end
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4226
+            addr.near @t0, _hstr_4251
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4846,7 +4872,7 @@ run_cli:
             end
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4231
+            addr.near @t0, _hstr_4256
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4861,7 +4887,7 @@ run_cli:
             else
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4243
+            addr.near @t0, _hstr_4268
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4877,7 +4903,7 @@ run_cli:
             else
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4254
+            addr.near @t0, _hstr_4279
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4893,7 +4919,7 @@ run_cli:
             else
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4265
+            addr.near @t0, _hstr_4290
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4909,7 +4935,7 @@ run_cli:
             else
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4276
+            addr.near @t0, _hstr_4301
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4925,7 +4951,7 @@ run_cli:
             else
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4287
+            addr.near @t0, _hstr_4312
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4941,7 +4967,7 @@ run_cli:
             else
             t0 := r_s0
             a0 := t0
-            addr.near @t0, _hstr_4298
+            addr.near @t0, _hstr_4323
             a1 := t0
             invoke cstr_eq
             t0 := r0
@@ -4963,7 +4989,7 @@ run_cli:
             end
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_4316
+            addr.near @t0, _hstr_4341
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -4973,7 +4999,7 @@ run_cli:
             invoke out_cstr
             t0 = 2
             a0 := t0
-            addr.near @t0, _hstr_4326
+            addr.near @t0, _hstr_4351
             a1 := t0
             invoke out_cstr
             t0 = 2
@@ -5195,141 +5221,146 @@ _hstr_3266:
     byte ", ", 0
 _hstr_3272:
     byte "system_settings", 0
-_hstr_3294:
+_hstr_3291:
+    byte ", ", 0
+_hstr_3297:
+    byte "system_telemetry", 0
+_hstr_3319:
     byte "usage: pack inspect <file.app | file.grd>", 10, 0
-_hstr_3322:
+_hstr_3347:
     byte "[pack] inspect: failed to read file: ", 0
-_hstr_3332:
+_hstr_3357:
     byte 10, 0
-_hstr_3359:
+_hstr_3384:
     byte "not a valid GRD1 archive", 0
-_hstr_3369:
+_hstr_3394:
     byte "Archive:     ", 0
-_hstr_3379:
+_hstr_3404:
     byte 10, "Format:      GRD1 v1", 10, "Entries:     ", 0
-_hstr_3391:
+_hstr_3416:
     byte 10, "Total Bytes: ", 0
-_hstr_3403:
+_hstr_3428:
     byte 10, 0
-_hstr_3432:
+_hstr_3457:
     byte "Bundle:      valid .app", 10, "Name:        ", 0
-_hstr_3450:
+_hstr_3475:
     byte 10, "Identifier:  ", 0
-_hstr_3468:
+_hstr_3493:
     byte 10, "Runtime:     ", 0
-_hstr_3492:
+_hstr_3517:
     byte " (x86_64, W^X verified)", 0
-_hstr_3502:
+_hstr_3527:
     byte " (aarch64, W^X verified)", 0
-_hstr_3510:
+_hstr_3535:
     byte 10, "Category:    ", 0
-_hstr_3534:
+_hstr_3559:
     byte "(default)", 0
-_hstr_3540:
+_hstr_3565:
     byte 10, "Icon:        ", 0
-_hstr_3558:
+_hstr_3583:
     byte 10, "Entry:       ", 0
-_hstr_3576:
+_hstr_3601:
     byte 10, "Permissions: ", 0
-_hstr_3587:
+_hstr_3612:
     byte 10, 0
-_hstr_3593:
+_hstr_3618:
     byte "Bundle:      raw GRD1 archive", 10, 0
-_hstr_3599:
+_hstr_3624:
     byte 10, "Members:", 10, 0
-_hstr_3659:
+_hstr_3684:
     byte "  [", 0
-_hstr_3671:
+_hstr_3696:
     byte "] ", 0
-_hstr_3682:
+_hstr_3707:
     byte "  off=", 0
-_hstr_3692:
+_hstr_3717:
     byte "  size=", 0
-_hstr_3702:
+_hstr_3727:
     byte 10, 0
-_hstr_3729:
+_hstr_3754:
     byte "usage: pack unpack <file.app | file.grd> <out_dir>", 10, 0
-_hstr_3763:
+_hstr_3788:
     byte "[pack] unpack: failed to read file: ", 0
-_hstr_3773:
+_hstr_3798:
     byte 10, 0
-_hstr_3801:
+_hstr_3826:
     byte "unpack failed", 0
-_hstr_3811:
+_hstr_3836:
     byte "[pack] unpacked ", 0
-_hstr_3823:
+_hstr_3848:
     byte " entries from ", 0
-_hstr_3833:
+_hstr_3858:
     byte " -> ", 0
-_hstr_3843:
+_hstr_3868:
     byte 10, 0
-_hstr_3866:
+_hstr_3891:
     byte "usage: pack new <out_dir> <AppName> <identifier> [category]", 10, 0
-_hstr_3988:
+_hstr_4013:
     byte "scaffold failed", 0
-_hstr_4018:
+_hstr_4043:
     byte "failed to write scaffolded project directory", 0
-_hstr_4049:
+_hstr_4074:
     byte "post-scaffold collection failed", 0
-_hstr_4076:
+_hstr_4101:
     byte "post-scaffold validation failed", 0
-_hstr_4087:
+_hstr_4112:
     byte "[pack] created starter Kahlua app '", 0
-_hstr_4097:
+_hstr_4122:
     byte "' (", 0
-_hstr_4107:
+_hstr_4132:
     byte ") in ", 0
-_hstr_4117:
+_hstr_4142:
     byte " (", 0
-_hstr_4129:
+_hstr_4154:
     byte " files, validated)", 10, 0
-_hstr_4140:
-    byte "pack ", 226, 128, 148, " Ruby .app Bundle & GRD1 Archive Packer (zero-Python, freestanding)", 10, 10, 0
-_hstr_4145:
-    byte "Usage:", 10, 0
-_hstr_4150:
-    byte "  pack initrd -o <out.img> <name=path> [<name=path> ...]", 10, 0
-_hstr_4155:
-    byte "  pack app <src_dir> -o <out.app>", 10, 0
-_hstr_4160:
-    byte "  pack app <src_dir> --validate-only", 10, 0
 _hstr_4165:
-    byte "  pack verify <file.app | file.grd> [--grd-only]", 10, 0
+    byte "pack ", 226, 128, 148, " Ruby .app Bundle & GRD1 Archive Packer (zero-Python, freestanding)", 10, 10, 0
 _hstr_4170:
-    byte "  pack inspect <file.app | file.grd>", 10, 0
+    byte "Usage:", 10, 0
 _hstr_4175:
-    byte "  pack unpack <file.app | file.grd> <out_dir>", 10, 0
+    byte "  pack initrd -o <out.img> <name=path> [<name=path> ...]", 10, 0
 _hstr_4180:
+    byte "  pack app <src_dir> -o <out.app>", 10, 0
+_hstr_4185:
+    byte "  pack app <src_dir> --validate-only", 10, 0
+_hstr_4190:
+    byte "  pack verify <file.app | file.grd> [--grd-only]", 10, 0
+_hstr_4195:
+    byte "  pack inspect <file.app | file.grd>", 10, 0
+_hstr_4200:
+    byte "  pack unpack <file.app | file.grd> <out_dir>", 10, 0
+_hstr_4205:
     byte "  pack new <out_dir> <AppName> <identifier> [category]", 10, 0
-_hstr_4222:
+_hstr_4247:
     byte "-h", 0
-_hstr_4226:
+_hstr_4251:
     byte "--help", 0
-_hstr_4231:
+_hstr_4256:
     byte "help", 0
-_hstr_4243:
+_hstr_4268:
     byte "initrd", 0
-_hstr_4254:
+_hstr_4279:
     byte "app", 0
-_hstr_4265:
+_hstr_4290:
     byte "verify", 0
-_hstr_4276:
+_hstr_4301:
     byte "inspect", 0
-_hstr_4287:
+_hstr_4312:
     byte "unpack", 0
-_hstr_4298:
+_hstr_4323:
     byte "new", 0
-_hstr_4316:
+_hstr_4341:
     byte "[pack] unknown command: ", 0
-_hstr_4326:
+_hstr_4351:
     byte 10, 0
 end
 // @hydro-provenance v1
-// @hydro-tool ver=0.1.0 commit=dev blake3=c97f9c720504d7c6581ead65c4ddb8bc336112354b922c5eb7b0d8c4760a961d target=portable
-// @hydro-input kind=hydro path=cli_core.hydro ver=0.0.0 blake3=02db01441a88cf8d173a08bbded1fbfaab1141bfac6ca35688e777a0bf461bbc
+// @hydro-tool ver=0.1.0 commit=dev blake3=4b0dcd5669184cb71cb929a6853677b4bc732b86173c90adb39644e48da51ffb target=portable
+// @hydro-input kind=hydro path=cli_core.hydro ver=0.0.0 blake3=900d3da5d175ba989098672b00f7d6a782f2af7339c96850cfd23378d2e57878
 // @hydro-input kind=asm path=exe/abi/exe.asm ver=1.0.0 blake3=759d3f1af429c6b435c66d38c5c1611ecb67a7094b28982e1479dbef4aab54c2
 // @hydro-input kind=asm path=exe/exe.asm ver=1.0.0 blake3=cb11fdb9928d88dbb33e5445188711320af925c01ba3443caa2f61423600308d
-// @hydro-input kind=asm path=host_io.asm ver=0.0.0 blake3=bad7d32f4080926c406617379a2548f130aebdf56ebcfcb361e5e8e317d46c69
+// @hydro-input kind=asm path=host_io.asm ver=0.0.0 blake3=db179e1f4605dbe7d489cb232f4df3bb212f1649411aba240d4b35bbeaa4bdba
+// @hydro-input kind=asm path=std/abi/darwin.asm ver=1.0.0 blake3=5bd0c599a3fca2935dddfb1833db005a618f363d70cd7f39cc3ca41d8daa2556
 // @hydro-input kind=asm path=std/abi/linux.asm ver=1.0.0 blake3=5eb1359f6282540833b14300655d5fd335c8f5942cb6d9476b5e6257b0993c30
 // @hydro-input kind=asm path=std/compress/deflate.asm ver=1.0.0 blake3=b5e4d3d9482c1e65533d92d39dd221fcc5535773cceae9ff752aedd1213eed1a
 // @hydro-input kind=asm path=std/crypto/blake3.asm ver=1.0.0 blake3=17c5f109bdcbbee0916c043911e656efc634c6a7489fe01c17251d0f17f9ee7c
@@ -5346,12 +5377,12 @@ end
 // @hydro-input kind=asm path=user/lib/gfx/font.asm ver=0.0.0 blake3=7797e6a5b69059442ef5263f1628728ab2fb879a149cce662a260bcfc557ab4d
 // @hydro-input kind=asm path=user/lib/gfx/math.asm ver=0.0.0 blake3=0e6eb8591449651450366050054bbcb2f7f1318253b3ab707e47c97e0e5b3bff
 // @hydro-input kind=hydro path=user/lib/milotic/css.hydro ver=0.0.0 blake3=f2dde41958f40f6bbef98b8420f682645eaa49cd4b89f6c886a191fb87972303
-// @hydro-input kind=hydro path=user/lib/milotic/types.hydro ver=0.0.0 blake3=f57b0dfbb9ef9326751c1e884e66234b4bf45851ccecfc870c71eac75d770fa8
+// @hydro-input kind=hydro path=user/lib/milotic/types.hydro ver=0.0.0 blake3=1ebe8a9e8c3a4bd7e034781a4259e7c6a5c3c6a05b967fb4dc9bed8b7943cf7b
 // @hydro-input kind=hydro path=user/lib/milotic/uiml.hydro ver=0.0.0 blake3=d4bbeae3b37ad913a3cd3f5ad76c689580fa3d4955a4707a5da00dbb37ed80d8
-// @hydro-input kind=hydro path=user/tools/pack/core/app_bundle.hydro ver=0.0.0 blake3=d54c2ff374977556a5d345b9ac2a7908485e16a969e4dce4029f2261fd2bd58e
+// @hydro-input kind=hydro path=user/tools/pack/core/app_bundle.hydro ver=0.0.0 blake3=3d33c3530662cd33a8e02a1d9a2a8c74a24275f810cca407e156c4e9c4170140
 // @hydro-input kind=asm path=user/tools/pack/core/gex_bridge.asm ver=0.0.0 blake3=d7c49993f4ed3fde1b4ed75bb65c41bf798bccb157d6cea016061718a6951003
 // @hydro-input kind=hydro path=user/tools/pack/core/grd1.hydro ver=0.0.0 blake3=1005f02a2adbeb8d3e11be22e27c7ed4f82cf7bd2dba824ee0b56af49c78fb1b
 // @hydro-input kind=asm path=user/vex/vector.asm ver=0.0.0 blake3=6bc4714d9961e08b85fc8934ec81744999faac86757fb0e5f4c78c02babdf5ec
-// @hydro-input kind=asm path=user/vex/vector_parse.asm ver=0.0.0 blake3=fefd0e3b81c452fee6a6383b3b9f1f4f48343eaa98bfb6c0e3fde3119446f671
+// @hydro-input kind=asm path=user/vex/vector_parse.asm ver=0.0.0 blake3=0801a12dbd2c6f6303135ad32cb560522d961b9d7b748829bdf5d58fc70da3d3
 // @hydro-input kind=asm path=user/vex/vector_rast.asm ver=0.0.0 blake3=6bdde931aa1f915f9e3929d9d1e04e513cc10ad45b60630f1b36e9044e945ca7
 // @hydro-provenance-end

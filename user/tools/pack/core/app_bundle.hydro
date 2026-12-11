@@ -27,6 +27,7 @@ export const PERM_CONSOLE_STREAM: u32   = 1 << 0
 export const PERM_STORAGE_FOLDER: u32   = 1 << 1
 export const PERM_SHELL_CONTROL: u32    = 1 << 2
 export const PERM_SYSTEM_SETTINGS: u32  = 1 << 3
+export const PERM_SYSTEM_TELEMETRY: u32 = 1 << 4
 
 // ---- Scratch Arena Sizing ----
 export const MIN_SCRATCH_BYTES: u64     = 1048576   // 1 MiB covers member table + Milotic UIML/CSS + scaffold
@@ -224,6 +225,7 @@ region text
         if grd1.bytes_eq(tok, len, "storage_folder", 14) then return PERM_STORAGE_FOLDER end
         if grd1.bytes_eq(tok, len, "shell_control", 13) then return PERM_SHELL_CONTROL end
         if grd1.bytes_eq(tok, len, "system_settings", 15) then return PERM_SYSTEM_SETTINGS end
+        if grd1.bytes_eq(tok, len, "system_telemetry", 16) then return PERM_SYSTEM_TELEMETRY end
         return 0
     end
 

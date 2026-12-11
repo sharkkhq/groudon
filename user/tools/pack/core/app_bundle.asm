@@ -16,6 +16,7 @@ PERM_CONSOLE_STREAM = 1
 PERM_STORAGE_FOLDER = 2
 PERM_SHELL_CONTROL = 4
 PERM_SYSTEM_SETTINGS = 8
+PERM_SYSTEM_TELEMETRY = 16
 MIN_SCRATCH_BYTES = 1048576
 MILOTIC_ARENA_MIN = 786432
 MEMBER_TABLE_BYTES = 16384
@@ -1075,7 +1076,7 @@ match_permission:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_733
+            addr.near @t0, _hstr_738
             a2 := t0
             t0 = 14
             a3 := t0
@@ -1090,7 +1091,7 @@ match_permission:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_744
+            addr.near @t0, _hstr_749
             a2 := t0
             t0 = 14
             a3 := t0
@@ -1105,7 +1106,7 @@ match_permission:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_755
+            addr.near @t0, _hstr_760
             a2 := t0
             t0 = 13
             a3 := t0
@@ -1120,7 +1121,7 @@ match_permission:
             a0 := t0
             t0 := r_s1
             a1 := t0
-            addr.near @t0, _hstr_766
+            addr.near @t0, _hstr_771
             a2 := t0
             t0 = 15
             a3 := t0
@@ -1128,6 +1129,21 @@ match_permission:
             t0 := r0
             if t0 ~= 0 then
             t0 = 8
+            r0 := t0
+            goto .ret
+            end
+            t0 := r_s0
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr.near @t0, _hstr_782
+            a2 := t0
+            t0 = 16
+            a3 := t0
+            invoke grd1.bytes_eq
+            t0 := r0
+            if t0 ~= 0 then
+            t0 = 16
             r0 := t0
             goto .ret
             end
@@ -1259,7 +1275,7 @@ is_permissions_array_start:
             a0 := t0
             t0 = 11
             a1 := t0
-            addr.near @t0, _hstr_860
+            addr.near @t0, _hstr_876
             a2 := t0
             t0 = 11
             a3 := t0
@@ -2505,7 +2521,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_1772
+            addr.near @t0, _hstr_1788
             a2 := t0
             t0 = 11
             a3 := t0
@@ -2529,7 +2545,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_1791
+            addr.near @t0, _hstr_1807
             a2 := t0
             t0 = 4
             a3 := t0
@@ -2645,7 +2661,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_1871
+            addr.near @t0, _hstr_1887
             a2 := t0
             t0 = 10
             a3 := t0
@@ -2761,7 +2777,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_1951
+            addr.near @t0, _hstr_1967
             a2 := t0
             t0 = 7
             a3 := t0
@@ -2853,7 +2869,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l20]
             a1 := t0
-            addr.near @t0, _hstr_2019
+            addr.near @t0, _hstr_2035
             a2 := t0
             t0 = 3
             a3 := t0
@@ -2874,7 +2890,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l20]
             a1 := t0
-            addr.near @t0, _hstr_2036
+            addr.near @t0, _hstr_2052
             a2 := t0
             t0 = 6
             a3 := t0
@@ -2906,7 +2922,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_2061
+            addr.near @t0, _hstr_2077
             a2 := t0
             t0 = 4
             a3 := t0
@@ -3023,7 +3039,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_2144
+            addr.near @t0, _hstr_2160
             a2 := t0
             t0 = 7
             a3 := t0
@@ -3119,7 +3135,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_2212
+            addr.near @t0, _hstr_2228
             a2 := t0
             t0 = 8
             a3 := t0
@@ -3215,7 +3231,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_2280
+            addr.near @t0, _hstr_2296
             a2 := t0
             t0 = 5
             a3 := t0
@@ -3332,7 +3348,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_2363
+            addr.near @t0, _hstr_2379
             a2 := t0
             t0 = 4
             a3 := t0
@@ -3449,7 +3465,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = mem64[stack + frame.l15]
             a1 := t0
-            addr.near @t0, _hstr_2446
+            addr.near @t0, _hstr_2462
             a2 := t0
             t0 = 5
             a3 := t0
@@ -3613,7 +3629,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = 32
             a1 := t0
-            addr.near @t0, _hstr_2575
+            addr.near @t0, _hstr_2591
             a2 := t0
             t0 = 8
             a3 := t0
@@ -3641,7 +3657,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = 32
             a1 := t0
-            addr.near @t0, _hstr_2598
+            addr.near @t0, _hstr_2614
             a2 := t0
             t0 = 8
             a3 := t0
@@ -3668,7 +3684,7 @@ parse_and_validate_manifest:
             a0 := t0
             t0 = 32
             a1 := t0
-            addr.near @t0, _hstr_2620
+            addr.near @t0, _hstr_2636
             a2 := t0
             t0 = 9
             a3 := t0
@@ -3707,7 +3723,7 @@ validate_uiml_with_scratch:
             invoke align16
             t0 := r0
             r_s0 := t0
-            t0 = 9088
+            t0 = 9104
             a0 := t0
             invoke align16
             t0 := r0
@@ -4185,7 +4201,7 @@ validate_app_members:
             a0 := t0
             t0 = mem64[stack + frame.l1]
             a1 := t0
-            addr.near @t0, _hstr_3167
+            addr.near @t0, _hstr_3183
             a2 := t0
             t0 = 8
             a3 := t0
@@ -4600,7 +4616,7 @@ validate_app_members:
             a0 := t0
             t0 = mem64[stack + frame.l1]
             a1 := t0
-            addr.near @t0, _hstr_3536
+            addr.near @t0, _hstr_3552
             a2 := t0
             t0 = 9
             a3 := t0
@@ -4619,7 +4635,7 @@ validate_app_members:
             a0 := t0
             t0 = 32
             a1 := t0
-            addr.near @t0, _hstr_3551
+            addr.near @t0, _hstr_3567
             a2 := t0
             t0 = 9
             a3 := t0
@@ -4978,7 +4994,7 @@ pack_app_bundle:
             a0 := t0
             t0 = mem64[stack + frame.l2]
             a1 := t0
-            addr.near @t0, _hstr_3875
+            addr.near @t0, _hstr_3891
             a2 := t0
             t0 = 8
             a3 := t0
@@ -5708,7 +5724,7 @@ scaffold_kahlua_app:
             end
             .L113:
             if t0 ~= 0 then
-            addr.near @t0, _hstr_4476
+            addr.near @t0, _hstr_4492
             mem64[stack + frame.l5] = t0
             t0 = 11
             mem64[stack + frame.l6] = t0
@@ -5783,7 +5799,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4536
+            addr.near @t0, _hstr_4552
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -5825,7 +5841,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4563
+            addr.near @t0, _hstr_4579
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -5867,7 +5883,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4590
+            addr.near @t0, _hstr_4606
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -5909,7 +5925,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4617
+            addr.near @t0, _hstr_4633
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -5951,7 +5967,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4644
+            addr.near @t0, _hstr_4660
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -5977,7 +5993,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4665
+            addr.near @t0, _hstr_4681
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -5997,7 +6013,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4678
+            addr.near @t0, _hstr_4694
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6017,7 +6033,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4691
+            addr.near @t0, _hstr_4707
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6037,7 +6053,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4704
+            addr.near @t0, _hstr_4720
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6057,7 +6073,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4717
+            addr.near @t0, _hstr_4733
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6077,7 +6093,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4730
+            addr.near @t0, _hstr_4746
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6097,7 +6113,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4743
+            addr.near @t0, _hstr_4759
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6117,7 +6133,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4756
+            addr.near @t0, _hstr_4772
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6143,7 +6159,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4777
+            addr.near @t0, _hstr_4793
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6185,7 +6201,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4804
+            addr.near @t0, _hstr_4820
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6205,69 +6221,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4817
-            a3 := t0
-            invoke append_cstr
-            t0 := r0
-            if t0 == 0 then
-                t0 = 1
-            else
-                t0 = 0
-            end
-            if t0 ~= 0 then
-            t0 = 10
-            r0 := t0
-            goto .ret
-            end
-            t0 := r_s0
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr_stack @t0, frame.l11
-            a2 := t0
-            t0 := r_s3
-            a3 := t0
-            t0 := r_s4
-            a4 := t0
-            invoke append_slice
-            t0 := r0
-            if t0 == 0 then
-                t0 = 1
-            else
-                t0 = 0
-            end
-            if t0 ~= 0 then
-            t0 = 10
-            r0 := t0
-            goto .ret
-            end
-            t0 := r_s0
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr_stack @t0, frame.l11
-            a2 := t0
-            addr.near @t0, _hstr_4844
-            a3 := t0
-            invoke append_cstr
-            t0 := r0
-            if t0 == 0 then
-                t0 = 1
-            else
-                t0 = 0
-            end
-            if t0 ~= 0 then
-            t0 = 10
-            r0 := t0
-            goto .ret
-            end
-            t0 := r_s0
-            a0 := t0
-            t0 := r_s1
-            a1 := t0
-            addr_stack @t0, frame.l11
-            a2 := t0
-            addr.near @t0, _hstr_4857
+            addr.near @t0, _hstr_4833
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6309,7 +6263,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4884
+            addr.near @t0, _hstr_4860
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6329,7 +6283,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4897
+            addr.near @t0, _hstr_4873
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6349,7 +6303,29 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4910
+            t0 := r_s3
+            a3 := t0
+            t0 := r_s4
+            a4 := t0
+            invoke append_slice
+            t0 := r0
+            if t0 == 0 then
+                t0 = 1
+            else
+                t0 = 0
+            end
+            if t0 ~= 0 then
+            t0 = 10
+            r0 := t0
+            goto .ret
+            end
+            t0 := r_s0
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr_stack @t0, frame.l11
+            a2 := t0
+            addr.near @t0, _hstr_4900
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6369,7 +6345,47 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4923
+            addr.near @t0, _hstr_4913
+            a3 := t0
+            invoke append_cstr
+            t0 := r0
+            if t0 == 0 then
+                t0 = 1
+            else
+                t0 = 0
+            end
+            if t0 ~= 0 then
+            t0 = 10
+            r0 := t0
+            goto .ret
+            end
+            t0 := r_s0
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr_stack @t0, frame.l11
+            a2 := t0
+            addr.near @t0, _hstr_4926
+            a3 := t0
+            invoke append_cstr
+            t0 := r0
+            if t0 == 0 then
+                t0 = 1
+            else
+                t0 = 0
+            end
+            if t0 ~= 0 then
+            t0 = 10
+            r0 := t0
+            goto .ret
+            end
+            t0 := r_s0
+            a0 := t0
+            t0 := r_s1
+            a1 := t0
+            addr_stack @t0, frame.l11
+            a2 := t0
+            addr.near @t0, _hstr_4939
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6395,7 +6411,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4944
+            addr.near @t0, _hstr_4960
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6415,7 +6431,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4957
+            addr.near @t0, _hstr_4973
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6435,7 +6451,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4970
+            addr.near @t0, _hstr_4986
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6455,7 +6471,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4983
+            addr.near @t0, _hstr_4999
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6475,7 +6491,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_4996
+            addr.near @t0, _hstr_5012
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6495,7 +6511,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_5009
+            addr.near @t0, _hstr_5025
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6515,7 +6531,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_5022
+            addr.near @t0, _hstr_5038
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6535,7 +6551,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_5035
+            addr.near @t0, _hstr_5051
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6555,7 +6571,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_5048
+            addr.near @t0, _hstr_5064
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6581,7 +6597,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_5069
+            addr.near @t0, _hstr_5085
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6623,7 +6639,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_5096
+            addr.near @t0, _hstr_5112
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6643,7 +6659,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_5109
+            addr.near @t0, _hstr_5125
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6663,7 +6679,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_5122
+            addr.near @t0, _hstr_5138
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6683,7 +6699,7 @@ scaffold_kahlua_app:
             a1 := t0
             addr_stack @t0, frame.l11
             a2 := t0
-            addr.near @t0, _hstr_5135
+            addr.near @t0, _hstr_5151
             a3 := t0
             invoke append_cstr
             t0 := r0
@@ -6709,7 +6725,7 @@ scaffold_kahlua_app:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_5157
+            addr.near @t0, _hstr_5173
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l22
@@ -6760,7 +6776,7 @@ scaffold_kahlua_app:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_5184
+            addr.near @t0, _hstr_5200
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l22
@@ -6811,7 +6827,7 @@ scaffold_kahlua_app:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_5211
+            addr.near @t0, _hstr_5227
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l22
@@ -6862,7 +6878,7 @@ scaffold_kahlua_app:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_5238
+            addr.near @t0, _hstr_5254
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l22
@@ -6913,7 +6929,7 @@ scaffold_kahlua_app:
             t1 = mem64[stack + frame.e0]
             t0 += t1
             mem64[stack + frame.e0] = t0
-            addr.near @t0, _hstr_5265
+            addr.near @t0, _hstr_5281
             t1 = mem64[stack + frame.e0]
             mem64[t1] = t0
             addr_stack @t0, frame.l22
@@ -7050,142 +7066,144 @@ scaffold_kahlua_app:
 end
 
 region rodata
-_hstr_733:
+_hstr_738:
     byte "console_stream", 0
-_hstr_744:
+_hstr_749:
     byte "storage_folder", 0
-_hstr_755:
+_hstr_760:
     byte "shell_control", 0
-_hstr_766:
+_hstr_771:
     byte "system_settings", 0
-_hstr_860:
+_hstr_782:
+    byte "system_telemetry", 0
+_hstr_876:
     byte "permissions", 0
-_hstr_1772:
+_hstr_1788:
     byte "permissions", 0
-_hstr_1791:
+_hstr_1807:
     byte "name", 0
-_hstr_1871:
+_hstr_1887:
     byte "identifier", 0
-_hstr_1951:
+_hstr_1967:
     byte "runtime", 0
-_hstr_2019:
+_hstr_2035:
     byte "exe", 0
-_hstr_2036:
+_hstr_2052:
     byte "kahlua", 0
-_hstr_2061:
+_hstr_2077:
     byte "icon", 0
-_hstr_2144:
+_hstr_2160:
     byte "summary", 0
-_hstr_2212:
+_hstr_2228:
     byte "category", 0
-_hstr_2280:
+_hstr_2296:
     byte "entry", 0
-_hstr_2363:
+_hstr_2379:
     byte "view", 0
-_hstr_2446:
+_hstr_2462:
     byte "style", 0
-_hstr_2575:
+_hstr_2591:
     byte "main.exe", 0
-_hstr_2598:
+_hstr_2614:
     byte "main.lua", 0
-_hstr_2620:
+_hstr_2636:
     byte "view.uiml", 0
-_hstr_3167:
+_hstr_3183:
     byte "app.toml", 0
-_hstr_3536:
+_hstr_3552:
     byte "style.css", 0
-_hstr_3551:
+_hstr_3567:
     byte "style.css", 0
-_hstr_3875:
+_hstr_3891:
     byte "app.toml", 0
-_hstr_4476:
+_hstr_4492:
     byte "Accessories", 0
-_hstr_4536:
+_hstr_4552:
     byte "name = ", 34, 0
-_hstr_4563:
+_hstr_4579:
     byte 34, 10, "identifier = ", 34, 0
-_hstr_4590:
+_hstr_4606:
     byte 34, 10, "summary = ", 34, 0
-_hstr_4617:
+_hstr_4633:
     byte " for Ruby OS", 34, 10, "category = ", 34, 0
-_hstr_4644:
+_hstr_4660:
     byte 34, 10, "runtime = ", 34, "kahlua", 34, 10, "entry = ", 34, "main.lua", 34, 10, "view = ", 34, "view.uiml", 34, 10, "style = ", 34, "style.css", 34, 10, "icon = ", 34, "icon.vex", 34, 10, "permissions = []", 10, 0
-_hstr_4665:
+_hstr_4681:
     byte "vex 1", 10, "canvas 64 64", 10, 10, "radial g_shadow 32 58 20", 10, 0
-_hstr_4678:
+_hstr_4694:
     byte "    stop 0 #00000048", 10, "    stop 0.7 #00000014", 10, "    stop 1 #00000000", 10, "end", 10, 10, 0
-_hstr_4691:
+_hstr_4707:
     byte "linear g_tile 32 6 32 58", 10, "    stop 0 #64BAFF", 10, "    stop 0.5 #3689E6", 10, "    stop 1 #0D52BF", 10, "end", 10, 10, 0
-_hstr_4704:
+_hstr_4720:
     byte "linear g_rim 32 7 32 57", 10, "    stop 0 #FFFFFF52", 10, "    stop 0.3 #FFFFFF18", 10, "    stop 1 #FFFFFF24", 10, "end", 10, 10, 0
-_hstr_4717:
+_hstr_4733:
     byte "push", 10, "translate 32 58", 10, "scale 1 0.18", 10, "translate -32 -58", 10, "fill @g_shadow", 10, "circle 32 58 20", 10, "pop", 10, 10, 0
-_hstr_4730:
+_hstr_4746:
     byte "fill @g_tile", 10, "stroke #002E99CC", 10, "width 1", 10, "roundrect 8 6 48 52 10", 10, 10, 0
-_hstr_4743:
+_hstr_4759:
     byte "fill none", 10, "stroke @g_rim", 10, "width 1", 10, "roundrect 9 7 46 50 9", 10, 10, 0
-_hstr_4756:
+_hstr_4772:
     byte "fill #FFFFFF", 10, "stroke none", 10, "circle 32 28 8", 10, "roundrect 20 40 24 6 3", 10, 0
-_hstr_4777:
+_hstr_4793:
     byte "<window title=", 34, 0
-_hstr_4804:
+_hstr_4820:
     byte 34, " width=", 34, "520", 34, " height=", 34, "360", 34, " min-width=", 34, "360", 34, " min-height=", 34, "260", 34, " resizable=", 34, "true", 34, ">", 10, 0
-_hstr_4817:
+_hstr_4833:
     byte "    <header-bar>", 10, "        <label slot=", 34, "center", 34, " class=", 34, "header-title", 34, ">", 0
-_hstr_4844:
+_hstr_4860:
     byte "</label>", 10, "    </header-bar>", 10, 10, "    <box class=", 34, "app-body", 34, ">", 10, "        <box class=", 34, "hero-card", 34, ">", 10, 0
-_hstr_4857:
+_hstr_4873:
     byte "            <label class=", 34, "hero-title", 34, ">", 0
-_hstr_4884:
+_hstr_4900:
     byte "</label>", 10, "            <label id=", 34, "status-label", 34, " class=", 34, "hero-subtitle", 34, ">Ready on Ruby OS.</label>", 10, 0
-_hstr_4897:
+_hstr_4913:
     byte "            <box class=", 34, "action-row", 34, ">", 10, 0
-_hstr_4910:
+_hstr_4926:
     byte "                <button id=", 34, "btn-action", 34, " class=", 34, "suggested", 34, " on-click=", 34, "on_primary_action", 34, ">Get Started</button>", 10, 0
-_hstr_4923:
+_hstr_4939:
     byte "            </box>", 10, "        </box>", 10, "    </box>", 10, "</window>", 10, 0
-_hstr_4944:
+_hstr_4960:
     byte "/* Emerald Scoped Stylesheet (Spec 15) */", 10, 10, 0
-_hstr_4957:
+_hstr_4973:
     byte ".header-title {", 10, "    font-size: 13pt;", 10, "    font-weight: semibold;", 10, "    color: @text-primary;", 10, "}", 10, 10, 0
-_hstr_4970:
+_hstr_4986:
     byte ".app-body {", 10, "    display: flex;", 10, "    direction: column;", 10, "    grow: 1;", 10, 0
-_hstr_4983:
+_hstr_4999:
     byte "    padding: 18pt;", 10, "    gap: 12pt;", 10, "    background: @window-bg;", 10, "}", 10, 10, 0
-_hstr_4996:
+_hstr_5012:
     byte ".hero-card {", 10, "    display: flex;", 10, "    direction: column;", 10, "    padding: 18pt;", 10, "    gap: 10pt;", 10, 0
-_hstr_5009:
+_hstr_5025:
     byte "    background: @view-bg;", 10, "    border: 1pt @border-subtle;", 10, "    border-radius: 6pt;", 10, "}", 10, 10, 0
-_hstr_5022:
+_hstr_5038:
     byte ".hero-title {", 10, "    font-size: 18pt;", 10, "    font-weight: semibold;", 10, "    color: @text-primary;", 10, "}", 10, 10, 0
-_hstr_5035:
+_hstr_5051:
     byte ".hero-subtitle {", 10, "    font-size: 13pt;", 10, "    color: @text-secondary;", 10, "}", 10, 10, 0
-_hstr_5048:
+_hstr_5064:
     byte ".action-row {", 10, "    display: flex;", 10, "    direction: row;", 10, "    gap: 8pt;", 10, "    margin: 6pt 0pt 0pt 0pt;", 10, "}", 10, 0
-_hstr_5069:
+_hstr_5085:
     byte "-- ", 0
-_hstr_5096:
+_hstr_5112:
     byte " controller (Kahlua Lua 5.5)", 10, 10, "local clicks = 0", 10, 10, 0
-_hstr_5109:
+_hstr_5125:
     byte "function on_primary_action()", 10, "    clicks = clicks + 1", 10, 0
-_hstr_5122:
+_hstr_5138:
     byte "    if clicks == 1 then", 10, "        ui_set_text(", 34, "status-label", 34, ", ", 34, "Clicked 1 time.", 34, ")", 10, 0
-_hstr_5135:
+_hstr_5151:
     byte "    else", 10, "        ui_set_text(", 34, "status-label", 34, ", ", 34, "Clicked ", 34, " .. tostring(clicks) .. ", 34, " times.", 34, ")", 10, "    end", 10, "end", 10, 0
-_hstr_5157:
+_hstr_5173:
     byte "app.toml", 0
-_hstr_5184:
+_hstr_5200:
     byte "icon.vex", 0
-_hstr_5211:
+_hstr_5227:
     byte "view.uiml", 0
-_hstr_5238:
+_hstr_5254:
     byte "style.css", 0
-_hstr_5265:
+_hstr_5281:
     byte "main.lua", 0
 end
 // @hydro-provenance v1
-// @hydro-tool ver=0.1.0 commit=dev blake3=c97f9c720504d7c6581ead65c4ddb8bc336112354b922c5eb7b0d8c4760a961d target=portable
-// @hydro-input kind=hydro path=app_bundle.hydro ver=0.0.0 blake3=d54c2ff374977556a5d345b9ac2a7908485e16a969e4dce4029f2261fd2bd58e
+// @hydro-tool ver=0.1.0 commit=dev blake3=4b0dcd5669184cb71cb929a6853677b4bc732b86173c90adb39644e48da51ffb target=portable
+// @hydro-input kind=hydro path=app_bundle.hydro ver=0.0.0 blake3=3d33c3530662cd33a8e02a1d9a2a8c74a24275f810cca407e156c4e9c4170140
 // @hydro-input kind=asm path=exe/abi/exe.asm ver=1.0.0 blake3=759d3f1af429c6b435c66d38c5c1611ecb67a7094b28982e1479dbef4aab54c2
 // @hydro-input kind=asm path=exe/exe.asm ver=1.0.0 blake3=cb11fdb9928d88dbb33e5445188711320af925c01ba3443caa2f61423600308d
 // @hydro-input kind=asm path=gex_bridge.asm ver=0.0.0 blake3=d7c49993f4ed3fde1b4ed75bb65c41bf798bccb157d6cea016061718a6951003
@@ -7205,9 +7223,9 @@ end
 // @hydro-input kind=asm path=user/lib/gfx/font.asm ver=0.0.0 blake3=7797e6a5b69059442ef5263f1628728ab2fb879a149cce662a260bcfc557ab4d
 // @hydro-input kind=asm path=user/lib/gfx/math.asm ver=0.0.0 blake3=0e6eb8591449651450366050054bbcb2f7f1318253b3ab707e47c97e0e5b3bff
 // @hydro-input kind=hydro path=user/lib/milotic/css.hydro ver=0.0.0 blake3=f2dde41958f40f6bbef98b8420f682645eaa49cd4b89f6c886a191fb87972303
-// @hydro-input kind=hydro path=user/lib/milotic/types.hydro ver=0.0.0 blake3=f57b0dfbb9ef9326751c1e884e66234b4bf45851ccecfc870c71eac75d770fa8
+// @hydro-input kind=hydro path=user/lib/milotic/types.hydro ver=0.0.0 blake3=1ebe8a9e8c3a4bd7e034781a4259e7c6a5c3c6a05b967fb4dc9bed8b7943cf7b
 // @hydro-input kind=hydro path=user/lib/milotic/uiml.hydro ver=0.0.0 blake3=d4bbeae3b37ad913a3cd3f5ad76c689580fa3d4955a4707a5da00dbb37ed80d8
 // @hydro-input kind=asm path=user/vex/vector.asm ver=0.0.0 blake3=6bc4714d9961e08b85fc8934ec81744999faac86757fb0e5f4c78c02babdf5ec
-// @hydro-input kind=asm path=user/vex/vector_parse.asm ver=0.0.0 blake3=fefd0e3b81c452fee6a6383b3b9f1f4f48343eaa98bfb6c0e3fde3119446f671
+// @hydro-input kind=asm path=user/vex/vector_parse.asm ver=0.0.0 blake3=0801a12dbd2c6f6303135ad32cb560522d961b9d7b748829bdf5d58fc70da3d3
 // @hydro-input kind=asm path=user/vex/vector_rast.asm ver=0.0.0 blake3=6bdde931aa1f915f9e3929d9d1e04e513cc10ad45b60630f1b36e9044e945ca7
 // @hydro-provenance-end
