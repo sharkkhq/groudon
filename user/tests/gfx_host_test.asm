@@ -2805,6 +2805,574 @@ test_surface_crossfade_rect:
     call record_fail
     ret
 
+test_motion_wheel_and_scrollbar_geom:
+    push rbx
+    push r12
+
+    // 1. wheel_delta_q8: zero/invalid, exact notches, fractional min_step clamp, large 64-bit no-overflow
+    xor edi, edi
+    mov esi, 48
+    mov edx, 256
+    call motion.wheel_delta_q8
+    test eax, eax
+    jnz .fail
+
+    mov edi, 120
+    xor esi, esi
+    mov edx, 256
+    call motion.wheel_delta_q8
+    test eax, eax
+    jnz .fail
+
+    mov edi, 120
+    mov esi, -10
+    mov edx, 256
+    call motion.wheel_delta_q8
+    test eax, eax
+    jnz .fail
+
+    // +120 * 48 * 256 / 120 = +12288
+    mov edi, 120
+    mov esi, 48
+    mov edx, 256
+    call motion.wheel_delta_q8
+    cmp eax, 12288
+    jne .fail
+
+    // -240 * 48 * 256 / 120 = -24576
+    mov edi, -240
+    mov esi, 48
+    mov edx, 256
+    call motion.wheel_delta_q8
+    cmp eax, -24576
+    jne .fail
+
+    // Tiny positive tick (+1 * 3 * 256 / 120 = 6) clamped to min_step_q8 = 128
+    mov edi, 1
+    mov esi, 3
+    mov edx, 128
+    call motion.wheel_delta_q8
+    cmp eax, 128
+    jne .fail
+
+    // Tiny negative tick (-1 * 3 * 256 / 120 = -6) clamped to -128
+    mov edi, -1
+    mov esi, 3
+    mov edx, 128
+    call motion.wheel_delta_q8
+    cmp eax, -128
+    jne .fail
+
+    // Large product: 10000 * 1000 * 256 / 120 = 21333333 (would overflow 32-bit without 64-bit intermediate!)
+    mov edi, 10000
+    mov esi, 1000
+    xor edx, edx
+    call motion.wheel_delta_q8
+    cmp eax, 21333333
+    jne .fail
+
+    // 2. scrollbar_thumb: normal (inverted=0)
+    //    track_pos=10, track_len=200, min_thumb=24, vp=100, content=500 -> thumb_len=40, travel=160, max_q8=102400
+    lea rbx, [rip + sb_spec]
+    mov dword [rbx + motion.ScrollbarSpec.track_pos], 10
+    mov dword [rbx + motion.ScrollbarSpec.track_len], 200
+    mov dword [rbx + motion.ScrollbarSpec.min_thumb], 24
+    mov dword [rbx + motion.ScrollbarSpec.inverted], 0
+    mov dword [rbx + motion.ScrollbarSpec.viewport_len], 100
+    mov dword [rbx + motion.ScrollbarSpec.content_len], 500
+    mov dword [rbx + motion.ScrollbarSpec.pos_q8], 0
+    mov dword [rbx + motion.ScrollbarSpec._pad], 0
+
+    // Top (pos_q8 = 0) -> (10, 40)
+    mov rdi, rbx
+    call motion.scrollbar_thumb
+    cmp eax, 10
+    jne .fail
+    cmp edx, 40
+    jne .fail
+
+    // Mid (pos_q8 = 51200) -> (10 + 80 = 90, 40)
+    mov dword [rbx + motion.ScrollbarSpec.pos_q8], 51200
+    mov rdi, rbx
+    call motion.scrollbar_thumb
+    cmp eax, 90
+    jne .fail
+    cmp edx, 40
+    jne .fail
+
+    // Bottom (pos_q8 = 102400) -> (10 + 160 = 170, 40)
+    mov dword [rbx + motion.ScrollbarSpec.pos_q8], 102400
+    mov rdi, rbx
+    call motion.scrollbar_thumb
+    cmp eax, 170
+    jne .fail
+    cmp edx, 40
+    jne .fail
+
+    // Overshoot pos_q8 clamps to bottom (170, 40); negative clamps to top (10, 40)
+    mov dword [rbx + motion.ScrollbarSpec.pos_q8], 999999
+    mov rdi, rbx
+    call motion.scrollbar_thumb
+    cmp eax, 170
+    jne .fail
+    mov dword [rbx + motion.ScrollbarSpec.pos_q8], -500
+    mov rdi, rbx
+    call motion.scrollbar_thumb
+    cmp eax, 10
+    jne .fail
+
+    // 3. scrollbar_thumb: inverted (inverted=1, Terminal scrollback: 0 = bottom)
+    mov dword [rbx + motion.ScrollbarSpec.inverted], 1
+    mov dword [rbx + motion.ScrollbarSpec.pos_q8], 0
+    mov rdi, rbx
+    call motion.scrollbar_thumb
+    cmp eax, 170
+    jne .fail
+    cmp edx, 40
+    jne .fail
+
+    mov dword [rbx + motion.ScrollbarSpec.pos_q8], 102400
+    mov rdi, rbx
+    call motion.scrollbar_thumb
+    cmp eax, 10
+    jne .fail
+    cmp edx, 40
+    jne .fail
+
+    // Non-scrollable (content_len <= viewport_len) returns (track_pos, 0)
+    mov dword [rbx + motion.ScrollbarSpec.content_len], 100
+    mov rdi, rbx
+    call motion.scrollbar_thumb
+    cmp eax, 10
+    jne .fail
+    test edx, edx
+    jnz .fail
+
+    // min_thumb clamp: vp=10, content=10000 -> raw=0, clamped to min_thumb=24
+    mov dword [rbx + motion.ScrollbarSpec.viewport_len], 10
+    mov dword [rbx + motion.ScrollbarSpec.content_len], 10000
+    mov rdi, rbx
+    call motion.scrollbar_thumb
+    cmp edx, 24
+    jne .fail
+
+    // 4. scrollbar_drag_pos_q8: normal & inverted + drag_offset + clamp
+    mov dword [rbx + motion.ScrollbarSpec.viewport_len], 100
+    mov dword [rbx + motion.ScrollbarSpec.content_len], 500
+    mov dword [rbx + motion.ScrollbarSpec.inverted], 0
+
+    // Normal: pointer=100, drag_offset=10 -> rel = 100 - 10 - 10 = 80 / 160 -> 51200
+    mov rdi, rbx
+    mov esi, 100
+    mov edx, 10
+    call motion.scrollbar_drag_pos_q8
+    cmp eax, 51200
+    jne .fail
+
+    // Normal: pointer=180, drag_offset=10 -> rel=160 -> 102400
+    mov rdi, rbx
+    mov esi, 180
+    mov edx, 10
+    call motion.scrollbar_drag_pos_q8
+    cmp eax, 102400
+    jne .fail
+
+    // Normal: pointer below track -> clamped to 0
+    mov rdi, rbx
+    mov esi, 0
+    mov edx, 10
+    call motion.scrollbar_drag_pos_q8
+    test eax, eax
+    jnz .fail
+
+    // Inverted: pointer=180, drag_offset=10 -> bottom -> 0; pointer=20, drag_offset=10 -> top -> 102400
+    mov dword [rbx + motion.ScrollbarSpec.inverted], 1
+    mov rdi, rbx
+    mov esi, 180
+    mov edx, 10
+    call motion.scrollbar_drag_pos_q8
+    test eax, eax
+    jnz .fail
+
+    mov rdi, rbx
+    mov esi, 20
+    mov edx, 10
+    call motion.scrollbar_drag_pos_q8
+    cmp eax, 102400
+    jne .fail
+
+    lea rdi, [rip + tn_motion_sb_geom]
+    mov rsi, tn_motion_sb_geom_e - tn_motion_sb_geom
+    call record_pass
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_motion_sb_geom]
+    mov rsi, tn_motion_sb_geom_e - tn_motion_sb_geom
+    call record_fail
+    pop r12
+    pop rbx
+    ret
+
+test_motion_overlay_scrollbar:
+    push rbx
+    push r12
+    push r13
+
+    lea rbx, [rip + sb_state]
+    mov rdi, rbx
+    call motion.scrollbar_init
+    cmp dword [rbx + motion.OverlayScrollbar.vis_q16], 0
+    jne .fail
+    cmp dword [rbx + motion.OverlayScrollbar.expand_q16], 0
+    jne .fail
+    cmp dword [rbx + motion.OverlayScrollbar.flags], 0
+    jne .fail
+
+    // Wake at t=1_000_000_000 with hold_ns=200_000_000 (200 ms)
+    mov r12, 1000000000
+    mov rdi, rbx
+    mov rsi, r12
+    mov rdx, 200000000
+    call motion.scrollbar_wake
+    mov eax, dword [rbx + motion.OverlayScrollbar.flags]
+    test eax, motion.SB_FLAG_ACTIVE
+    jz .fail
+
+    // Step 1 frame while holding (not hovered): vis rises, expand stays 0, returns 1
+    add r12, 16000000
+    mov rdi, rbx
+    xor esi, esi                // hovered=0
+    xor edx, edx                // dragging=0
+    xor ecx, ecx                // coasting=0
+    mov r8, r12
+    xor r9d, r9d                // reduce_motion=0
+    call motion.scrollbar_step
+    cmp eax, 1
+    jne .fail
+    cmp dword [rbx + motion.OverlayScrollbar.vis_q16], 0
+    jbe .fail
+    cmp dword [rbx + motion.OverlayScrollbar.expand_q16], 0
+    jne .fail
+
+    // Step while hovered & dragging: both vis_q16 and expand_q16 rise; dragging flag set
+    add r12, 16000000
+    mov rdi, rbx
+    mov esi, 1                  // hovered=1
+    mov edx, 1                  // dragging=1
+    xor ecx, ecx
+    mov r8, r12
+    xor r9d, r9d
+    call motion.scrollbar_step
+    cmp dword [rbx + motion.OverlayScrollbar.expand_q16], 0
+    jbe .fail
+    mov eax, dword [rbx + motion.OverlayScrollbar.flags]
+    test eax, motion.SB_FLAG_DRAGGING
+    jz .fail
+
+    // Advance past hold_until_ns with hovered=0, dragging=0, coasting=0 -> must settle to 0,0 and active=0
+    add r12, 300000000          // past hold deadline
+    xor r13d, r13d
+.sb_fade:
+    cmp r13d, 200
+    jge .fail
+    add r12, 16000000
+    mov rdi, rbx
+    xor esi, esi
+    xor edx, edx
+    xor ecx, ecx
+    mov r8, r12
+    xor r9d, r9d
+    call motion.scrollbar_step
+    inc r13d
+    test eax, eax
+    jnz .sb_fade
+
+    cmp dword [rbx + motion.OverlayScrollbar.vis_q16], 0
+    jne .fail
+    cmp dword [rbx + motion.OverlayScrollbar.expand_q16], 0
+    jne .fail
+    mov eax, dword [rbx + motion.OverlayScrollbar.flags]
+    test eax, motion.SB_FLAG_ACTIVE
+    jnz .fail
+    test eax, motion.SB_FLAG_DRAGGING
+    jnz .fail
+
+    // reduce_motion=1 snaps immediately to 65536 when hovered and returns 0 (settled)
+    add r12, 16000000
+    mov rdi, rbx
+    mov esi, 1                  // hovered=1
+    xor edx, edx
+    xor ecx, ecx
+    mov r8, r12
+    mov r9d, 1                  // reduce_motion=1
+    call motion.scrollbar_step
+    test eax, eax
+    jnz .fail
+    cmp dword [rbx + motion.OverlayScrollbar.vis_q16], 65536
+    jne .fail
+    cmp dword [rbx + motion.OverlayScrollbar.expand_q16], 65536
+    jne .fail
+
+    lea rdi, [rip + tn_motion_sb_anim]
+    mov rsi, tn_motion_sb_anim_e - tn_motion_sb_anim
+    call record_pass
+    pop r13
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_motion_sb_anim]
+    mov rsi, tn_motion_sb_anim_e - tn_motion_sb_anim
+    call record_fail
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+test_motion_tween:
+    push rbx
+    push r12
+
+    lea rbx, [rip + tween_state]
+    mov rdi, rbx
+    xor esi, esi
+    call motion.tween_init
+    cmp dword [rbx + motion.Tween.val_q16], 0
+    jne .fail
+
+    mov rdi, rbx
+    call motion.tween_alpha_u8
+    test eax, eax
+    jnz .fail
+
+    // Open tween 0 -> 65536 over 120 ms: must seed val_q16 = 4096
+    mov r12, 5000000000
+    mov rdi, rbx
+    mov esi, 65536
+    mov rdx, 120000000
+    mov rcx, r12
+    xor r8d, r8d
+    call motion.tween_set
+    cmp dword [rbx + motion.Tween.val_q16], 4096
+    jne .fail
+
+    // Step at +60 ms (halfway): val > 4096 and < 65536, returns CHANGED | ACTIVE (5)
+    add r12, 60000000
+    mov rdi, rbx
+    mov rsi, r12
+    xor edx, edx
+    call motion.tween_step
+    cmp eax, motion.TWEEN_STEP_CHANGED | motion.TWEEN_STEP_ACTIVE
+    jne .fail
+    mov eax, dword [rbx + motion.Tween.val_q16]
+    cmp eax, 4096
+    jbe .fail
+    cmp eax, 65536
+    jae .fail
+
+    // Step at +120 ms (end): snaps to 65536, returns CHANGED (1, not active, not finished_close)
+    add r12, 60000000
+    mov rdi, rbx
+    mov rsi, r12
+    xor edx, edx
+    call motion.tween_step
+    cmp eax, motion.TWEEN_STEP_CHANGED
+    jne .fail
+    cmp dword [rbx + motion.Tween.val_q16], 65536
+    jne .fail
+
+    mov rdi, rbx
+    call motion.tween_alpha_u8
+    cmp eax, 255
+    jne .fail
+
+    // Close tween 65536 -> 0 over 90 ms: completion returns CHANGED | FINISHED_CLOSE (3)
+    mov rdi, rbx
+    xor esi, esi
+    mov rdx, 90000000
+    mov rcx, r12
+    xor r8d, r8d
+    call motion.tween_set
+    add r12, 90000000
+    mov rdi, rbx
+    mov rsi, r12
+    xor edx, edx
+    call motion.tween_step
+    cmp eax, motion.TWEEN_STEP_CHANGED | motion.TWEEN_STEP_FINISHED_CLOSE
+    jne .fail
+    cmp dword [rbx + motion.Tween.val_q16], 0
+    jne .fail
+
+    // tween_snap immediately completes an in-flight tween
+    mov rdi, rbx
+    mov esi, 32768
+    mov rdx, 100000000
+    mov rcx, r12
+    xor r8d, r8d
+    call motion.tween_set
+    mov rdi, rbx
+    call motion.tween_snap
+    cmp dword [rbx + motion.Tween.val_q16], 32768
+    jne .fail
+    cmp dword [rbx + motion.Tween.flags], 0
+    jne .fail
+    mov rdi, rbx
+    call motion.tween_alpha_u8
+    cmp eax, 128
+    jne .fail
+
+    // reduce_motion = 1 snaps immediately in tween_set
+    mov rdi, rbx
+    mov esi, 65536
+    mov rdx, 120000000
+    mov rcx, r12
+    mov r8d, 1
+    call motion.tween_set
+    cmp dword [rbx + motion.Tween.val_q16], 65536
+    jne .fail
+    cmp dword [rbx + motion.Tween.flags], 0
+    jne .fail
+
+    lea rdi, [rip + tn_motion_tween]
+    mov rsi, tn_motion_tween_e - tn_motion_tween
+    call record_pass
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_motion_tween]
+    mov rsi, tn_motion_tween_e - tn_motion_tween
+    call record_fail
+    pop r12
+    pop rbx
+    ret
+
+test_motion_appearance_morph:
+    push rbx
+    push r12
+
+    lea rbx, [rip + morph_state]
+    mov rdi, rbx
+    xor esi, esi                // THEME_LIGHT
+    mov edx, 0                  // ACCENT_BLUE
+    call motion.appear_init
+    cmp dword [rbx + motion.AppearanceMorph.progress_q16], 65536
+    jne .fail
+    cmp dword [rbx + motion.AppearanceMorph.active], 0
+    jne .fail
+
+    mov rdi, rbx
+    call motion.appear_theme_dark_q16
+    test eax, eax
+    jnz .fail
+
+    // Start Light/Blue -> Dark/Red morph at t=2_000_000_000: returns 1, seeds progress_q16 = 4096
+    mov r12, 2000000000
+    mov rdi, rbx
+    mov esi, 1                  // THEME_DARK
+    mov edx, 3                  // ACCENT_RED
+    mov rcx, r12
+    xor r8d, r8d
+    call motion.appear_set
+    cmp eax, 1
+    jne .fail
+    cmp dword [rbx + motion.AppearanceMorph.active], 1
+    jne .fail
+    cmp dword [rbx + motion.AppearanceMorph.progress_q16], 4096
+    jne .fail
+
+    // No-op appear_set with same (Dark, Red) MUST return 0 and NOT abort active morph!
+    mov rdi, rbx
+    mov esi, 1
+    mov edx, 3
+    mov rcx, r12
+    xor r8d, r8d
+    call motion.appear_set
+    test eax, eax
+    jnz .fail
+    cmp dword [rbx + motion.AppearanceMorph.active], 1
+    jne .fail
+    cmp dword [rbx + motion.AppearanceMorph.progress_q16], 4096
+    jne .fail
+
+    // dark_q16 during Light -> Dark equals progress_q16 (4096)
+    mov rdi, rbx
+    call motion.appear_theme_dark_q16
+    cmp eax, 4096
+    jne .fail
+
+    // Step at +80 ms (half of 160 ms): returns 1, progress > 4096 and < 65536
+    add r12, 80000000
+    mov rdi, rbx
+    mov rsi, r12
+    xor edx, edx
+    call motion.appear_step
+    cmp eax, 1
+    jne .fail
+    mov eax, dword [rbx + motion.AppearanceMorph.progress_q16]
+    cmp eax, 4096
+    jbe .fail
+    cmp eax, 65536
+    jae .fail
+
+    // Step at +160 ms: finishes, clears active=0, syncs prev_theme/prev_accent, dark_q16 == 65536
+    add r12, 80000000
+    mov rdi, rbx
+    mov rsi, r12
+    xor edx, edx
+    call motion.appear_step
+    cmp eax, 1
+    jne .fail
+    cmp dword [rbx + motion.AppearanceMorph.active], 0
+    jne .fail
+    cmp dword [rbx + motion.AppearanceMorph.prev_theme], 1
+    jne .fail
+    cmp dword [rbx + motion.AppearanceMorph.prev_accent], 3
+    jne .fail
+    mov rdi, rbx
+    call motion.appear_theme_dark_q16
+    cmp eax, 65536
+    jne .fail
+
+    // Start Dark -> Light morph: dark_q16 starts at 65536 - 4096 = 61440; appear_snap settles to 0
+    mov rdi, rbx
+    xor esi, esi                // THEME_LIGHT
+    mov edx, 3
+    mov rcx, r12
+    xor r8d, r8d
+    call motion.appear_set
+    cmp eax, 1
+    jne .fail
+    mov rdi, rbx
+    call motion.appear_theme_dark_q16
+    cmp eax, 61440
+    jne .fail
+
+    mov rdi, rbx
+    call motion.appear_snap
+    cmp dword [rbx + motion.AppearanceMorph.active], 0
+    jne .fail
+    mov rdi, rbx
+    call motion.appear_theme_dark_q16
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + tn_motion_morph]
+    mov rsi, tn_motion_morph_e - tn_motion_morph
+    call record_pass
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_motion_morph]
+    mov rsi, tn_motion_morph_e - tn_motion_morph
+    call record_fail
+    pop r12
+    pop rbx
+    ret
+
 // ============================================================================
 // Entry Point
 // ============================================================================
@@ -2834,6 +3402,10 @@ _start:
     call test_color_motion_helpers
     call test_surface_blit_global_alpha
     call test_surface_crossfade_rect
+    call test_motion_wheel_and_scrollbar_geom
+    call test_motion_overlay_scrollbar
+    call test_motion_tween
+    call test_motion_appearance_morph
 
     mov rax, [rip + n_fail]
     test rax, rax
@@ -2888,7 +3460,7 @@ expected_accents:
 
 s_banner:       byte "=== Emerald Graphics Foundation (user/lib/gfx/*) Host Verification ===\n"
 s_banner_e:
-s_all_ok:       byte "=== ALL 20 GFX HOST TESTS PASSED ===\n"
+s_all_ok:       byte "=== ALL 24 GFX HOST TESTS PASSED ===\n"
 s_all_ok_e:
 s_some_fail:    byte "=== SOME GFX HOST TESTS FAILED ===\n"
 s_some_fail_e:
@@ -2933,6 +3505,14 @@ tn_blit_ga:     byte "19. surface: blit_retina BLIT_FLAG_GLOBAL_ALPHA (0%, 50% 1
 tn_blit_ga_e:
 tn_crossfade:   byte "20. surface: crossfade_xrgb_rect (0/128/255, #BCBCBC midpoint, skip & clip)"
 tn_crossfade_e:
+tn_motion_sb_geom: byte "21. motion: wheel_delta_q8, scrollbar_thumb (normal & inverted) & drag_pos_q8"
+tn_motion_sb_geom_e:
+tn_motion_sb_anim: byte "22. motion: OverlayScrollbar wake/step/expand/settle & reduce_motion"
+tn_motion_sb_anim_e:
+tn_motion_tween: byte "23. motion: Tween open/seed/step/alpha_u8/close/snap & reduce_motion"
+tn_motion_tween_e:
+tn_motion_morph: byte "24. motion: AppearanceMorph init/set/no-op/step/dark_q16 & snap"
+tn_motion_morph_e:
 
 align 4096
 text_end:
@@ -2952,7 +3532,11 @@ blit_spec      = corner_spec + 64
 shadow_spec    = blit_spec + 64
 shadow_ex_spec = shadow_spec + 64
 scroller_state = shadow_ex_spec + 64
-xfade_spec     = scroller_state + 64
+sb_spec        = scroller_state + 64
+sb_state       = sb_spec + 64
+tween_state    = sb_state + 64
+morph_state    = tween_state + 64
+xfade_spec     = morph_state + 64
 xfade_prev     = xfade_spec + 64
 xfade_next     = xfade_prev + CANVAS_W * CANVAS_H * 4
 n_pass         = xfade_next + CANVAS_W * CANVAS_H * 4
