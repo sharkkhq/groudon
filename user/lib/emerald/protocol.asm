@@ -52,6 +52,9 @@ STATE_TILED_RIGHT      = 0x0010
 STATE_RESIZING         = 0x0020
 STATE_OVERVIEW         = 0x0040
 
+// ---- ConfigureEvent Flags (ConfigureEvent.flags) ----
+CFG_FLAG_REDUCE_MOTION = 1
+
 // ---- Pixel Formats ----
 PIXEL_XRGB8888         = 0
 PIXEL_ARGB8888_PREMUL  = 1
@@ -233,7 +236,7 @@ struct ConfigureEvent, layout=c
     accent:            u32                      // +0x28 ACCENT_BLUE..ACCENT_GRAPHITE
     states:            u32                      // +0x2C STATE_* bitmask
     workspace:         u32                      // +0x30 active workspace index
-    _reserved:         u32                      // +0x34 0
+    flags:             u32                      // +0x34 bit 0 = CFG_FLAG_REDUCE_MOTION
 end
 assert ConfigureEvent.SIZE == 56
 
@@ -346,8 +349,10 @@ struct PrefsRequest, layout=c
     dnd_enabled:       u32                      // +0x24 0/1 (0xFFFFFFFF = unchanged)
     dock_icon_size:    u32                      // +0x28 36..64 pt (default 48; 0xFFFFFFFF = unchanged)
     text_scale:        u32                      // +0x2C 0=Default, 1=Large, 2=Larger (0xFFFFFFFF = unchanged)
+    natural_scroll:    u32                      // +0x30 0=classic, 1=natural [default] (0xFFFFFFFF = unchanged)
+    reduce_motion:     u32                      // +0x34 0=smooth [default], 1=reduce motion (0xFFFFFFFF = unchanged)
 end
-assert PrefsRequest.SIZE == 48
+assert PrefsRequest.SIZE == 56
 
 struct FontRequest, layout=c
     header:            Header                   // +0x00 (16 B)

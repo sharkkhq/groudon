@@ -36,6 +36,7 @@ import "user/lib/storage.asm" as storage
 import "user/gfs/protocol/storage_protocol.asm" as sproto
 import "user/lib/gfx/math.asm" as math
 import "user/lib/gfx/color.asm" as color
+import "user/lib/gfx/motion.asm" as motion
 import "user/lib/gfx/surface.asm" as surf
 import "user/lib/gfx/blur_shadow.asm" as effects
 import "user/lib/gfx/font.asm" as font
@@ -61,7 +62,9 @@ KEY_WINDOW       = 1
 KEY_TOAST_TIMER  = 2
 KEY_SETTINGS     = 3
 KEY_APP_TIMER    = 4
+KEY_ANIM_TIMER   = 5
 
+ANIM_FRAME_NS    = 16000000
 KAHLUA_OUT_CAP   = 2048
 CALLBACK_BUF_CAP = 512
 TOAST_TIMEOUT_NS = 3000000000
@@ -72,36 +75,40 @@ TELEM_CPUS_CAP   = 128
 // ============================================================================
 
 struct RuntimeState, layout=c
-    pool:            rt.SurfacePool     // +0x00  (88 B: backing VmObj, old pool, native_w/h, cursor)
-    port_h:          u64                // +0x58
-    toast_timer_id:  u64                // +0x60
-    arena_vmo_h:     u64                // +0x68  2.5 MiB Milotic arenas VmObj
-    arena_va:        u64                // +0x70
-    kheap_vmo_h:     u64                // +0x78  1 MiB isolated Kahlua heap VmObj
-    kheap_va:        u64                // +0x80
-    fonts_va:        u64                // +0x88  prefix-stripped Slot 4 data_ptr from rt.map_ro_asset_vmo (fallback only, never unmapped)
-    fonts_map_len:   u64                // +0x90  prefix-stripped Slot 4 data_len from rt.map_ro_asset_vmo (fallback only, never unmapped)
-    fonts_ready:     u32                // +0x98
-    config_serial:   u32                // +0x9C
-    icons_data_ptr:  u64                // +0xA0  mapped RO icons.vpk
-    icons_data_len:  u64                // +0xA8
-    bundle_data_ptr: u64                // +0xB0  mapped RO .app GRD1 bundle
-    bundle_data_len: u64                // +0xB8
-    fs_port_h:       u64                // +0xC0  optional Port slot passed to storage.*
-    settings_h:      u64                // +0xC8  optional system_settings ChannelEnd (Slot 7)
-    storage_h:       u64                // +0xD0  optional Storage Protocol v1 ChannelEnd (Slot 8)
-    media_vmo_h:     u64                // +0xD8  on-demand decoded media RW VmObj
-    media_va:        u64                // +0xE0  mapped VA of media_vmo_h
-    extra_kind:      u32                // +0xE8
-    _pad0:           u32                // +0xEC
-    custom_font_vmo: u64                // +0xF0  active hot-swapped GLYF RO VmObj handle
-    custom_font_va:  u64                // +0xF8  mapped RO VA of custom_font_vmo
-    custom_font_mlen: u64               // +0x100 mapped byte length of custom_font_vmo
-    app_timer_id:    u64                // +0x108 active periodic app timer id (0 = unarmed)
-    has_telemetry:   u32                // +0x110 1 if Slot 9 read-only OBJ_DEVICE telemetry handle is present
-    _pad1:           u32                // +0x114
+    pool:                rt.SurfacePool // +0x00  (104 B: backing VmObj, old pool, native_w/h, cursor, frame pacing)
+    port_h:              u64            // +0x68
+    toast_timer_id:      u64            // +0x70
+    arena_vmo_h:         u64            // +0x78  2.5 MiB Milotic arenas VmObj
+    arena_va:            u64            // +0x80
+    kheap_vmo_h:         u64            // +0x88  1 MiB isolated Kahlua heap VmObj
+    kheap_va:            u64            // +0x90
+    fonts_va:            u64            // +0x98  prefix-stripped Slot 4 data_ptr from rt.map_ro_asset_vmo (fallback only, never unmapped)
+    fonts_map_len:       u64            // +0xA0  prefix-stripped Slot 4 data_len from rt.map_ro_asset_vmo (fallback only, never unmapped)
+    fonts_ready:         u32            // +0xA8
+    config_serial:       u32            // +0xAC
+    icons_data_ptr:      u64            // +0xB0  mapped RO icons.vpk
+    icons_data_len:      u64            // +0xB8
+    bundle_data_ptr:     u64            // +0xC0  mapped RO .app GRD1 bundle
+    bundle_data_len:     u64            // +0xC8
+    fs_port_h:           u64            // +0xD0  optional Port slot passed to storage.*
+    settings_h:          u64            // +0xD8  optional system_settings ChannelEnd (Slot 7)
+    storage_h:           u64            // +0xE0  optional Storage Protocol v1 ChannelEnd (Slot 8)
+    media_vmo_h:         u64            // +0xE8  on-demand decoded media RW VmObj
+    media_va:            u64            // +0xF0  mapped VA of media_vmo_h
+    extra_kind:          u32            // +0xF8
+    _pad0:               u32            // +0xFC
+    custom_font_vmo:     u64            // +0x100 active hot-swapped GLYF RO VmObj handle
+    custom_font_va:      u64            // +0x108 mapped RO VA of custom_font_vmo
+    custom_font_mlen:    u64            // +0x110 mapped byte length of custom_font_vmo
+    app_timer_id:        u64            // +0x118 active periodic app timer id (0 = unarmed)
+    has_telemetry:       u32            // +0x120 1 if Slot 9 read-only OBJ_DEVICE telemetry handle is present
+    anim_timer_armed:    u32            // +0x124 1 if one-shot KEY_ANIM_TIMER is armed (0 = 0% idle CPU)
+    anim_timer_id:       u64            // +0x128 active KEY_ANIM_TIMER timer id (0 = unarmed)
+    anim_timer_is_long:  u32            // +0x130 1 if armed delay > ANIM_FRAME_NS (e.g. tooltip hover wait)
+    _pad1:               u32            // +0x134
+    anim_timer_deadline: u64            // +0x138 monotonic deadline of active KEY_ANIM_TIMER
 end
-assert RuntimeState.SIZE == 0x118
+assert RuntimeState.SIZE == 0x140
 
 // ============================================================================
 // Machine-Checked Dual-Arch Contracts (100% Local Routine Coverage)
@@ -264,6 +271,14 @@ contract arm_app_timer_if_needed
     outputs   none
     clobbers  abi.volatile_gp, abi.syscall_clobbers, flags
     stack_max 128
+    stack_net 0
+end
+
+contract arm_anim_timer_if_needed
+    inputs    none
+    outputs   none
+    clobbers  abi.volatile_gp, abi.syscall_clobbers, flags
+    stack_max 512
     stack_net 0
 end
 
@@ -1743,6 +1758,10 @@ region text, exec, align=16
                     mem32[t0 + proto.PrefsRequest.dock_icon_size] = t1:32
                     t1:32 = mem32[a0 + rcore.RunnerState.prefs_text_scale]
                     mem32[t0 + proto.PrefsRequest.text_scale] = t1:32
+                    t1:32 = mem32[a0 + rcore.RunnerState.prefs_natural_scroll]
+                    mem32[t0 + proto.PrefsRequest.natural_scroll] = t1:32
+                    t1:32 = mem32[a0 + rcore.RunnerState.prefs_reduce_motion]
+                    mem32[t0 + proto.PrefsRequest.reduce_motion] = t1:32
 
                     addr @t0, rstate
                     a0 = mem64[t0 + RuntimeState.settings_h]
@@ -2606,7 +2625,122 @@ region text, exec, align=16
             ret
         end
 
-    // flush_ui_updates() — updates window title, arms toast timer, repaints full OR dirty rects only!
+    // arm_anim_timer_if_needed() — arms one-shot KEY_ANIM_TIMER ONLY while an animation or hover delay is active (0% idle CPU!)
+    align 4
+    arm_anim_timer_if_needed:
+        do
+            let now_ns @ abi.s0, delay_ns @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            addr @t0, rstate
+            t1 = mem64[t0 + RuntimeState.port_h]
+            if t1 == 0 then
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                invoke usys.u_clock_monotonic
+                now_ns := r0
+                addr @t0, runner
+                mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = now_ns
+
+                addr @a0, runner
+                a1 := now_ns
+                invoke rcore.next_anim_delay_ns
+                delay_ns := r0
+
+                addr @t0, rstate
+                t1:32 = mem32[t0 + RuntimeState.anim_timer_armed]
+                if t1:32 ~= 0 then
+                    if delay_ns == 0 then
+                        // All animations settled -> cancel stale timer for strict 0% idle CPU
+                        a2 = mem64[t0 + RuntimeState.anim_timer_id]
+                        t1 = 0
+                        mem32[t0 + RuntimeState.anim_timer_armed] = t1:32
+                        mem64[t0 + RuntimeState.anim_timer_id] = t1
+                        mem32[t0 + RuntimeState.anim_timer_is_long] = t1:32
+                        mem64[t0 + RuntimeState.anim_timer_deadline] = t1
+                        if a2 ~= 0 then
+                            a0 = sc.SYS_PORT_CANCEL
+                            a1 = mem64[t0 + RuntimeState.port_h]
+                            a3 = 0
+                            a4 = 0
+                            a5 = 0
+                            invoke usys.u_syscall5
+                        end
+                        goto .done
+                    end
+                    t1:32 = mem32[t0 + RuntimeState.anim_timer_is_long]
+                    if t1:32 == 0 then
+                        goto .done
+                    end
+                    a3 := now_ns
+                    a3 += delay_ns
+                    a4 = mem64[t0 + RuntimeState.anim_timer_deadline]
+                    movi @t1, ANIM_FRAME_NS
+                    a5 = 0
+                    if delay_ns <=u t1 then
+                        // Upgrade long hover wait to 16 ms frame tick immediately
+                        a5 = 1
+                    elseif a3 >u a4 then
+                        // New hover target pushed deadline later: cancel & re-arm to new deadline
+                        a5 = 1
+                    end
+                    if a5 == 0 then
+                        goto .done
+                    end
+                    a2 = mem64[t0 + RuntimeState.anim_timer_id]
+                    t1 = 0
+                    mem32[t0 + RuntimeState.anim_timer_armed] = t1:32
+                    mem64[t0 + RuntimeState.anim_timer_id] = t1
+                    mem32[t0 + RuntimeState.anim_timer_is_long] = t1:32
+                    mem64[t0 + RuntimeState.anim_timer_deadline] = t1
+                    if a2 ~= 0 then
+                        a0 = sc.SYS_PORT_CANCEL
+                        a1 = mem64[t0 + RuntimeState.port_h]
+                        a3 = 0
+                        a4 = 0
+                        a5 = 0
+                        invoke usys.u_syscall5
+                    end
+                end
+
+                if delay_ns == 0 then
+                    goto .done
+                end
+
+                a2 := now_ns
+                a2 += delay_ns
+                a0 = sc.SYS_PORT_TIMER
+                addr @t0, rstate
+                a1 = mem64[t0 + RuntimeState.port_h]
+                a3 = KEY_ANIM_TIMER
+                a4 = 0
+                a5 = 0
+                invoke usys.u_syscall5
+                if r1 == err.OK then
+                    addr @t0, rstate
+                    mem64[t0 + RuntimeState.anim_timer_id] = r0
+                    t1 := now_ns
+                    t1 += delay_ns
+                    mem64[t0 + RuntimeState.anim_timer_deadline] = t1
+                    t1 = 1
+                    mem32[t0 + RuntimeState.anim_timer_armed] = t1:32
+                    movi @t1, ANIM_FRAME_NS
+                    if delay_ns >u t1 then
+                        t1 = 1
+                    else
+                        t1 = 0
+                    end
+                    mem32[t0 + RuntimeState.anim_timer_is_long] = t1:32
+                end
+            .done:
+            end
+            ret
+        end
+
+    // flush_ui_updates() — updates window title, arms timers, repaints full OR dirty rects only!
     align 4
     flush_ui_updates:
         do
@@ -2614,7 +2748,7 @@ region text, exec, align=16
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(bsurf: u8[blit.BlitSurface.SIZE], pctx: u8[mtypes.PaintContext.SIZE], dmgs: u8[proto.MAX_DAMAGE_RECTS * proto.DamageRect.SIZE], rx0: u64, ry0: u64, rx1: u64, ry1: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(bsurf: u8[blit.BlitSurface.SIZE], pctx: u8[mtypes.PaintContext.SIZE], dmgs: u8[proto.MAX_DAMAGE_RECTS * proto.DamageRect.SIZE], rx0: u64, ry0: u64, rx1: u64, ry1: u64, now_ns: u64), align 16
                 // 1. Update Porygon window title if root <window> text changed
                 addr @t0, runner
                 t1:32 = mem32[t0 + rcore.RunnerState.title_dirty]
@@ -2631,9 +2765,10 @@ region text, exec, align=16
                     end
                 end
 
-                // 2. Arm toast auto-dismiss timer and optional app interval timer if requested
+                // 2. Arm toast auto-dismiss timer, optional app interval timer, and 0%-idle animation timer
                 invoke arm_toast_timer_if_needed
                 invoke arm_app_timer_if_needed
+                invoke arm_anim_timer_if_needed
 
                 // 3. Check if backing VMO is ready and anything is dirty
                 addr @t0, rstate
@@ -2649,6 +2784,16 @@ region text, exec, align=16
                 a0 |= a1
                 a0 |= a2
                 if a0:32 == 0 then
+                    goto .done
+                end
+
+                // 3b. 1-frame-in-flight pacing: defer painting (keeping dirty flags intact!) until EVENT_FRAME_SHOWN
+                invoke usys.u_clock_monotonic
+                mem64[stack + frame.now_ns] = r0
+                a1 := r0
+                addr @a0, rstate
+                invoke rt.pool_can_present
+                if r0 == 0 then
                     goto .done
                 end
 
@@ -2722,13 +2867,14 @@ region text, exec, align=16
                     goto .clear_and_done
                 end
 
-                // ---- Partial Damage-Only Repaint into cur_slot ----
-                slot_i:32 = mem32[a0 + RuntimeState.pool + rt.SurfacePool.cur_slot]
-                a1 = mem64[a0 + RuntimeState.pool + rt.SurfacePool.vmo_va]
-                if slot_i ~= 0 then
-                    t1 = mem64[a0 + RuntimeState.pool + rt.SurfacePool.slot_stride]
-                    a1 += t1
+                // ---- Partial Damage-Only Repaint into synced back_slot (NEVER mutate live cur_slot!) ----
+                addr @a0, rstate
+                invoke rt.pool_sync_back_slot
+                if r1 == 0 then
+                    goto .done
                 end
+                slot_i:32 := r0:32
+                a1 := r1
                 addr_stack @a0, frame.bsurf
                 a2 := nw
                 a3 := nh
@@ -2820,29 +2966,23 @@ region text, exec, align=16
                     addr_stack @a4, frame.dmgs
                     a5 := out_n
                     invoke window.present_damage
+
+                    addr @a0, rstate
+                    a1:32 := slot_i:32
+                    a2 = mem64[stack + frame.now_ns]
+                    invoke rt.pool_mark_presented
                 end
                 goto .clear_and_done
 
-                // ---- Full Double-Buffered Repaint ----
+                // ---- Full Double-Buffered Repaint into inactive back_slot ----
             .do_full:
-                addr @t0, rstate
-                t1:32 = mem32[t0 + RuntimeState.pool + rt.SurfacePool.fresh_pool]
-                if t1:32 ~= 0 then
-                    slot_i = 0
-                    t1 = 0
-                    mem32[t0 + RuntimeState.pool + rt.SurfacePool.fresh_pool] = t1:32
-                    mem32[t0 + RuntimeState.pool + rt.SurfacePool.cur_slot] = slot_i:32
-                else
-                    slot_i:32 = mem32[t0 + RuntimeState.pool + rt.SurfacePool.cur_slot]
-                    slot_i ^= 1
-                    mem32[t0 + RuntimeState.pool + rt.SurfacePool.cur_slot] = slot_i:32
+                addr @a0, rstate
+                invoke rt.pool_acquire_back_slot
+                if r1 == 0 then
+                    goto .done
                 end
-
-                a1 = mem64[t0 + RuntimeState.pool + rt.SurfacePool.vmo_va]
-                if slot_i ~= 0 then
-                    t1 = mem64[t0 + RuntimeState.pool + rt.SurfacePool.slot_stride]
-                    a1 += t1
-                end
+                slot_i:32 := r0:32
+                a1 := r1
                 addr_stack @a0, frame.bsurf
                 a2 := nw
                 a3 := nh
@@ -2870,9 +3010,10 @@ region text, exec, align=16
                 a5 = 0
                 invoke window.present_damage
 
-                // Safely release any deferred prior VMO pool ONLY AFTER presenting the new pool!
                 addr @a0, rstate
-                invoke rt.retire_old_pool
+                a1:32 := slot_i:32
+                a2 = mem64[stack + frame.now_ns]
+                invoke rt.pool_mark_presented
 
             .clear_and_done:
                 addr @a0, runner
@@ -2923,6 +3064,10 @@ region text, exec, align=16
                     a5 = 64
                     invoke rt.ensure_pool_size
                     if r0 ~= 0 then
+                        invoke usys.u_clock_monotonic
+                        addr @t0, runner
+                        mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = r0
+
                         addr @a0, runner
                         a1 := bufp
                         addr @t0, rstate
@@ -2968,8 +3113,11 @@ region text, exec, align=16
                                 end
                             end
                         end
-                        invoke flush_ui_updates
                     end
+
+                elseif kind == proto.EVENT_FRAME_SHOWN then
+                    addr @a0, rstate
+                    invoke rt.pool_on_frame_shown
 
                 elseif kind == proto.EVENT_BUFFER_RELEASED then
                     addr @a0, rstate
@@ -2979,12 +3127,15 @@ region text, exec, align=16
                     addr @a0, runner
                     a1:32 = mem32[bufp + proto.Header.aux]
                     invoke rcore.apply_focus
-                    invoke flush_ui_updates
 
                 elseif kind == proto.EVENT_POINTER then
                     if blen <u proto.PointerEvent.SIZE then
                         goto .done
                     end
+                    invoke usys.u_clock_monotonic
+                    addr @t0, runner
+                    mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = r0
+
                     // Convert Q24.8 surface-local coordinates to integer logical points
                     lx = smem32[bufp + proto.PointerEvent.x_q8]
                     ly = smem32[bufp + proto.PointerEvent.y_q8]
@@ -3093,8 +3244,6 @@ region text, exec, align=16
                             invoke dispatch_kahlua_callback
                         end
                     end
-                    invoke sync_cursor_if_changed
-                    invoke flush_ui_updates
 
                 elseif kind == proto.EVENT_KEY then
                     if blen <u proto.KeyEvent.SIZE then
@@ -3106,6 +3255,10 @@ region text, exec, align=16
                     if t0 == 0 then
                         goto .done
                     end
+                    invoke usys.u_clock_monotonic
+                    addr @t0, runner
+                    mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = r0
+
                     addr @a0, runner
                     a0 += rcore.RunnerState.tree
                     a1:32 = mem32[bufp + proto.KeyEvent.hid_code]
@@ -3143,8 +3296,6 @@ region text, exec, align=16
                     elseif r0 ~= mtypes.EVENT_NONE then
                         invoke dispatch_kahlua_callback
                     end
-                    invoke sync_cursor_if_changed
-                    invoke flush_ui_updates
 
                 elseif kind == proto.EVENT_CLIPBOARD_DATA then
                     lx := bufp
@@ -3179,7 +3330,6 @@ region text, exec, align=16
                         movi @a2, rcore.KAHLUA_CALLBACK_FUEL
                         invoke eval_kahlua_checked
                     end
-                    invoke flush_ui_updates
 
                 elseif kind == proto.EVENT_FONT_CHANGED then
                     if rxh ~= 0 then
@@ -3245,8 +3395,6 @@ region text, exec, align=16
                                         invoke eval_kahlua_checked
                                     end
                                 end
-
-                                invoke flush_ui_updates
                             else
                                 // Atomic font.init failed: unmap & close new VMO without mutating active font_svc
                                 a0 := rxh
@@ -3283,7 +3431,7 @@ region text, exec, align=16
         end
 
     // drain_settings_channel() — drains queued SHELL_SET_PREFS messages from Slot 7 settings_h,
-    // updates runner.live_*, and notifies Lua via on_prefs_changed() + flush_ui_updates.
+    // updates runner.live_*, and notifies Lua via on_prefs_changed() (coalesced flush runs per batch).
     align 4
     drain_settings_channel:
         do
@@ -3353,7 +3501,6 @@ region text, exec, align=16
                             movi @a2, rcore.KAHLUA_CALLBACK_FUEL
                             invoke eval_kahlua_checked
                         end
-                        invoke flush_ui_updates
                     end
                 end
             end
@@ -3631,6 +3778,7 @@ region text, exec, align=16
                 goto .exit_ok
             end
             invoke arm_app_timer_if_needed
+            invoke arm_anim_timer_if_needed
 
             a0 = sc.SYS_PORT_WAIT
             addr @t0, rstate
@@ -3698,13 +3846,29 @@ region text, exec, align=16
                     addr @t0, rstate
                     t1 = 0
                     mem64[t0 + RuntimeState.toast_timer_id] = t1
+                    invoke usys.u_clock_monotonic
+                    addr @t0, runner
+                    mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = r0
                     addr @a0, runner
                     invoke rcore.dismiss_toast
-                    invoke flush_ui_updates
+                elseif key == KEY_ANIM_TIMER then
+                    addr @t0, rstate
+                    t1 = 0
+                    mem32[t0 + RuntimeState.anim_timer_armed] = t1:32
+                    mem64[t0 + RuntimeState.anim_timer_id] = t1
+                    mem32[t0 + RuntimeState.anim_timer_is_long] = t1:32
+                    mem64[t0 + RuntimeState.anim_timer_deadline] = t1
+                    invoke usys.u_clock_monotonic
+                    a1 := r0
+                    addr @a0, runner
+                    invoke rcore.tick_animations
                 elseif key == KEY_APP_TIMER then
                     addr @t0, rstate
                     t1 = 0
                     mem64[t0 + RuntimeState.app_timer_id] = t1
+                    invoke usys.u_clock_monotonic
+                    addr @t0, runner
+                    mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = r0
                     addr @t0, rstate
                     t1 = mem64[t0 + RuntimeState.kheap_va]
                     if t1 ~= 0 then
@@ -3729,7 +3893,6 @@ region text, exec, align=16
                         end
                     end
                     invoke arm_app_timer_if_needed
-                    invoke flush_ui_updates
                 elseif key == KEY_SETTINGS then
                     invoke drain_settings_channel
                     if ev_closed ~= 0 then
@@ -3748,6 +3911,12 @@ region text, exec, align=16
                     end
                 end
                 i += 1
+            end
+            addr @t0, runner
+            t1:32 = mem32[t0 + rcore.RunnerState.should_exit]
+            if t1:32 == 0 then
+                invoke sync_cursor_if_changed
+                invoke flush_ui_updates
             end
             goto .wait_loop
 
@@ -3818,6 +3987,7 @@ region text, exec, align=16
     emit blit.text
     emit math.text
     emit color.text
+    emit motion.text
     emit surf.text
     emit effects.text
     emit font.text

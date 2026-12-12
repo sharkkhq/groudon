@@ -25,6 +25,7 @@ import "std/gfx/blit.asm" as blit
 import "std/gfx/ppm.asm" as ppm
 import "user/lib/gfx/math.asm" as math
 import "user/lib/gfx/color.asm" as color
+import "user/lib/gfx/motion.asm" as motion
 import "user/lib/gfx/surface.asm" as surf
 import "user/lib/gfx/blur_shadow.asm" as effects
 import "user/lib/gfx/font.asm" as font
@@ -4769,6 +4770,985 @@ test_hfw_layout_suite:
     ret
 
 // ============================================================================
+// Suite 14: Deliberate Transitions, Scroll Sign/120x Fix, Smooth Scrolling,
+//           Accent Morph, Switch Knob, Tooltip Delay/Warm Handoff,
+//           Overlay Open/Close Fades & Reduce Motion Instant Snap
+// ============================================================================
+
+test_motion_suite:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 128
+
+    // Load real system.css + Suite 14 app CSS
+    call reset_sheet_arena
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + css_file_buf]
+    mov rdx, qword [rip + css_file_len]
+    lea rcx, [rip + diag_buf]
+    call milotic.load_css
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + css_m14_app]
+    mov rdx, css_m14_app_end - css_m14_app
+    lea rcx, [rip + diag_buf]
+    call milotic.append_css
+    test eax, eax
+    jnz .fail
+
+    call reset_tree_arena
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + uiml_m14]
+    mov rdx, uiml_m14_end - uiml_m14
+    lea rcx, [rip + diag_buf]
+    call milotic.load_uiml
+    test eax, eax
+    jnz .fail
+
+    // Resolve Light + Blue and Layout at 800x520 @ 1.0x
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_BLUE
+    call milotic.resolve
+
+    lea rdi, [rip + ui_tree]
+    mov esi, WIN_W
+    mov edx, WIN_H
+    mov ecx, math.SCALE_ONE
+    lea r8, [rip + font_svc]
+    call milotic.layout
+
+    // Set monotonic clock t0 = 1_000_000_000 ns (1.0 s)
+    mov rbx, 1000000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.set_clock_ns
+
+    // ---- 14.0: Strict 0% Idle CPU check before any animations ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 140
+    lea rdi, [rip + ui_tree]
+    call milotic.has_active_anim
+    test eax, eax
+    jnz .fail
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.next_anim_delay_ns
+    test rax, rax
+    jnz .fail
+
+    // ---- 14.1: Smooth Scroll Sign (+120 -> +48 pt DOWN), 120x Magnitude, Coast, Settle & 0%-Idle ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 141
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m14_sv]
+    mov edx, 6
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax                   // r12d = #m14-sv node id
+
+    mov edi, r12d
+    call node_ptr_by_id
+    mov r13d, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add r13d, 20                    // sv center x
+    mov r14d, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add r14d, 20                    // sv center y
+    cmp dword [rax + mtypes.Node.content_h], 300
+    jl .fail
+
+    // Wheel +120 (1 notch DOWN) -> target_q8 MUST be +48 * 256 (12288), NOT negative and NOT 120*28!
+    // Also verify zero-op wheel impulse (reduce_motion == 0) does NOT dirty entire ScrollView immediately!
+    lea rdi, [rip + ui_tree]
+    call mtypes.clear_dirty
+    lea rdi, [rip + ui_tree]
+    mov esi, r13d
+    mov edx, r14d
+    mov ecx, 120
+    call milotic.on_scroll_wheel
+    cmp eax, 1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_full], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_count], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.target_q8], 48 * 256
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.active], 1
+    jne .fail
+
+    // Active frame animation -> delay MUST be ANIM_FRAME_NS (16 ms)
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.next_anim_delay_ns
+    cmp rax, mtypes.ANIM_FRAME_NS
+    jne .fail
+
+    // Tick 1 frame (+16 ms) -> smooth coast in progress: 0 < scroll_y < 48!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 142
+    add rbx, 16000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp eax, 1
+    jne .fail
+    mov edi, r12d
+    call node_ptr_by_id
+    mov ecx, dword [rax + mtypes.Node.scroll_y]
+    cmp ecx, 0
+    jle .fail
+    cmp ecx, 48
+    jge .fail
+
+    // Paint mid-coast to exercise animated scrollbar width/alpha!
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + paint_ctx]
+    call milotic.paint
+
+    // Tick 30 frames (+16 ms each) -> MUST settle exactly to scroll_y == 48 with scroller.active == 0!
+    mov r15d, 30
+.m14_coast_lp:
+    add rbx, 16000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    dec r15d
+    jnz .m14_coast_lp
+
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 143
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 1
+    mov edi, r12d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.scroll_y], 48
+    jne .fail
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 2
+    cmp dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.active], 0
+    jne .fail
+
+    // Tiny delta (+10) -> clamped to minimum +16 pt (48 + 16 = 64 pt)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 3
+    lea rdi, [rip + ui_tree]
+    mov esi, r13d
+    mov edx, r14d
+    mov ecx, 10
+    call milotic.on_scroll_wheel
+    cmp dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.target_q8], 64 * 256
+    jne .fail
+
+    // Negative delta (-120) -> scroll UP by 48 pt (64 - 48 = 16 pt)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 4
+    lea rdi, [rip + ui_tree]
+    mov esi, r13d
+    mov edx, r14d
+    mov rcx, -120
+    call milotic.on_scroll_wheel
+    cmp dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.target_q8], 16 * 256
+    jne .fail
+
+    // Direct jump scroll_to(100) -> immediate snap & cancels scroller!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 5
+    lea rdi, [rip + ui_tree]
+    call mtypes.clear_dirty
+    mov byte [rip + ui_tree + mtypes.Tree.need_relayout], 0
+    lea rdi, [rip + ui_tree]
+    mov esi, r12d
+    mov edx, 100
+    call milotic.scroll_to
+    mov edi, r12d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.scroll_y], 100
+    jne .fail
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 6
+    cmp dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.active], 0
+    jne .fail
+
+    // Advance past scrollbar hold (650 ms) & settle back to 0% idle CPU
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 144
+    add rbx, 700000000
+    mov r15d, 25
+.m14_sb_lp:
+    add rbx, 16000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    dec r15d
+    jnz .m14_sb_lp
+    lea rdi, [rip + ui_tree]
+    call milotic.has_active_anim
+    test eax, eax
+    jnz .fail
+
+    // ---- 14.2: FileChooser Scroll Sign (+120 -> +3 rows) & Open/Close Fade ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 145
+    mov dword [rsp + mtypes.FileChooserSpec.mode], mtypes.CHOOSER_MODE_OPEN
+    mov dword [rsp + mtypes.FileChooserSpec._pad0], 0
+    lea rax, [rip + s_m14_dir]
+    mov qword [rsp + mtypes.FileChooserSpec.dir_ptr], rax
+    mov qword [rsp + mtypes.FileChooserSpec.dir_len], 5
+    mov qword [rsp + mtypes.FileChooserSpec.default_ptr], 0
+    mov qword [rsp + mtypes.FileChooserSpec.default_len], 0
+    mov qword [rsp + mtypes.FileChooserSpec.cb_ptr], 0
+    mov qword [rsp + mtypes.FileChooserSpec.cb_len], 0
+    lea rdi, [rip + ui_tree]
+    mov rsi, rsp
+    call milotic.file_chooser_open
+    cmp byte [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.visible], 1
+    jne .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.anim + mtypes.OverlayAnim.active], 1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.anim + mtypes.OverlayAnim.anim_q16], 0
+    jne .fail
+
+    // Add 20 entries so chooser overflows & scrolls
+    mov r15d, 20
+.m14_fc_add:
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + s_m14_file]
+    mov edx, 9
+    xor ecx, ecx
+    call milotic.file_chooser_add_entry
+    dec r15d
+    jnz .m14_fc_add
+
+    // Tick 60 ms -> mid open fade & paint!
+    add rbx, 60000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    mov eax, dword [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.anim + mtypes.OverlayAnim.anim_q16]
+    cmp eax, 0
+    jbe .fail
+    cmp eax, 65536
+    jae .fail
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + paint_ctx]
+    call milotic.paint
+
+    // Tick another 70 ms (130 ms > 120 ms) -> open complete
+    add rbx, 70000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.anim + mtypes.OverlayAnim.anim_q16], 65536
+    jne .fail
+
+    // Wheel +120 -> +3 rows DOWN; wheel -40 -> -1 row UP (net row == 2)
+    lea rdi, [rip + ui_tree]
+    mov esi, 400
+    mov edx, 260
+    mov ecx, 120
+    call milotic.on_scroll_wheel
+    cmp dword [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.scroll_row], 3
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    mov esi, 400
+    mov edx, 260
+    mov rcx, -40
+    call milotic.on_scroll_wheel
+    cmp dword [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.scroll_row], 2
+    jne .fail
+
+    // Dismiss chooser -> closing==1 while still visible, completes after 90 ms
+    lea rdi, [rip + ui_tree]
+    call milotic.file_chooser_dismiss
+    cmp byte [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.visible], 1
+    jne .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.anim + mtypes.OverlayAnim.closing], 1
+    jne .fail
+    add rbx, 95000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp byte [rip + ui_tree + mtypes.Tree.chooser + mtypes.OverlayFileChooser.visible], 0
+    jne .fail
+
+    // ---- 14.3: 160 ms Desktop Accent Color & Theme Morph (Linear-Light Lerp) ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 146
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m14_sug]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r15d, eax                   // r15d = #m14-sug
+
+    lea rdi, [rip + ui_tree]
+    mov esi, color.THEME_LIGHT
+    mov edx, color.ACCENT_RED
+    mov rcx, rbx
+    call milotic.start_appearance_morph
+    cmp dword [rip + ui_tree + mtypes.Tree.appear_active], 1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.appear_anim_q16], 4096
+    jne .fail
+
+    // Tick 80 ms (midpoint of 160 ms) -> blended intermediate color (neither Blue 500 nor Red 500!)
+    add rbx, 80000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.appear_active], 1
+    jne .fail
+    mov eax, dword [rip + ui_tree + mtypes.Tree.appear_anim_q16]
+    cmp eax, 50000                  // ease_out_cubic(0.5) = 57344
+    jb .fail
+    cmp eax, 65536
+    jae .fail
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_RED
+    call milotic.resolve
+    mov edi, r15d
+    call node_ptr_by_id
+    mov eax, dword [rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color0]
+    cmp eax, 0xFF3689E6             // must not still be Blue 500
+    je .fail
+    cmp eax, 0xFFC6262E             // must not yet be Red 500
+    je .fail
+
+    // Tick another 90 ms (170 ms > 160 ms) -> settled at exact Red 500!
+    add rbx, 90000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.appear_active], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.appear_anim_q16], 65536
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_RED
+    call milotic.resolve
+    mov edi, r15d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color0], 0xFFC6262E
+    jne .fail
+
+    // ---- 14.4: Smooth <switch> Knob & Track Transition (110 ms) ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 147
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m14_sw]
+    mov edx, 6
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r15d, eax                   // r15d = #m14-sw
+
+    lea rdi, [rip + ui_tree]
+    mov esi, r15d
+    mov edx, 1
+    call milotic.set_checked
+    lea rdi, [rip + ui_tree]
+    mov esi, r15d
+    call mtypes.find_ctrl_anim
+    test dl, dl                     // bool ret1 (found)
+    jz .fail
+    test eax, eax                   // starts at 0
+    jnz .fail
+
+    // Tick 55 ms -> mid-flight knob & linear-light track interpolation + paint
+    add rbx, 55000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    lea rdi, [rip + ui_tree]
+    mov esi, r15d
+    call mtypes.find_ctrl_anim
+    test dl, dl
+    jz .fail
+    cmp eax, 0
+    jbe .fail
+    cmp eax, 65536
+    jae .fail
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + paint_ctx]
+    call milotic.paint
+
+    // Tick another 60 ms (115 ms > 110 ms) -> settled & idle
+    add rbx, 60000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    lea rdi, [rip + ui_tree]
+    mov esi, r15d
+    call mtypes.find_ctrl_anim
+    test dl, dl
+    jnz .fail
+
+    // ---- 14.5: Tooltip 260 ms Hover Delay + Warm Handoff + 100 ms/80 ms Fade ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 148
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m14_tip1]
+    mov edx, 8
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r13d, eax                   // r13d = #m14-tip1
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m14_tip2]
+    mov edx, 8
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r14d, eax                   // r14d = #m14-tip2
+
+    // Hover tip1 -> NOT visible immediately; pending_id == tip1; next_anim_delay == 260 ms!
+    mov edi, r13d
+    call node_ptr_by_id
+    mov esi, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add esi, 8
+    mov edx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add edx, 8
+    lea rdi, [rip + ui_tree]
+    call milotic.on_pointer_move
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], -1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_pending_id], r13d
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.next_anim_delay_ns
+    cmp rax, mtypes.ANIM_TIP_DELAY_NS
+    jne .fail
+
+    // At +100 ms: still pending, remaining delay == 160 ms
+    add rbx, 100000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], -1
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.next_anim_delay_ns
+    cmp rax, 160000000
+    jne .fail
+
+    // At +260 ms total: promoted & starts 100 ms fade-in!
+    add rbx, 160000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], r13d
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_pending_id], -1
+    jne .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.tooltip_anim + mtypes.OverlayAnim.active], 1
+    jne .fail
+
+    // At +50 ms into fade-in: 0 < anim_q16 < 65536 + paint
+    add rbx, 50000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    mov eax, dword [rip + ui_tree + mtypes.Tree.tooltip_anim + mtypes.OverlayAnim.anim_q16]
+    cmp eax, 0
+    jbe .fail
+    cmp eax, 65536
+    jae .fail
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + paint_ctx]
+    call milotic.paint
+
+    // At +100 ms total fade-in: settled at 65536
+    add rbx, 55000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_anim + mtypes.OverlayAnim.anim_q16], 65536
+    jne .fail
+
+    // Warm handoff to tip2 -> skips 260 ms delay and switches IMMEDIATELY!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 149
+    mov edi, r14d
+    call node_ptr_by_id
+    mov esi, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add esi, 8
+    mov edx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add edx, 8
+    lea rdi, [rip + ui_tree]
+    call milotic.on_pointer_move
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], r14d
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_pending_id], -1
+    jne .fail
+
+    // Complete fade-in then move off to empty corner (790, 500) -> 80 ms fade-out
+    add rbx, 110000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    lea rdi, [rip + ui_tree]
+    mov esi, 790
+    mov edx, 500
+    call milotic.on_pointer_move
+    cmp byte [rip + ui_tree + mtypes.Tree.tooltip_anim + mtypes.OverlayAnim.closing], 1
+    jne .fail
+    add rbx, 85000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], -1
+    jne .fail
+
+    // ---- 14.6: Context Menu, Anchored Popover & Modal Dialog Open/Close Animations ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 150
+    // Menu open (105 ms) + close (80 ms)
+    lea rdi, [rip + ui_tree]
+    mov esi, 100
+    mov edx, 100
+    call milotic.menu_begin
+    mov byte [rsp + mtypes.MenuItemSpec.kind], mtypes.MENU_ITEM_NORMAL
+    mov byte [rsp + mtypes.MenuItemSpec.flags], 0
+    lea rax, [rip + s_menu_open]
+    mov qword [rsp + mtypes.MenuItemSpec.label_ptr], rax
+    mov qword [rsp + mtypes.MenuItemSpec.label_len], 4
+    mov qword [rsp + mtypes.MenuItemSpec.icon_ptr], 0
+    mov qword [rsp + mtypes.MenuItemSpec.icon_len], 0
+    mov qword [rsp + mtypes.MenuItemSpec.shortcut_ptr], 0
+    mov qword [rsp + mtypes.MenuItemSpec.shortcut_len], 0
+    mov qword [rsp + mtypes.MenuItemSpec.cb_ptr], 0
+    mov qword [rsp + mtypes.MenuItemSpec.cb_len], 0
+    mov qword [rsp + mtypes.MenuItemSpec.id_ptr], 0
+    mov qword [rsp + mtypes.MenuItemSpec.id_len], 0
+    lea rdi, [rip + ui_tree]
+    mov rsi, rsp
+    call milotic.menu_add_item
+    lea rdi, [rip + ui_tree]
+    call milotic.menu_finish
+    cmp byte [rip + ui_tree + mtypes.Tree.menu + mtypes.OverlayMenu.anim + mtypes.OverlayAnim.active], 1
+    jne .fail
+    add rbx, 50000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + paint_ctx]
+    call milotic.paint
+    add rbx, 60000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.menu + mtypes.OverlayMenu.anim + mtypes.OverlayAnim.anim_q16], 65536
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    call milotic.menu_dismiss
+    cmp byte [rip + ui_tree + mtypes.Tree.menu + mtypes.OverlayMenu.visible], 1
+    jne .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.menu + mtypes.OverlayMenu.anim + mtypes.OverlayAnim.closing], 1
+    jne .fail
+    add rbx, 85000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp byte [rip + ui_tree + mtypes.Tree.menu + mtypes.OverlayMenu.visible], 0
+    jne .fail
+
+    // Anchored Popover open (115 ms) + mid-fade paint + close (85 ms)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 151
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m14_pop]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r15d, eax                   // r15d = #m14-pop
+
+    mov byte [rsp + mtypes.MenuPlaceSpec.anchor_mode], mtypes.ANCHOR_WIDGET
+    mov byte [rsp + mtypes.MenuPlaceSpec.placement], mtypes.PLACE_BOTTOM_START
+    mov byte [rsp + mtypes.MenuPlaceSpec.opts], mtypes.PLACE_OPT_FLIP | mtypes.PLACE_OPT_SHIFT
+    mov byte [rsp + mtypes.MenuPlaceSpec.fallback_count], 0
+    mov dword [rsp + mtypes.MenuPlaceSpec.anchor_x], 100
+    mov dword [rsp + mtypes.MenuPlaceSpec.anchor_y], 60
+    mov dword [rsp + mtypes.MenuPlaceSpec.anchor_w], 80
+    mov dword [rsp + mtypes.MenuPlaceSpec.anchor_h], 28
+    mov dword [rsp + mtypes.MenuPlaceSpec.offset_skid], 0
+    mov dword [rsp + mtypes.MenuPlaceSpec.offset_dist], 6
+    mov dword [rsp + mtypes.MenuPlaceSpec.padding], 6
+    mov dword [rsp + mtypes.MenuPlaceSpec.min_width], 0
+    mov dword [rsp + mtypes.MenuPlaceSpec.max_width], 0
+    lea rdi, [rip + ui_tree]
+    mov esi, r15d
+    mov edx, r13d
+    mov rcx, rsp
+    mov r8d, 1
+    call milotic.popover_show
+    cmp byte [rip + ui_tree + mtypes.Tree.popover + mtypes.OverlayPopover.visible], 1
+    jne .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.popover + mtypes.OverlayPopover.anim + mtypes.OverlayAnim.active], 1
+    jne .fail
+    add rbx, 60000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_RED
+    call milotic.resolve
+    lea rdi, [rip + ui_tree]
+    mov esi, WIN_W
+    mov edx, WIN_H
+    mov ecx, math.SCALE_ONE
+    lea r8, [rip + font_svc]
+    call milotic.layout
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + paint_ctx]
+    call milotic.paint
+    add rbx, 60000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.popover + mtypes.OverlayPopover.anim + mtypes.OverlayAnim.anim_q16], 65536
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    call milotic.popover_dismiss
+    cmp byte [rip + ui_tree + mtypes.Tree.popover + mtypes.OverlayPopover.visible], 1
+    jne .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.popover + mtypes.OverlayPopover.anim + mtypes.OverlayAnim.closing], 1
+    jne .fail
+    add rbx, 90000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp byte [rip + ui_tree + mtypes.Tree.popover + mtypes.OverlayPopover.visible], 0
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_RED
+    call milotic.resolve
+    lea rdi, [rip + ui_tree]
+    mov esi, WIN_W
+    mov edx, WIN_H
+    mov ecx, math.SCALE_ONE
+    lea r8, [rip + font_svc]
+    call milotic.layout
+
+    // Modal Dialog open (120 ms) + close (90 ms)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 152
+    lea rax, [rip + s_dlg_title]
+    mov qword [rsp + mtypes.DialogSpec.title_ptr], rax
+    mov qword [rsp + mtypes.DialogSpec.title_len], 11
+    lea rax, [rip + s_dlg_body]
+    mov qword [rsp + mtypes.DialogSpec.body_ptr], rax
+    mov qword [rsp + mtypes.DialogSpec.body_len], 23
+    mov qword [rsp + mtypes.DialogSpec.icon_ptr], 0
+    mov qword [rsp + mtypes.DialogSpec.icon_len], 0
+    mov qword [rsp + mtypes.DialogSpec.cancel_ptr], 0
+    mov qword [rsp + mtypes.DialogSpec.cancel_len], 0
+    mov qword [rsp + mtypes.DialogSpec.confirm_ptr], 0
+    mov qword [rsp + mtypes.DialogSpec.confirm_len], 0
+    mov qword [rsp + mtypes.DialogSpec.cb_ptr], 0
+    mov qword [rsp + mtypes.DialogSpec.cb_len], 0
+    mov dword [rsp + mtypes.DialogSpec.destructive], 0
+    lea rdi, [rip + ui_tree]
+    mov rsi, rsp
+    call milotic.dialog_show
+    cmp byte [rip + ui_tree + mtypes.Tree.dialog + mtypes.OverlayDialog.anim + mtypes.OverlayAnim.active], 1
+    jne .fail
+    add rbx, 60000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + paint_ctx]
+    call milotic.paint
+    add rbx, 65000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp dword [rip + ui_tree + mtypes.Tree.dialog + mtypes.OverlayDialog.anim + mtypes.OverlayAnim.anim_q16], 65536
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    call milotic.dialog_dismiss
+    cmp byte [rip + ui_tree + mtypes.Tree.dialog + mtypes.OverlayDialog.visible], 1
+    jne .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.dialog + mtypes.OverlayDialog.anim + mtypes.OverlayAnim.closing], 1
+    jne .fail
+    add rbx, 95000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp byte [rip + ui_tree + mtypes.Tree.dialog + mtypes.OverlayDialog.visible], 0
+    jne .fail
+
+    // ---- 14.7: Reduce Motion Instant Snap (Zero Animation Frames!) ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 153
+    lea rdi, [rip + ui_tree]
+    mov esi, 1
+    call milotic.set_reduce_motion
+
+    // Scroll +120 from 100 -> snaps IMMEDIATELY to 148 with zero active anim!
+    mov edi, r12d
+    call node_ptr_by_id
+    mov esi, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add esi, 20
+    mov edx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add edx, 20
+    lea rdi, [rip + ui_tree]
+    mov ecx, 120
+    call milotic.on_scroll_wheel
+    mov edi, r12d
+    call node_ptr_by_id
+    cmp dword [rax + mtypes.Node.scroll_y], 148
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    call milotic.has_active_anim
+    test eax, eax
+    jnz .fail
+
+    // Accent change -> snaps IMMEDIATELY with zero active anim!
+    lea rdi, [rip + ui_tree]
+    mov esi, color.THEME_LIGHT
+    mov edx, color.ACCENT_GREEN
+    mov rcx, rbx
+    call milotic.start_appearance_morph
+    cmp dword [rip + ui_tree + mtypes.Tree.appear_active], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.appear_anim_q16], 65536
+    jne .fail
+
+    // Tooltip hover -> shows IMMEDIATELY with zero delay & zero active anim!
+    mov edi, r13d
+    call node_ptr_by_id
+    mov esi, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add esi, 8
+    mov edx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add edx, 8
+    lea rdi, [rip + ui_tree]
+    call milotic.on_pointer_move
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], r13d
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_anim + mtypes.OverlayAnim.anim_q16], 65536
+    jne .fail
+
+    // Dialog open & dismiss -> snaps IMMEDIATELY with zero active anim!
+    lea rdi, [rip + ui_tree]
+    mov rsi, rsp
+    call milotic.dialog_show
+    cmp dword [rip + ui_tree + mtypes.Tree.dialog + mtypes.OverlayDialog.anim + mtypes.OverlayAnim.anim_q16], 65536
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    call milotic.dialog_dismiss
+    cmp byte [rip + ui_tree + mtypes.Tree.dialog + mtypes.OverlayDialog.visible], 0
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    call milotic.has_active_anim
+    test eax, eax
+    jnz .fail
+
+    // ---- 14.8: Dirty-Rect Dedup/Merge, Hidden Non-Escalation, Tight Scrollbar Dirty & No-Op Mutations ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 151
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 1
+    // Dismiss active tooltip cleanly while reduce_motion == 1, then restore reduce_motion = 0
+    lea rdi, [rip + ui_tree]
+    mov esi, -1
+    mov edx, -1
+    call milotic.on_pointer_move
+    lea rdi, [rip + ui_tree]
+    xor esi, esi
+    call milotic.set_reduce_motion
+
+    // 14.8a: mark_dirty_rect skips contained rect & merges overlapping rect without escalating to dirty_full
+    lea rdi, [rip + ui_tree]
+    call mtypes.clear_dirty
+    lea rdi, [rip + ui_tree]
+    mov esi, 20
+    mov edx, 30
+    mov ecx, 100
+    mov r8d, 50
+    call mtypes.mark_dirty_rect
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_count], 1
+    jne .fail
+    // Fully contained rect (40, 40, 20, 20) -> skipped, dirty_count stays 1!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 2
+    lea rdi, [rip + ui_tree]
+    mov esi, 40
+    mov edx, 40
+    mov ecx, 20
+    mov r8d, 20
+    call mtypes.mark_dirty_rect
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_count], 1
+    jne .fail
+    // Overlapping rect (80, 50, 60, 50) -> merged in place to (20, 30, 120, 70), dirty_count stays 1!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 3
+    lea rdi, [rip + ui_tree]
+    mov esi, 80
+    mov edx, 50
+    mov ecx, 60
+    mov r8d, 50
+    call mtypes.mark_dirty_rect
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_count], 1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_full], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_rects + mtypes.Rect.x], 20
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_rects + mtypes.Rect.y], 30
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_rects + mtypes.Rect.w], 120
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_rects + mtypes.Rect.h], 70
+    jne .fail
+
+    // 14.8b: Hidden node (#m14-pop has .hidden / DISPLAY_NONE) mark_dirty MUST NOT escalate to dirty_full!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 4
+    lea rdi, [rip + ui_tree]
+    call mtypes.clear_dirty
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m14_pop]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    lea rdi, [rip + ui_tree]
+    mov esi, eax
+    call mtypes.mark_dirty
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_full], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_count], 0
+    jne .fail
+
+    // 14.8c: Tight scrollbar dirty rect on scrollbar hover enter (w == 14px strip, NOT full ScrollView!)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 5
+    // Re-layout so box_px reflects current scroll_y = 148 cleanly
+    lea rdi, [rip + ui_tree]
+    mov esi, 800
+    mov edx, 520
+    mov ecx, math.SCALE_ONE
+    lea r8, [rip + font_svc]
+    call milotic.layout
+    // Scrolled-out first row of #m14-sv (y+h <= sv.y at scroll_y=148) must clip to 0 dirty rects!
+    lea rdi, [rip + ui_tree]
+    call mtypes.clear_dirty
+    mov edi, r12d
+    call node_ptr_by_id
+    mov esi, dword [rax + mtypes.Node.first_child]
+    lea rdi, [rip + ui_tree]
+    call mtypes.mark_dirty
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_full], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_count], 0
+    jne .fail
+    // Move pointer away from scrollbar first, then clear_dirty
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 8
+    lea rdi, [rip + ui_tree]
+    mov esi, -1
+    mov edx, -1
+    call milotic.on_pointer_move
+    lea rdi, [rip + ui_tree]
+    call mtypes.clear_dirty
+    // Move pointer onto #m14-sv right-edge scrollbar track (x = sv.x + sv.w - 4, y = sv.y + 20)
+    mov edi, r12d
+    call node_ptr_by_id
+    mov r14d, dword [rax + mtypes.Node.box_px + mtypes.Rect.x]
+    add r14d, dword [rax + mtypes.Node.box_px + mtypes.Rect.w]
+    sub r14d, 14                    // expected tight scrollbar strip x
+    mov esi, dword [rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add esi, dword [rax + mtypes.Node.box_pt + mtypes.Rect.w]
+    sub esi, 4
+    mov edx, dword [rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add edx, 20
+    lea rdi, [rip + ui_tree]
+    call milotic.on_pointer_move
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_full], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_count], 1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_rects + mtypes.Rect.x], r14d
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_rects + mtypes.Rect.w], 14
+    jne .fail
+
+    // Scrollbar animation tick must ALSO dirty ONLY the 14px strip (and NOT set need_resolve!)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 6
+    lea rdi, [rip + ui_tree]
+    call mtypes.clear_dirty
+    mov byte [rip + ui_tree + mtypes.Tree.need_resolve], 0
+    add rbx, 16000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+    cmp eax, 1
+    jne .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.need_resolve], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_full], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_count], 1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_rects + mtypes.Rect.x], r14d
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_rects + mtypes.Rect.w], 14
+    jne .fail
+
+    // 14.8d: No-op set_text_changed / add_class_changed / remove_class_changed return changed == 0
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 7
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m14_sug]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r15d, eax
+    lea rdi, [rip + ui_tree]
+    call mtypes.clear_dirty
+    mov byte [rip + ui_tree + mtypes.Tree.need_resolve], 0
+    lea rdi, [rip + ui_tree]
+    mov esi, r15d                   // #m14-sug ("Save", class="suggested")
+    lea rdx, [rip + s_m14_save]
+    mov ecx, 4
+    call mtypes.set_text_changed
+    test edx, edx                   // ret1 (bool changed) MUST be 0!
+    jnz .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_count], 0
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    mov esi, r15d
+    lea rdx, [rip + s_m14_sug_cls]
+    mov ecx, 9
+    call mtypes.add_class_changed
+    test edx, edx                   // already present -> changed MUST be 0!
+    jnz .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.need_resolve], 0
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    mov esi, r15d
+    lea rdx, [rip + s_m14_missing_cls]
+    mov ecx, 7
+    call mtypes.remove_class_changed
+    test edx, edx                   // already absent -> changed MUST be 0!
+    jnz .fail
+    cmp byte [rip + ui_tree + mtypes.Tree.need_resolve], 0
+    jne .fail
+
+    lea rdi, [rip + t_motion_suite]
+    mov rsi, t_motion_suite_end - t_motion_suite
+    call record_pass
+    jmp .done
+.fail:
+    lea rdi, [rip + t_motion_suite]
+    mov rsi, t_motion_suite_end - t_motion_suite
+    call record_fail
+.done:
+    add rsp, 128
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+// ============================================================================
 // Entry Point
 // ============================================================================
 
@@ -4804,6 +5784,7 @@ _start:
     call test_enablers_suite
     call test_wave1b_cursors_suite
     call test_hfw_layout_suite
+    call test_motion_suite
 
     // Summary line
     lea rdi, [rip + s_sum_pre]
@@ -4848,6 +5829,7 @@ emit codec.text
 emit png.text
 emit math.text
 emit color.text
+emit motion.text
 emit surf.text
 emit effects.text
 emit font.text
@@ -5391,6 +6373,52 @@ uiml_s13:
     byte "  </scroll-view>", 10
     byte "</window>", 10
 uiml_s13_end:
+
+// Suite 14 (Motion, Smooth Scroll, Morph, Switch, Tooltip, Overlays & Reduce Motion) fixtures
+t_motion_suite: byte "14. Motion & Smooth Scroll (Sign/120x/Coast/Settle, Accent Morph, Switch, Tooltip, Overlays, Reduce Motion)"
+t_motion_suite_end:
+
+id_m14_sv:      byte "m14-sv"
+id_m14_sw:      byte "m14-sw"
+id_m14_sug:     byte "m14-sug"
+id_m14_tip1:    byte "m14-tip1"
+id_m14_tip2:    byte "m14-tip2"
+id_m14_pop:     byte "m14-pop"
+s_m14_dir:         byte "/Home"
+s_m14_file:        byte "notes.txt"
+s_m14_save:        byte "Save"
+s_m14_sug_cls:     byte "suggested"
+s_m14_missing_cls: byte "missing"
+
+css_m14_app:
+    byte ".hidden { display: none; }", 10
+    byte ".m14-sv { grow: 0; height: 100pt; }", 10
+    byte ".m14-row { height: 80pt; }", 10
+    byte ".m14-pop { width: 160pt; padding: 12pt; }", 10
+css_m14_app_end:
+
+uiml_m14:
+    byte "<window title=\"Motion Suite 14\" width=\"800\" height=\"520\">", 10
+    byte "  <overlay>", 10
+    byte "    <box>", 10
+    byte "      <box class=\"row spaced\">", 10
+    byte "        <button id=\"m14-tip1\" tooltip=\"First Tip\">Tip 1</button>", 10
+    byte "        <button id=\"m14-tip2\" tooltip=\"Second Tip\">Tip 2</button>", 10
+    byte "        <button id=\"m14-sug\" class=\"suggested\">Save</button>", 10
+    byte "        <switch id=\"m14-sw\"/>", 10
+    byte "      </box>", 10
+    byte "      <scroll-view id=\"m14-sv\" class=\"m14-sv\">", 10
+    byte "        <box class=\"m14-row\"><label>Item 1</label></box>", 10
+    byte "        <box class=\"m14-row\"><label>Item 2</label></box>", 10
+    byte "        <box class=\"m14-row\"><label>Item 3</label></box>", 10
+    byte "        <box class=\"m14-row\"><label>Item 4</label></box>", 10
+    byte "        <box class=\"m14-row\"><label>Item 5</label></box>", 10
+    byte "      </scroll-view>", 10
+    byte "    </box>", 10
+    byte "    <box id=\"m14-pop\" class=\"hidden card m14-pop\"><label>Popover Body</label></box>", 10
+    byte "  </overlay>", 10
+    byte "</window>", 10
+uiml_m14_end:
 
 align 4096
 text_end:

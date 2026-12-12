@@ -7,6 +7,7 @@ org 0x400000
 import "std/abi/elf64.asm" as elf
 import "std/gfx/blit.asm" as blit
 import "user/lib/gfx/math.asm" as math
+import "user/lib/gfx/motion.asm" as motion
 import "user/lib/gfx/color.asm" as color
 import "user/lib/gfx/surface.asm" as surface
 import "user/lib/gfx/blur_shadow.asm" as effects
@@ -2048,6 +2049,763 @@ test_blit_retina_1to1_linear_rounded:
     ret
 
 // ============================================================================
+// Suite 5: Motion, Color Motion Helpers, Global-Alpha Blit & Linear Crossfade
+// ============================================================================
+
+test_motion_primitives:
+    push rbx
+    push r12
+    push r13
+
+    // 1. Easing exact endpoints, midpoints & clamps
+    xor edi, edi
+    call motion.ease_out_cubic
+    test eax, eax
+    jnz .fail
+    mov edi, 32768
+    call motion.ease_out_cubic
+    cmp eax, 57344              // 1 - 0.5^3 = 7/8 = 57344
+    jne .fail
+    mov edi, 65536
+    call motion.ease_out_cubic
+    cmp eax, 65536
+    jne .fail
+    mov edi, 99999
+    call motion.ease_out_cubic
+    cmp eax, 65536
+    jne .fail
+
+    xor edi, edi
+    call motion.ease_in_out_cubic
+    test eax, eax
+    jnz .fail
+    mov edi, 32768
+    call motion.ease_in_out_cubic
+    cmp eax, 32768
+    jne .fail
+    mov edi, 65536
+    call motion.ease_in_out_cubic
+    cmp eax, 65536
+    jne .fail
+    mov edi, 99999
+    call motion.ease_in_out_cubic
+    cmp eax, 65536
+    jne .fail
+
+    xor edi, edi
+    call motion.ease_out_quad
+    test eax, eax
+    jnz .fail
+    mov edi, 32768
+    call motion.ease_out_quad
+    cmp eax, 49152              // 1 - 0.5^2 = 3/4 = 49152
+    jne .fail
+    mov edi, 65536
+    call motion.ease_out_quad
+    cmp eax, 65536
+    jne .fail
+    mov edi, 99999
+    call motion.ease_out_quad
+    cmp eax, 65536
+    jne .fail
+
+    // Monotonicity sweep across 0..65536 (step 256) for all 3 easing curves
+    xor ebx, ebx                // prev ease_out_cubic
+    xor r12d, r12d              // prev ease_in_out_cubic
+    xor r13d, r13d              // t
+    push 0                      // [rsp] = prev ease_out_quad
+.ease_mono:
+    cmp r13d, 65536
+    ja .ease_mono_done
+    mov edi, r13d
+    call motion.ease_out_cubic
+    cmp eax, ebx
+    jb .ease_mono_fail
+    cmp eax, 65536
+    ja .ease_mono_fail
+    mov ebx, eax
+
+    mov edi, r13d
+    call motion.ease_in_out_cubic
+    cmp eax, r12d
+    jb .ease_mono_fail
+    cmp eax, 65536
+    ja .ease_mono_fail
+    mov r12d, eax
+
+    mov edi, r13d
+    call motion.ease_out_quad
+    cmp eax, dword [rsp]
+    jb .ease_mono_fail
+    cmp eax, 65536
+    ja .ease_mono_fail
+    mov dword [rsp], eax
+
+    add r13d, 256
+    jmp .ease_mono
+.ease_mono_fail:
+    pop rax
+    jmp .fail
+.ease_mono_done:
+    pop rax
+
+    // 2. progress_q16: div-by-0, 0, midpoint, overshoot, huge 64-bit timestamps
+    mov edi, 12345
+    xor esi, esi
+    call motion.progress_q16
+    cmp eax, 65536
+    jne .fail
+
+    xor edi, edi
+    mov esi, 16000000
+    call motion.progress_q16
+    test eax, eax
+    jnz .fail
+
+    mov edi, 8000000
+    mov esi, 16000000
+    call motion.progress_q16
+    cmp eax, 32768
+    jne .fail
+
+    mov edi, 20000000
+    mov esi, 16000000
+    call motion.progress_q16
+    cmp eax, 65536
+    jne .fail
+
+    // Overflow-safe huge u64 duration (> 2^48)
+    mov rdi, 0x4000000000000000
+    mov rsi, 0x8000000000000000
+    call motion.progress_q16
+    cmp eax, 32768
+    jne .fail
+
+    // 3. lerp_i32 & lerp_u32
+    mov edi, -100
+    mov esi, 100
+    xor edx, edx
+    call motion.lerp_i32
+    cmp rax, -100
+    jne .fail
+
+    mov edi, -100
+    mov esi, 100
+    mov edx, 32768
+    call motion.lerp_i32
+    test rax, rax
+    jnz .fail
+
+    mov edi, -100
+    mov esi, 100
+    mov edx, 99999
+    call motion.lerp_i32
+    cmp rax, 100
+    jne .fail
+
+    mov edi, 100
+    mov esi, -100
+    mov edx, 32768
+    call motion.lerp_i32
+    test rax, rax
+    jnz .fail
+
+    xor edi, edi
+    mov esi, 0xFFFFFFFF
+    mov edx, 65536
+    call motion.lerp_u32
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    mov edi, 0xFFFFFFFF
+    xor esi, esi
+    mov edx, 65536
+    call motion.lerp_u32
+    test eax, eax
+    jnz .fail
+
+    mov edi, 1000
+    mov esi, 500
+    mov edx, 32768
+    call motion.lerp_u32
+    cmp eax, 750
+    jne .fail
+
+    // 4. step_toward_q16: edges, exact half-life, monotonic positive & negative convergence
+    mov edi, 42
+    mov esi, 42
+    mov edx, 16
+    mov ecx, 45
+    call motion.step_toward_q16
+    cmp rax, 42
+    jne .fail
+
+    mov edi, 0
+    mov esi, 1000
+    mov edx, 16
+    xor ecx, ecx                // half_life == 0 -> instant snap
+    call motion.step_toward_q16
+    cmp rax, 1000
+    jne .fail
+
+    mov edi, 100
+    mov esi, 1000
+    xor edx, edx                // dt == 0 -> unchanged
+    mov ecx, 45
+    call motion.step_toward_q16
+    cmp rax, 100
+    jne .fail
+
+    mov edi, 0
+    mov esi, 10000
+    mov edx, 45                 // dt == half_life -> exact 50% (5000)
+    mov ecx, 45
+    call motion.step_toward_q16
+    cmp rax, 5000
+    jne .fail
+
+    // Positive monotonic arrival: 0 -> 5000 in 16ms steps
+    xor ebx, ebx                // cur
+    xor r12d, r12d              // steps
+.step_pos:
+    cmp ebx, 5000
+    je .step_pos_ok
+    cmp r12d, 100
+    jae .fail
+    mov edi, ebx
+    mov esi, 5000
+    mov edx, 16
+    mov ecx, 45
+    call motion.step_toward_q16
+    cmp rax, rbx                // must strictly advance
+    jle .fail
+    cmp rax, 5000               // must never overshoot
+    jg .fail
+    mov ebx, eax
+    inc r12d
+    jmp .step_pos
+.step_pos_ok:
+
+    // Negative monotonic arrival: 5000 -> -1000 in 16ms steps
+    mov rbx, 5000
+    xor r12d, r12d
+.step_neg:
+    cmp rbx, -1000
+    je .step_neg_ok
+    cmp r12d, 100
+    jae .fail
+    mov edi, ebx
+    mov esi, -1000
+    mov edx, 16
+    mov ecx, 45
+    call motion.step_toward_q16
+    cmp rax, rbx                // must strictly decrease
+    jge .fail
+    cmp rax, -1000              // must never overshoot
+    jl .fail
+    mov rbx, rax
+    inc r12d
+    jmp .step_neg
+.step_neg_ok:
+
+    // 5. SmoothScroller: init, impulse, monotonic coast + settle, clamp, reduce_motion, jump, set_bounds
+    lea rdi, [rip + scroller_state]
+    xor esi, esi
+    mov edx, 25600
+    call motion.scroller_init
+
+    lea rbx, [rip + scroller_state]
+    cmp dword [rbx + motion.SmoothScroller.pos_q8], 0
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.target_q8], 0
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.max_q8], 25600
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.active], 0
+    jne .fail
+
+    // Impulse +10240 Q8 (40 pt) at t = 1_000_000_000 ns
+    mov rdi, rbx
+    mov esi, 10240
+    mov rdx, 1000000000
+    xor ecx, ecx
+    call motion.scroller_impulse
+    cmp eax, 1
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.target_q8], 10240
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.active], 1
+    jne .fail
+
+    // Coast at 60 Hz (16 ms frames) and verify monotonic advance + clean settle (active == 0)
+    mov r12, 1000000000         // now_ns
+    xor r13d, r13d              // frames
+.sc_loop:
+    cmp r13d, 60
+    jae .fail
+    add r12, motion.FRAME_NS
+    mov eax, dword [rbx + motion.SmoothScroller.pos_q8]
+    push rax
+    mov rdi, rbx
+    mov rsi, r12
+    call motion.scroller_step
+    pop rcx
+    mov edx, dword [rbx + motion.SmoothScroller.pos_q8]
+    cmp edx, ecx
+    jle .fail                   // must strictly advance
+    cmp edx, 10240
+    jg .fail                    // must not overshoot
+    inc r13d
+    test eax, eax
+    jnz .sc_loop
+
+    // Settled cleanly at exact target with active == 0 (0% idle CPU)
+    cmp dword [rbx + motion.SmoothScroller.pos_q8], 10240
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.active], 0
+    jne .fail
+
+    // Target clamping on impulse overshoot & undershoot
+    mov rdi, rbx
+    mov esi, 100000
+    mov rdx, r12
+    xor ecx, ecx
+    call motion.scroller_impulse
+    cmp dword [rbx + motion.SmoothScroller.target_q8], 25600
+    jne .fail
+
+    mov rdi, rbx
+    mov esi, -100000
+    mov rdx, r12
+    xor ecx, ecx
+    call motion.scroller_impulse
+    cmp dword [rbx + motion.SmoothScroller.target_q8], 0
+    jne .fail
+
+    // reduce_motion = 1 snaps immediately with active == 0
+    mov rdi, rbx
+    mov esi, 5120
+    mov rdx, r12
+    mov ecx, 1
+    call motion.scroller_impulse
+    test eax, eax
+    jnz .fail
+    cmp dword [rbx + motion.SmoothScroller.pos_q8], 5120
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.target_q8], 5120
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.active], 0
+    jne .fail
+
+    // scroller_jump clamps to [min, max] and clears active
+    mov rdi, rbx
+    mov esi, 99999
+    call motion.scroller_jump
+    cmp dword [rbx + motion.SmoothScroller.pos_q8], 25600
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.target_q8], 25600
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.active], 0
+    jne .fail
+
+    // scroller_set_bounds clamps both pos and target
+    mov rdi, rbx
+    mov esi, 1000
+    mov edx, 4000
+    call motion.scroller_set_bounds
+    cmp dword [rbx + motion.SmoothScroller.pos_q8], 4000
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.target_q8], 4000
+    jne .fail
+    cmp dword [rbx + motion.SmoothScroller.active], 0
+    jne .fail
+
+    lea rdi, [rip + tn_motion]
+    mov rsi, tn_motion_e - tn_motion
+    call record_pass
+    pop r13
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_motion]
+    mov rsi, tn_motion_e - tn_motion
+    call record_fail
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+test_color_motion_helpers:
+    push rbx
+    push r12
+
+    // 1. scale_alpha: 0, 128, 255, half-of-half, transparent input
+    mov edi, 0xFF3689E6
+    xor esi, esi
+    call color.scale_alpha
+    cmp eax, 0x003689E6
+    jne .fail
+
+    mov edi, 0xFF3689E6
+    mov esi, 128
+    call color.scale_alpha
+    cmp eax, 0x803689E6
+    jne .fail
+
+    mov edi, 0xFF3689E6
+    mov esi, 255
+    call color.scale_alpha
+    cmp eax, 0xFF3689E6
+    jne .fail
+
+    mov edi, 0x80112233
+    mov esi, 128
+    call color.scale_alpha
+    cmp eax, 0x40112233
+    jne .fail
+
+    mov edi, 0x00AABBCC
+    mov esi, 200
+    call color.scale_alpha
+    cmp eax, 0x00AABBCC
+    jne .fail
+
+    // 2. lerp_accent_shade: endpoints, same-accent fast path, linear-light midpoint
+    mov edi, color.ACCENT_BLUE
+    mov esi, color.ACCENT_RED
+    mov edx, color.SHADE_500
+    xor ecx, ecx
+    call color.lerp_accent_shade
+    cmp eax, 0xFF3689E6         // Blue 500
+    jne .fail
+
+    mov edi, color.ACCENT_BLUE
+    mov esi, color.ACCENT_RED
+    mov edx, color.SHADE_500
+    mov ecx, 65536
+    call color.lerp_accent_shade
+    cmp eax, 0xFFC6262E         // Red 500
+    jne .fail
+
+    mov edi, color.ACCENT_GREEN
+    mov esi, color.ACCENT_GREEN
+    mov edx, color.SHADE_500
+    mov ecx, 32768
+    call color.lerp_accent_shade
+    cmp eax, 0xFF68B723         // Green 500
+    jne .fail
+
+    // Midpoint Blue 500 (0xFF3689E6) -> Red 500 (0xFFC6262E) must match lerp_linear_rgb exactly
+    mov edi, color.ACCENT_BLUE
+    mov esi, color.ACCENT_RED
+    mov edx, color.SHADE_500
+    mov ecx, 32768
+    call color.lerp_accent_shade
+    mov ebx, eax
+
+    mov edi, 0xFF3689E6
+    mov esi, 0xFFC6262E
+    mov edx, 32768
+    call color.lerp_linear_rgb
+    cmp eax, ebx
+    jne .fail
+
+    // Red channel in linear light must be strictly brighter than sRGB midpoint (0x36+0xC6)/2 = 0x7E
+    mov eax, ebx
+    shr eax, 16
+    and eax, 0xFF
+    cmp eax, 0x85
+    jb .fail
+
+    lea rdi, [rip + tn_color_motion]
+    mov rsi, tn_color_motion_e - tn_color_motion
+    call record_pass
+    pop r12
+    pop rbx
+    ret
+.fail:
+    lea rdi, [rip + tn_color_motion]
+    mov rsi, tn_color_motion_e - tn_color_motion
+    call record_fail
+    pop r12
+    pop rbx
+    ret
+
+test_surface_blit_global_alpha:
+    // Fill 4x4 opaque white source in src_tex
+    lea rdi, [rip + src_tex]
+    mov ecx, 16
+.ga_fill_w:
+    mov dword [rdi], 0xFFFFFFFF
+    add rdi, 4
+    dec rcx
+    jnz .ga_fill_w
+
+    // 1. 0% global alpha -> completely invisible on black canvas
+    mov edi, 0xFF000000
+    call clear_canvas
+    call init_canvas_surf
+
+    lea rsi, [rip + blit_spec]
+    lea rax, [rip + src_tex]
+    mov qword [rsi + surface.RetinaBlitSpec.src_pixels], rax
+    mov dword [rsi + surface.RetinaBlitSpec.src_width], 4
+    mov dword [rsi + surface.RetinaBlitSpec.src_height], 4
+    mov dword [rsi + surface.RetinaBlitSpec.src_stride_px], 4
+    mov dword [rsi + surface.RetinaBlitSpec.dst_x], 4
+    mov dword [rsi + surface.RetinaBlitSpec.dst_y], 4
+    mov dword [rsi + surface.RetinaBlitSpec.dst_width], 4
+    mov dword [rsi + surface.RetinaBlitSpec.dst_height], 4
+    mov dword [rsi + surface.RetinaBlitSpec.corner_radius], 0
+    mov dword [rsi + surface.RetinaBlitSpec.flags], surface.BLIT_FLAG_GLOBAL_ALPHA
+    lea rdi, [rip + canvas_surf]
+    call surface.blit_retina
+
+    mov edi, 5
+    mov esi, 5
+    call get_pixel
+    cmp eax, 0xFF000000
+    jne .fail
+
+    // 2. 50% (128) global alpha on 1:1 opaque white over black -> exact linear midpoint 0xFFBCBCBC
+    lea rsi, [rip + blit_spec]
+    mov dword [rsi + surface.RetinaBlitSpec.flags], surface.BLIT_FLAG_GLOBAL_ALPHA | (128 << surface.BLIT_ALPHA_SHIFT)
+    lea rdi, [rip + canvas_surf]
+    call surface.blit_retina
+
+    mov edi, 5
+    mov esi, 5
+    call get_pixel
+    cmp eax, 0xFFBCBCBC
+    jne .fail
+    mov edi, 3
+    mov esi, 5
+    call get_pixel
+    cmp eax, 0xFF000000
+    jne .fail
+
+    // 3. 100% (255) global alpha -> exact opaque white 0xFFFFFFFF
+    lea rsi, [rip + blit_spec]
+    mov dword [rsi + surface.RetinaBlitSpec.dst_x], 12
+    mov dword [rsi + surface.RetinaBlitSpec.flags], surface.BLIT_FLAG_GLOBAL_ALPHA | (255 << surface.BLIT_ALPHA_SHIFT)
+    lea rdi, [rip + canvas_surf]
+    call surface.blit_retina
+
+    mov edi, 13
+    mov esi, 5
+    call get_pixel
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+
+    // 4. 50% (128) global alpha on 2x bilinear scaled (4x4 -> 8x8) white over black -> 0xFFBCBCBC
+    lea rsi, [rip + blit_spec]
+    mov dword [rsi + surface.RetinaBlitSpec.dst_x], 24
+    mov dword [rsi + surface.RetinaBlitSpec.dst_y], 8
+    mov dword [rsi + surface.RetinaBlitSpec.dst_width], 8
+    mov dword [rsi + surface.RetinaBlitSpec.dst_height], 8
+    mov dword [rsi + surface.RetinaBlitSpec.flags], surface.BLIT_FLAG_BILINEAR | surface.BLIT_FLAG_GLOBAL_ALPHA | (128 << surface.BLIT_ALPHA_SHIFT)
+    lea rdi, [rip + canvas_surf]
+    call surface.blit_retina
+
+    mov edi, 27
+    mov esi, 11
+    call get_pixel
+    cmp eax, 0xFFBCBCBC
+    jne .fail
+    mov edi, 23
+    mov esi, 11
+    call get_pixel
+    cmp eax, 0xFF000000
+    jne .fail
+
+    // 5. 50% (128) global alpha on 1:1 premultiplied 50% red (0x80800000) over black -> 0xFF400000
+    lea rdi, [rip + src_tex]
+    mov ecx, 16
+.ga_fill_pm:
+    mov dword [rdi], 0x80800000
+    add rdi, 4
+    dec rcx
+    jnz .ga_fill_pm
+
+    lea rsi, [rip + blit_spec]
+    mov dword [rsi + surface.RetinaBlitSpec.dst_x], 40
+    mov dword [rsi + surface.RetinaBlitSpec.dst_y], 8
+    mov dword [rsi + surface.RetinaBlitSpec.dst_width], 4
+    mov dword [rsi + surface.RetinaBlitSpec.dst_height], 4
+    mov dword [rsi + surface.RetinaBlitSpec.flags], surface.BLIT_FLAG_PREMUL | surface.BLIT_FLAG_GLOBAL_ALPHA | (128 << surface.BLIT_ALPHA_SHIFT)
+    lea rdi, [rip + canvas_surf]
+    call surface.blit_retina
+
+    mov edi, 41
+    mov esi, 9
+    call get_pixel
+    cmp eax, 0xFF400000
+    jne .fail
+
+    lea rdi, [rip + tn_blit_ga]
+    mov rsi, tn_blit_ga_e - tn_blit_ga
+    call record_pass
+    ret
+.fail:
+    lea rdi, [rip + tn_blit_ga]
+    mov rsi, tn_blit_ga_e - tn_blit_ga
+    call record_fail
+    ret
+
+test_surface_crossfade_rect:
+    // Fill prev buffer with #000000 and next buffer with #FFFFFF (full 64x64)
+    lea rdi, [rip + xfade_prev]
+    lea rsi, [rip + xfade_next]
+    mov ecx, CANVAS_W * CANVAS_H
+.xf_fill:
+    mov dword [rdi], 0xFF000000
+    mov dword [rsi], 0xFFFFFFFF
+    add rdi, 4
+    add rsi, 4
+    dec rcx
+    jnz .xf_fill
+
+    // Put identical pixel #336699 at (16, 16) in both buffers to verify identical-pixel skip
+    lea rdi, [rip + xfade_prev]
+    mov dword [rdi + (16 * CANVAS_W + 16) * 4], 0xFF336699
+    lea rsi, [rip + xfade_next]
+    mov dword [rsi + (16 * CANVAS_W + 16) * 4], 0xFF336699
+
+    // 1. alpha = 0 -> exact prev inside rect (8, 8, 24, 24), sentinel outside
+    mov edi, 0xFF112233
+    call clear_canvas
+    call init_canvas_surf
+
+    lea rsi, [rip + xfade_spec]
+    lea rax, [rip + xfade_prev]
+    mov qword [rsi + surface.CrossfadeRectSpec.prev_pixels], rax
+    lea rax, [rip + xfade_next]
+    mov qword [rsi + surface.CrossfadeRectSpec.next_pixels], rax
+    mov dword [rsi + surface.CrossfadeRectSpec.src_stride_px], CANVAS_W
+    mov dword [rsi + surface.CrossfadeRectSpec.x], 8
+    mov dword [rsi + surface.CrossfadeRectSpec.y], 8
+    mov dword [rsi + surface.CrossfadeRectSpec.width], 24
+    mov dword [rsi + surface.CrossfadeRectSpec.height], 24
+    mov dword [rsi + surface.CrossfadeRectSpec.alpha_u8], 0
+    mov qword [rsi + surface.CrossfadeRectSpec._pad], 0
+
+    lea rdi, [rip + canvas_surf]
+    call surface.crossfade_xrgb_rect
+
+    mov edi, 10
+    mov esi, 10
+    call get_pixel
+    cmp eax, 0xFF000000
+    jne .fail
+    mov edi, 16
+    mov esi, 16
+    call get_pixel
+    cmp eax, 0xFF336699
+    jne .fail
+    mov edi, 4
+    mov esi, 4
+    call get_pixel
+    cmp eax, 0xFF112233
+    jne .fail
+
+    // 2. alpha = 255 -> exact next inside rect
+    lea rsi, [rip + xfade_spec]
+    mov dword [rsi + surface.CrossfadeRectSpec.alpha_u8], 255
+    lea rdi, [rip + canvas_surf]
+    call surface.crossfade_xrgb_rect
+
+    mov edi, 10
+    mov esi, 10
+    call get_pixel
+    cmp eax, 0xFFFFFFFF
+    jne .fail
+    mov edi, 16
+    mov esi, 16
+    call get_pixel
+    cmp eax, 0xFF336699
+    jne .fail
+    mov edi, 4
+    mov esi, 4
+    call get_pixel
+    cmp eax, 0xFF112233
+    jne .fail
+
+    // 3. alpha = 128 -> exact linear-light midpoint #FFBCBCBC between #000000 and #FFFFFF, identical #336699 preserved
+    lea rsi, [rip + xfade_spec]
+    mov dword [rsi + surface.CrossfadeRectSpec.alpha_u8], 128
+    lea rdi, [rip + canvas_surf]
+    call surface.crossfade_xrgb_rect
+
+    mov edi, 10
+    mov esi, 10
+    call get_pixel
+    cmp eax, 0xFFBCBCBC
+    jne .fail
+    mov edi, 16
+    mov esi, 16
+    call get_pixel
+    cmp eax, 0xFF336699
+    jne .fail
+    mov edi, 4
+    mov esi, 4
+    call get_pixel
+    cmp eax, 0xFF112233
+    jne .fail
+
+    // 4. Clipping check: clip [12, 20) x [12, 20), crossfade full canvas at alpha=128
+    mov edi, 0xFF445566
+    call clear_canvas
+    call init_canvas_surf
+    lea rdi, [rip + canvas_surf]
+    mov esi, 12
+    mov edx, 12
+    mov ecx, 20
+    mov r8d, 20
+    call blit.set_clip
+
+    lea rsi, [rip + xfade_spec]
+    mov dword [rsi + surface.CrossfadeRectSpec.x], 0
+    mov dword [rsi + surface.CrossfadeRectSpec.y], 0
+    mov dword [rsi + surface.CrossfadeRectSpec.width], CANVAS_W
+    mov dword [rsi + surface.CrossfadeRectSpec.height], CANVAS_H
+    mov dword [rsi + surface.CrossfadeRectSpec.alpha_u8], 128
+    lea rdi, [rip + canvas_surf]
+    call surface.crossfade_xrgb_rect
+
+    // Inside clip (14, 14) == 0xFFBCBCBC; identical (16, 16) == 0xFF336699; outside clip untouched 0xFF445566
+    mov edi, 14
+    mov esi, 14
+    call get_pixel
+    cmp eax, 0xFFBCBCBC
+    jne .fail
+    mov edi, 16
+    mov esi, 16
+    call get_pixel
+    cmp eax, 0xFF336699
+    jne .fail
+    mov edi, 10
+    mov esi, 10
+    call get_pixel
+    cmp eax, 0xFF445566
+    jne .fail
+    mov edi, 25
+    mov esi, 25
+    call get_pixel
+    cmp eax, 0xFF445566
+    jne .fail
+
+    lea rdi, [rip + tn_crossfade]
+    mov rsi, tn_crossfade_e - tn_crossfade
+    call record_pass
+    ret
+.fail:
+    lea rdi, [rip + tn_crossfade]
+    mov rsi, tn_crossfade_e - tn_crossfade
+    call record_fail
+    ret
+
+// ============================================================================
 // Entry Point
 // ============================================================================
 
@@ -2072,6 +2830,10 @@ _start:
     call test_color_milestone_a
     call test_surface_retina_bevel
     call test_blit_retina_1to1_linear_rounded
+    call test_motion_primitives
+    call test_color_motion_helpers
+    call test_surface_blit_global_alpha
+    call test_surface_crossfade_rect
 
     mov rax, [rip + n_fail]
     test rax, rax
@@ -2096,6 +2858,7 @@ _start:
 emit harness.text
 emit blit.text
 emit math.text
+emit motion.text
 emit color.text
 emit surface.text
 emit effects.text
@@ -2125,7 +2888,7 @@ expected_accents:
 
 s_banner:       byte "=== Emerald Graphics Foundation (user/lib/gfx/*) Host Verification ===\n"
 s_banner_e:
-s_all_ok:       byte "=== ALL 16 GFX HOST TESTS PASSED ===\n"
+s_all_ok:       byte "=== ALL 20 GFX HOST TESTS PASSED ===\n"
 s_all_ok_e:
 s_some_fail:    byte "=== SOME GFX HOST TESTS FAILED ===\n"
 s_some_fail_e:
@@ -2162,6 +2925,14 @@ tn_retina_bevel: byte "15. surface: Retina 2px/3px inner bevel, corner priority 
 tn_retina_bevel_e:
 tn_blit_lin:    byte "16. surface: blit_retina 1:1 opaque linear-light AA rounded corners"
 tn_blit_lin_e:
+tn_motion:      byte "17. motion: easing, progress_q16, lerp_i32/u32, step_toward_q16 & SmoothScroller"
+tn_motion_e:
+tn_color_motion: byte "18. color: scale_alpha & lerp_accent_shade (endpoints & linear-light midpoint)"
+tn_color_motion_e:
+tn_blit_ga:     byte "19. surface: blit_retina BLIT_FLAG_GLOBAL_ALPHA (0%, 50% 1:1/premul/2x, 100%)"
+tn_blit_ga_e:
+tn_crossfade:   byte "20. surface: crossfade_xrgb_rect (0/128/255, #BCBCBC midpoint, skip & clip)"
+tn_crossfade_e:
 
 align 4096
 text_end:
@@ -2180,6 +2951,10 @@ corner_spec    = box_spec + 64
 blit_spec      = corner_spec + 64
 shadow_spec    = blit_spec + 64
 shadow_ex_spec = shadow_spec + 64
-n_pass         = shadow_ex_spec + 64
+scroller_state = shadow_ex_spec + 64
+xfade_spec     = scroller_state + 64
+xfade_prev     = xfade_spec + 64
+xfade_next     = xfade_prev + CANVAS_W * CANVAS_H * 4
+n_pass         = xfade_next + CANVAS_W * CANVAS_H * 4
 n_fail         = n_pass + 8
 mem_end        = n_fail + 4096

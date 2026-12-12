@@ -2,13 +2,19 @@
 // Dual-Arch (`sysv_x64` + `aapcs64`), 100% PIC, `--no-simd`, `contract`-proven.
 //
 // Namespace-local plain-English API (`import "user/lib/emerald/runtime.asm" as rt`):
-//   rt.SurfacePool (struct, 88 B)
+//   Callers emitting `rt.text` must also emit `mem.text`, `usys.text`, and `window.text`.
+//   rt.SurfacePool (struct, 104 B)
 //   rt.free_vmo(vmo_h, vmo_va, vmo_bytes)
 //   rt.alloc_rw_vmo(size_bytes) -> (va, vmo_h)
 //   rt.map_ro_vmo_ex(handle, expected_magic_u32, min_bytes, allow_len_prefix, out_map_va, out_map_len) -> (data_ptr, data_len)
 //   rt.map_ro_asset_vmo(handle, expected_magic_u32, min_bytes, allow_len_prefix) -> (data_ptr, data_len)
 //   rt.ensure_pool_size(pool_ptr, win_channel, native_w, native_h, fallback_w, fallback_h) -> 1 ok / 0 fail
 //   rt.retire_old_pool(pool_ptr)
+//   rt.pool_can_present(pool_ptr, now_ns) -> 1 ok / 0 defer
+//   rt.pool_acquire_back_slot(pool_ptr) -> (slot_idx, slot_va)
+//   rt.pool_sync_back_slot(pool_ptr) -> (slot_idx, slot_va)
+//   rt.pool_mark_presented(pool_ptr, slot_idx, now_ns)
+//   rt.pool_on_frame_shown(pool_ptr)
 //   rt.sync_cursor(pool_ptr, win_channel, desired_cursor)
 //   rt.log_bytes(stream_h, ptr, len)
 //   rt.log_cstr(stream_h, cstr_ptr)
@@ -19,6 +25,7 @@ import "l0/sys_types.asm" as st
 import "l0/mm_types.asm" as mm
 import "l0/syscalls.asm" as sc
 import "l0/errors.asm" as err
+import "std/mem.asm" as mem
 import "user/lib/system_calls.asm" as usys
 import "user/lib/emerald/protocol.asm" as proto
 import "user/lib/emerald/client.asm" as window
@@ -34,26 +41,30 @@ MAGIC_GRD1        = st.GRD1_MAGIC               // "GRD1" LE (total_bytes: u64 a
 MAX_ASSET_BYTES   = 67108864                    // 64 MiB RO asset ceiling
 MAX_SURFACE_DIM   = 16384                       // 16384x16384 px overflow ceiling
 LOG_CSTR_MAX_LEN  = 4096                        // bounded log_cstr scan limit
+FRAME_WATCHDOG_NS = 100000000                   // 100 ms defensive frame-shown watchdog
 
-// ---- Canonical Double-Buffered RO-VMO Surface Pool State (88 bytes) ----
+// ---- Canonical Double-Buffered RO-VMO Surface Pool State (104 bytes) ----
 struct SurfacePool, layout=c
-    vmo_h:          u64                         // +0x00  active backing VmObj handle
-    vmo_va:         u64                         // +0x08  mapped RW VA of active 2-slot pool
-    vmo_bytes:      u64                         // +0x10  total mapped byte size of active pool
-    slot_stride:    u64                         // +0x18  4 KiB-aligned byte stride between slot 0 and slot 1
-    old_vmo_h:      u64                         // +0x20  previous pool handle deferred until EVENT_BUFFER_RELEASED
-    old_vmo_va:     u64                         // +0x28  previous pool VA
-    old_vmo_bytes:  u64                         // +0x30  previous pool byte size
-    native_w:       u32                         // +0x38  current physical backing width (px)
-    native_h:       u32                         // +0x3C  current physical backing height (px)
-    pool_gen:       u32                         // +0x40  monotonic pool generation
-    frame_seq:      u32                         // +0x44  monotonic frame serial counter
-    cur_slot:       u32                         // +0x48  active draw slot (0 or 1)
-    fresh_pool:     u32                         // +0x4C  1 after pool swap until first full-surface present
-    last_cursor:    u32                         // +0x50  last sent proto.CURSOR_* (avoids redundant IPC)
-    _pad:           u32                         // +0x54  8-byte alignment tail pad
+    vmo_h:            u64                       // +0x00  active backing VmObj handle
+    vmo_va:           u64                       // +0x08  mapped RW VA of active 2-slot pool
+    vmo_bytes:        u64                       // +0x10  total mapped byte size of active pool
+    slot_stride:      u64                       // +0x18  4 KiB-aligned byte stride between slot 0 and slot 1
+    old_vmo_h:        u64                       // +0x20  previous pool handle deferred until >= old_vmo_gen shown
+    old_vmo_va:       u64                       // +0x28  previous pool VA
+    old_vmo_bytes:    u64                       // +0x30  previous pool byte size
+    native_w:         u32                       // +0x38  current physical backing width (px)
+    native_h:         u32                       // +0x3C  current physical backing height (px)
+    pool_gen:         u32                       // +0x40  monotonic pool generation
+    frame_seq:        u32                       // +0x44  monotonic frame serial counter
+    cur_slot:         u32                       // +0x48  active front/last-presented slot (0 or 1)
+    fresh_pool:       u32                       // +0x4C  1 after pool swap until first full-surface present
+    last_cursor:      u32                       // +0x50  last sent proto.CURSOR_* (avoids redundant IPC)
+    frame_pending:    u32                       // +0x54  1 while waiting for EVENT_FRAME_SHOWN; 0 when safe to draw & present
+    old_vmo_gen:      u32                       // +0x58  pool_gen that replaced old_vmo_* (retire once last_present_gen >= old_vmo_gen)
+    last_present_gen: u32                       // +0x5C  pool_gen of the most recent MSG_PRESENT
+    frame_pending_ns: u64                       // +0x60  monotonic timestamp of most recent MSG_PRESENT (100 ms watchdog)
 end
-assert SurfacePool.SIZE == 88
+assert SurfacePool.SIZE == 104
 
 // ---- Machine-Checked Contracts ----
 
@@ -103,6 +114,49 @@ end
 
 // hydro: function retire_old_pool(pool: *SurfacePool)
 contract retire_old_pool
+    inputs    abi.arg0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 64
+    stack_net 0
+end
+
+// hydro: function pool_can_present(pool: *SurfacePool, now_ns: u64): u32
+contract pool_can_present
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0
+    clobbers  abi.ret0, abi.t0, abi.t1, flags
+    stack_max 0
+    stack_net 0
+end
+
+// hydro: function pool_acquire_back_slot(pool: *SurfacePool): (u32, u64)
+contract pool_acquire_back_slot
+    inputs    abi.arg0
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 0
+    stack_net 0
+end
+
+// hydro: function pool_sync_back_slot(pool: *SurfacePool): (u32, u64)
+contract pool_sync_back_slot
+    inputs    abi.arg0
+    outputs   abi.ret0, abi.ret1
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
+    stack_max 64
+    stack_net 0
+end
+
+// hydro: function pool_mark_presented(pool: *SurfacePool, slot_idx: u32, now_ns: u64)
+contract pool_mark_presented
+    inputs    abi.arg0, abi.arg1, abi.arg2
+    clobbers  abi.t0, flags
+    stack_max 0
+    stack_net 0
+end
+
+// hydro: function pool_on_frame_shown(pool: *SurfacePool)
+contract pool_on_frame_shown
     inputs    abi.arg0
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
     stack_max 64
@@ -547,12 +601,19 @@ region text, align=16
                     invoke free_vmo
                 end
 
-                t1 = mem64[pool + SurfacePool.vmo_h]
-                mem64[pool + SurfacePool.old_vmo_h] = t1
+                t0 = mem64[pool + SurfacePool.vmo_h]
+                mem64[pool + SurfacePool.old_vmo_h] = t0
                 t1 = mem64[pool + SurfacePool.vmo_va]
                 mem64[pool + SurfacePool.old_vmo_va] = t1
-                t1 = mem64[pool + SurfacePool.vmo_bytes]
-                mem64[pool + SurfacePool.old_vmo_bytes] = t1
+                a0 = mem64[pool + SurfacePool.vmo_bytes]
+                mem64[pool + SurfacePool.old_vmo_bytes] = a0
+                a1 = 0
+                if t0 ~= 0 then
+                    a1 = mem64[stack + frame.next_gen]
+                elseif t1 ~= 0 then
+                    a1 = mem64[stack + frame.next_gen]
+                end
+                mem32[pool + SurfacePool.old_vmo_gen] = a1:32
 
                 t1 = mem64[stack + frame.new_vmo]
                 mem64[pool + SurfacePool.vmo_h] = t1
@@ -566,6 +627,8 @@ region text, align=16
                 mem32[pool + SurfacePool.pool_gen] = t1:32
                 t1 = 0
                 mem32[pool + SurfacePool.cur_slot] = t1:32
+                mem32[pool + SurfacePool.frame_pending] = t1:32
+                mem64[pool + SurfacePool.frame_pending_ns] = t1
                 t1 = 1
                 mem32[pool + SurfacePool.fresh_pool] = t1:32
                 r0 = 1
@@ -575,11 +638,12 @@ region text, align=16
         end
 
     // retire_old_pool(pool_ptr)
-    // Releases deferred previous backing pool on EVENT_BUFFER_RELEASED.
+    // Releases deferred previous backing pool only once a frame from >= old_vmo_gen has been
+    // presented (or when old_vmo_gen == 0), preventing premature retirement from stale releases.
     align 4
     retire_old_pool:
         do
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
             let t0 @ abi.t0, t1 @ abi.t1
             if a0 == 0 then
                 ret
@@ -593,11 +657,219 @@ region text, align=16
                     ret
                 end
             end
+            t1:32 = mem32[t0 + SurfacePool.old_vmo_gen]
+            if t1:32 ~= 0 then
+                a3:32 = mem32[t0 + SurfacePool.last_present_gen]
+                if a3:32 <u t1:32 then
+                    ret
+                end
+            end
             t1 = 0
             mem64[t0 + SurfacePool.old_vmo_h] = t1
             mem64[t0 + SurfacePool.old_vmo_va] = t1
             mem64[t0 + SurfacePool.old_vmo_bytes] = t1
+            mem32[t0 + SurfacePool.old_vmo_gen] = t1:32
             tail_invoke free_vmo
+        end
+
+    // pool_can_present(pool_ptr, now_ns) -> ret0: 1 if safe to paint & present, 0 to defer
+    // Enforces 1-frame-in-flight pacing with a 100 ms monotonic watchdog fallback.
+    align 4
+    pool_can_present:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            if a0 == 0 then
+                r0 = 0
+                ret
+            end
+            t0 = mem64[a0 + SurfacePool.vmo_va]
+            if t0 == 0 then
+                r0 = 0
+                ret
+            end
+            t0:32 = mem32[a0 + SurfacePool.frame_pending]
+            if t0:32 == 0 then
+                r0 = 1
+                ret
+            end
+            if a1 == 0 then
+                r0 = 1
+                ret
+            end
+            t0 = mem64[a0 + SurfacePool.frame_pending_ns]
+            if a1 >u t0 then
+                t1 := a1
+                t1 -= t0
+                movi @t0, FRAME_WATCHDOG_NS
+                if t1 >=u t0 then
+                    t0 = 0
+                    mem32[a0 + SurfacePool.frame_pending] = t0:32
+                    mem64[a0 + SurfacePool.frame_pending_ns] = t0
+                    r0 = 1
+                    ret
+                end
+            end
+            r0 = 0
+            ret
+        end
+
+    // pool_acquire_back_slot(pool_ptr) -> (ret0=slot_idx, ret1=slot_va)
+    // Acquires the back buffer slot for a full repaint without mutating cur_slot.
+    // Returns (0, 0) if pool_ptr is null or unallocated.
+    align 4
+    pool_acquire_back_slot:
+        do
+            let a0 @ abi.arg0
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            if a0 == 0 then
+                r0 = 0
+                r1 = 0
+                ret
+            end
+            t0 := a0
+            r1 = mem64[t0 + SurfacePool.vmo_va]
+            if r1 == 0 then
+                r0 = 0
+                ret
+            end
+            t1:32 = mem32[t0 + SurfacePool.fresh_pool]
+            if t1:32 ~= 0 then
+                r0 = 0
+                ret
+            end
+            t1:32 = mem32[t0 + SurfacePool.cur_slot]
+            t1 ^= 1
+            t1 &= 1
+            if t1 ~= 0 then
+                t0 = mem64[t0 + SurfacePool.slot_stride]
+                r1 += t0
+            end
+            r0:32 := t1:32
+            ret
+        end
+
+    // pool_sync_back_slot(pool_ptr) -> (ret0=slot_idx, ret1=slot_va)
+    // For partial/incremental repaints: copies active front slot (read-only) into the opposite
+    // back slot via mem.copy and returns (back_slot, back_va). Does NOT mutate cur_slot.
+    // If fresh_pool != 0, returns (0, vmo_va) without copying.
+    // Returns (0, 0) if pool_ptr is null or unallocated.
+    align 4
+    pool_sync_back_slot:
+        do
+            let back @ abi.s0, dst_va @ abi.s1
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+            if a0 == 0 then
+                r0 = 0
+                r1 = 0
+                ret
+            end
+            t0 := a0
+            a1 = mem64[t0 + SurfacePool.vmo_va]
+            if a1 == 0 then
+                r0 = 0
+                r1 = 0
+                ret
+            end
+            t1:32 = mem32[t0 + SurfacePool.fresh_pool]
+            if t1:32 ~= 0 then
+                r1 := a1
+                r0 = 0
+                ret
+            end
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                t1 = mem64[t0 + SurfacePool.slot_stride]
+                a3:32 = mem32[t0 + SurfacePool.cur_slot]
+                a3 &= 1
+                back := a3
+                back ^= 1
+                dst_va := a1
+                if a3 ~= 0 then
+                    a1 += t1
+                else
+                    dst_va += t1
+                end
+                // Copy min(native_h * (native_w * 4), slot_stride) bytes from src (a1) -> dst (dst_va)
+                a2:32 = mem32[t0 + SurfacePool.native_w]
+                a3:32 = mem32[t0 + SurfacePool.native_h]
+                if a2 == 0 then
+                    a2 = 0
+                elseif a3 == 0 then
+                    a2 = 0
+                else
+                    movi @a0, MAX_SURFACE_DIM
+                    if a2 >u a0 then
+                        a2 := t1
+                    elseif a3 >u a0 then
+                        a2 := t1
+                    else
+                        a2 <<= 2
+                        a2 *= a3
+                        if a2 >u t1 then
+                            a2 := t1
+                        end
+                    end
+                end
+                if a2 ~= 0 then
+                    a0 := dst_va
+                    invoke mem.copy
+                end
+                r0:32 := back:32
+                r1 := dst_va
+            end
+            ret
+        end
+
+    // pool_mark_presented(pool_ptr, slot_idx, now_ns)
+    // Records a completed MSG_PRESENT for slot_idx at monotonic timestamp now_ns.
+    align 4
+    pool_mark_presented:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
+            let t0 @ abi.t0
+            if a0 == 0 then
+                ret
+            end
+            t0:32 := a1:32
+            t0 &= 1
+            mem32[a0 + SurfacePool.cur_slot] = t0:32
+            t0 = 0
+            mem32[a0 + SurfacePool.fresh_pool] = t0:32
+            t0 = 1
+            mem32[a0 + SurfacePool.frame_pending] = t0:32
+            mem64[a0 + SurfacePool.frame_pending_ns] = a2
+            t0:32 = mem32[a0 + SurfacePool.pool_gen]
+            mem32[a0 + SurfacePool.last_present_gen] = t0:32
+            ret
+        end
+
+    // pool_on_frame_shown(pool_ptr)
+    // Clears frame_pending on EVENT_FRAME_SHOWN and retires old_vmo once >= old_vmo_gen is shown.
+    align 4
+    pool_on_frame_shown:
+        do
+            let a0 @ abi.arg0
+            let t0 @ abi.t0, t1 @ abi.t1
+            if a0 == 0 then
+                ret
+            end
+            t0 = 0
+            mem32[a0 + SurfacePool.frame_pending] = t0:32
+            mem64[a0 + SurfacePool.frame_pending_ns] = t0
+            t0 = mem64[a0 + SurfacePool.old_vmo_h]
+            t1 = mem64[a0 + SurfacePool.old_vmo_va]
+            if t0 == 0 then
+                if t1 == 0 then
+                    ret
+                end
+            end
+            t0:32 = mem32[a0 + SurfacePool.last_present_gen]
+            t1:32 = mem32[a0 + SurfacePool.old_vmo_gen]
+            if t0:32 >=u t1:32 then
+                tail_invoke retire_old_pool
+            end
+            ret
         end
 
     // sync_cursor(pool_ptr, win_channel, desired_cursor)

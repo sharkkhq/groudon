@@ -18,6 +18,7 @@ import "std/gfx/qoi.asm" as qoi
 import "std/gfx/blit.asm" as blit
 import "user/lib/gfx/math.asm" as math
 import "user/lib/gfx/color.asm" as color
+import "user/lib/gfx/motion.asm" as motion
 import "user/lib/gfx/surface.asm" as surf
 import "user/lib/gfx/blur_shadow.asm" as effects
 import "user/lib/gfx/font.asm" as font
@@ -246,6 +247,8 @@ export struct RunnerState
     prefs_dnd:            u32
     prefs_dock_icon_size: u32
     prefs_text_scale:     u32
+    prefs_natural_scroll: u32
+    prefs_reduce_motion:  u32
     media_kind:           u32
     media_node_id:        i32
     media_w:              u32
@@ -260,6 +263,8 @@ export struct RunnerState
     live_dnd:             u32
     live_dock_icon_size:  u32
     live_text_scale:      u32
+    live_natural_scroll:  u32
+    live_reduce_motion:   u32
     has_live_prefs:       u32
     has_configured:       u32
     last_cb_theme:        u32
@@ -544,6 +549,8 @@ region text
         runner.prefs_dnd = 0xFFFFFFFF
         runner.prefs_dock_icon_size = 0xFFFFFFFF
         runner.prefs_text_scale = 0xFFFFFFFF
+        runner.prefs_natural_scroll = 0xFFFFFFFF
+        runner.prefs_reduce_motion = 0xFFFFFFFF
         runner.media_kind = mtypes.MEDIA_KIND_NONE
         runner.media_node_id = -1
         runner.media_w = 0
@@ -558,6 +565,8 @@ region text
         runner.live_dnd = 0
         runner.live_dock_icon_size = 48
         runner.live_text_scale = 0
+        runner.live_natural_scroll = 1
+        runner.live_reduce_motion = 0
         runner.has_live_prefs = 0
         runner.has_configured = 0
         runner.last_cb_theme = color.THEME_LIGHT as u32
@@ -690,6 +699,7 @@ region text
                     milotic.set_text(&runner.tree, tlbl, " ", 1)
                     runner.toast_box_id = tbox
                     runner.toast_label_id = tlbl
+                    runner.tree.toast_node_id = tbox
                 end
             end
         end
@@ -766,7 +776,20 @@ region text
     export function apply_configure(runner: *RunnerState, ev: *const proto.ConfigureEvent, fonts: *font.Service): u32
         local prev_w: i32 = runner.log_w
         local prev_h: i32 = runner.log_h
+        local prev_scale: u32 = runner.scale_q16
+        local prev_cb_scale: u32 = runner.last_cb_scale
+        local prev_theme: u32 = runner.theme
+        local prev_accent: u32 = runner.accent
+        local prev_states: u32 = runner.states
         local was_cfg: u32 = runner.has_configured
+        local _unused_fonts: u64 = fonts as u64
+
+        local rm: u32 = 0
+        if (ev.flags & (proto.CFG_FLAG_REDUCE_MOTION as u32)) ~= 0 then
+            rm = 1
+        end
+        runner.live_reduce_motion = rm
+        milotic.set_reduce_motion(&runner.tree, rm)
 
         runner.log_w = ev.width as i32
         runner.log_h = ev.height as i32
@@ -774,9 +797,25 @@ region text
         if runner.scale_q16 == 0 then
             runner.scale_q16 = math.SCALE_ONE as u32
         end
+        if was_cfg ~= 0 and (ev.theme ~= runner.theme or ev.accent ~= runner.accent) then
+            milotic.start_appearance_morph(&runner.tree, ev.theme, ev.accent, runner.tree.clock_ns)
+        elseif was_cfg == 0 then
+            runner.tree.prev_theme = ev.theme
+            runner.tree.prev_accent = ev.accent
+            runner.tree.appear_anim_q16 = 65536
+            runner.tree.appear_active = 0
+        end
         runner.theme = ev.theme
         runner.accent = ev.accent
         runner.states = ev.states
+
+        // Keep tree viewport/appearance fields current for Lua callbacks (e.g. ui_sys_info)
+        // while deferring CSS resolve & layout until flush_ui_updates -> prepare_paint()
+        runner.tree.viewport_w = runner.log_w
+        runner.tree.viewport_h = runner.log_h
+        runner.tree.scale_q16 = runner.scale_q16
+        runner.tree.theme = runner.theme
+        runner.tree.accent = runner.accent
 
         local notify_lua: u32 = 0
         if was_cfg == 0 or
@@ -804,15 +843,21 @@ region text
         milotic.set_backdrop(&runner.tree, is_backdrop)
         milotic.set_maximized(&runner.tree, is_max)
 
-        milotic.resolve(&runner.tree, &runner.sheet, runner.theme, runner.accent)
-        milotic.layout(&runner.tree, runner.log_w, runner.log_h, runner.scale_q16, fonts)
-        if runner.tree.chooser.visible ~= 0 then
-            milotic.file_chooser_layout(&runner.tree)
+        local geom_changed: bool = (was_cfg == 0 or prev_w ~= runner.log_w or prev_h ~= runner.log_h or prev_scale ~= runner.scale_q16 or prev_cb_scale ~= runner.scale_q16)
+        local style_changed: bool = (was_cfg == 0 or prev_theme ~= runner.theme or prev_accent ~= runner.accent or prev_states ~= runner.states)
+        if geom_changed or style_changed then
+            runner.need_resolve = 1
         end
-        runner.tree.dirty_full = 1
-        runner.need_resolve = 0
-        runner.need_layout = 0
-        runner.need_paint = 1
+        if geom_changed then
+            runner.need_layout = 1
+        end
+        if geom_changed or style_changed or runner.tree.dirty_full ~= 0 then
+            runner.tree.dirty_full = 1
+            runner.need_paint = 1
+        end
+        if _unused_fonts == 0 then
+            return notify_lua
+        end
         return notify_lua
     end
 
@@ -923,6 +968,23 @@ region text
                 changed = 1
             end
         end
+        if req.natural_scroll ~= 0xFFFFFFFF then
+            local v: u32 = 0
+            if req.natural_scroll ~= 0 then v = 1 end
+            if runner.live_natural_scroll ~= v then
+                runner.live_natural_scroll = v
+                changed = 1
+            end
+        end
+        if req.reduce_motion ~= 0xFFFFFFFF then
+            local v: u32 = 0
+            if req.reduce_motion ~= 0 then v = 1 end
+            if runner.live_reduce_motion ~= v then
+                runner.live_reduce_motion = v
+                changed = 1
+            end
+            milotic.set_reduce_motion(&runner.tree, v)
+        end
         runner.has_live_prefs = 1
         return changed
     end
@@ -944,6 +1006,11 @@ region text
         if runner.toast_visible == 0 then
             return
         end
+        if mtypes.overlay_anim_start_close(&runner.tree, &runner.tree.toast_anim, mtypes.ANIM_TOAST_OUT_NS) then
+            runner.tree.dirty_full = 1
+            runner.need_paint = 1
+            return
+        end
         runner.toast_visible = 0
         if runner.toast_box_id >= 0 then
             milotic.add_class(&runner.tree, runner.toast_box_id, "hidden", 6)
@@ -952,6 +1019,39 @@ region text
         end
         runner.tree.dirty_full = 1
         runner.need_paint = 1
+    end
+
+    export function has_active_anim(runner: *const RunnerState): u32
+        return milotic.has_active_anim(&runner.tree)
+    end
+
+    export function next_anim_delay_ns(runner: *const RunnerState, now_ns: u64): u64
+        return milotic.next_anim_delay_ns(&runner.tree, now_ns)
+    end
+
+    export function tick_animations(runner: *RunnerState, now_ns: u64): u32
+        local ch: u32 = milotic.tick_animations(&runner.tree, now_ns)
+        if runner.toast_visible ~= 0 and runner.tree.toast_anim.active == 0 and runner.tree.toast_anim.anim_q16 == 0 then
+            runner.toast_visible = 0
+            if runner.toast_box_id >= 0 then
+                milotic.add_class(&runner.tree, runner.toast_box_id, "hidden", 6)
+            end
+            runner.need_resolve = 1
+            runner.need_layout = 1
+            runner.tree.dirty_full = 1
+            runner.need_paint = 1
+            ch = 1
+        end
+        if runner.tree.need_resolve ~= 0 then
+            runner.need_resolve = 1
+        end
+        if runner.tree.need_relayout ~= 0 then
+            runner.need_layout = 1
+        end
+        if ch ~= 0 then
+            runner.need_paint = 1
+        end
+        return ch
     end
 
     export function show_eval_error(runner: *RunnerState, err_ptr: *const u8, err_len: u64, err_code: i32)
@@ -1002,6 +1102,7 @@ region text
         runner.toast_arm_timer = 0
         runner.toast_duration_ms = 0
         runner.toast_custom_place = 0
+        mtypes.overlay_anim_start_open(&runner.tree, &runner.tree.toast_anim, mtypes.ANIM_TOAST_IN_NS)
         if runner.toast_box_id >= 0 and runner.toast_label_id >= 0 then
             milotic.set_text(&runner.tree, runner.toast_label_id, &runner.toast_buf[0], pos)
             milotic.remove_class(&runner.tree, runner.toast_box_id, "hidden", 6)
@@ -1016,39 +1117,27 @@ region text
         if delta_y == 0 then
             return
         end
-        if runner.tree.chooser.visible ~= 0 then
-            milotic.file_chooser_scroll(&runner.tree, -delta_y)
-            runner.need_paint = 1
-            return
-        end
-        local cur: i32 = milotic.hit_test(&runner.tree, x_pt, y_pt)
-        while cur >= 0 do
-            local n: *mtypes.Node = mtypes.node_ptr(&runner.tree, cur)
-            if n.tag == mtypes.Tag.ScrollView or n.style.overflow == mtypes.OVERFLOW_SCROLL then
-                local max_s: i32 = n.content_h - n.box_pt.h
-                if max_s < 0 then max_s = 0 end
-                local ny: i32 = n.scroll_y - (delta_y * 28)
-                if ny < 0 then ny = 0 end
-                if ny > max_s then ny = max_s end
-                if ny ~= n.scroll_y then
-                    n.scroll_y = ny
-                    runner.need_layout = 1
-                    runner.tree.dirty_full = 1
-                    runner.need_paint = 1
-                end
-                return
+        if milotic.on_scroll_wheel(&runner.tree, x_pt, y_pt, delta_y) ~= 0 then
+            if runner.tree.need_relayout ~= 0 then
+                runner.need_layout = 1
             end
-            cur = n.parent
+            if runner.tree.dirty_full ~= 0 or runner.tree.dirty_count ~= 0 then
+                runner.need_paint = 1
+            end
         end
     end
 
     export function prepare_paint(runner: *RunnerState, fonts: *font.Service)
-        if runner.need_resolve ~= 0 or runner.tree.dirty_full ~= 0 or runner.tree.dirty_count ~= 0 then
+        if runner.need_resolve ~= 0 or runner.tree.need_resolve ~= 0 then
             milotic.resolve(&runner.tree, &runner.sheet, runner.theme, runner.accent)
             runner.need_resolve = 0
+            runner.tree.need_resolve = 0
         end
         if runner.need_layout ~= 0 or runner.tree.need_relayout ~= 0 then
             milotic.layout(&runner.tree, runner.log_w, runner.log_h, runner.scale_q16, fonts)
+            if runner.tree.chooser.visible ~= 0 then
+                milotic.file_chooser_layout(&runner.tree)
+            end
             runner.need_layout = 0
             runner.tree.need_relayout = 0
             runner.tree.dirty_full = 1
@@ -1106,6 +1195,16 @@ region text
         if runner.toast_box_id >= 0 and runner.toast_custom_place == 0 then
             return
         end
+        local q16: u32 = runner.tree.toast_anim.anim_q16
+        local alpha_u8: u32 = 255
+        if q16 < 65536 then
+            alpha_u8 = ((q16 * 255) + 32768) >> 16
+            if alpha_u8 > 255 then alpha_u8 = 255 end
+        end
+        if alpha_u8 == 0 then
+            return
+        end
+
         local sc: u32 = runner.scale_q16
         if sc == 0 then sc = math.SCALE_ONE as u32 end
         local pad_x: i32 = math.scale_q16(16, sc)
@@ -1113,17 +1212,24 @@ region text
         local face: u32 = font.FACE_SANS_MEDIUM as u32
 
         local r_pt: mtypes.Rect
-        solve_toast_rect(runner, ctx.fonts, &r_pt)
+        local rpl: u8 = solve_toast_rect(runner, ctx.fonts, &r_pt)
+        local max_slide: i32 = 6
+        if runner.tree.toast_anim.closing ~= 0 then max_slide = 4 end
+        local slide_px: i32 = math.scale_q16(motion.lerp_i32(max_slide, 0, q16), sc)
+        local dy_slide: i32 = slide_px
+        if rpl <= mtypes.PLACE_TOP_END then
+            dy_slide = -slide_px
+        end
 
         local px: i32 = math.scale_q16(r_pt.x, sc)
-        local py: i32 = math.scale_q16(r_pt.y, sc)
+        local py: i32 = math.scale_q16(r_pt.y, sc) + dy_slide
         local pill_w: i32 = math.scale_q16(r_pt.w, sc)
         local pill_h: i32 = math.scale_q16(r_pt.h, sc)
 
         local dp: font.DrawParams = {
             face = face,
             ppem_q6 = ppem_q6,
-            fg_argb = 0xFFFFFFFF,
+            fg_argb = color.scale_alpha(0xFFFFFFFF, alpha_u8),
             ..0,
         }
         local text_w: i32 = math.scale_q16((runner.toast_len as i32) * 7, sc)
@@ -1140,15 +1246,19 @@ region text
             corner_radius = rad,
             offset_y = math.scale_q16_min1(4, sc),
             spread = math.scale_q16_min1(12, sc),
-            alpha = 96,
+            alpha = blit.mul255(96, alpha_u8),
         }
-        effects.draw_elevation_shadow(ctx.surface, &sh)
+        if sh.alpha > 0 then
+            effects.draw_elevation_shadow(ctx.surface, &sh)
+        end
 
         local box: surf.RoundedBoxSpec = {
             x = px, y = py, width = pill_w, height = pill_h,
             radius_px = rad,
-            fill_top = 0xEB222222, fill_bottom = 0xEB1A1A1A,
-            border_color = 0x24FFFFFF, highlight_color = 0x18FFFFFF,
+            fill_top = color.scale_alpha(0xEB222222, alpha_u8),
+            fill_bottom = color.scale_alpha(0xEB1A1A1A, alpha_u8),
+            border_color = color.scale_alpha(0x24FFFFFF, alpha_u8),
+            highlight_color = color.scale_alpha(0x18FFFFFF, alpha_u8),
             ..0,
         }
         surf.draw_bordered_box(ctx.surface, &box)
@@ -1383,6 +1493,10 @@ region text
         p = buf_append_i64(out_buf, p, out_cap, runner.live_dock_icon_size as i64)
         p = buf_append_byte(out_buf, p, out_cap, ',')
         p = buf_append_i64(out_buf, p, out_cap, runner.live_text_scale as i64)
+        p = buf_append_byte(out_buf, p, out_cap, ',')
+        p = buf_append_i64(out_buf, p, out_cap, runner.live_natural_scroll as i64)
+        p = buf_append_byte(out_buf, p, out_cap, ',')
+        p = buf_append_i64(out_buf, p, out_cap, runner.live_reduce_motion as i64)
         p = buf_append(out_buf, p, out_cap, ") end", 5)
         return p
     end
@@ -2687,6 +2801,7 @@ region text
         solve_toast_rect(runner, runner.tree.fonts, &runner.toast_box_pt)
         runner.toast_visible = 1
         runner.toast_arm_timer = 1
+        mtypes.overlay_anim_start_open(&runner.tree, &runner.tree.toast_anim, mtypes.ANIM_TOAST_IN_NS)
 
         if runner.toast_box_id >= 0 and runner.toast_label_id >= 0 then
             if runner.toast_custom_place == 0 then
@@ -2713,28 +2828,35 @@ region text
             local nid: i32 = resolve_node_arg(&runner.tree, arg_slot(vm, nargs, 0))
             if nid < 0 then return 0 end
 
+            local changed: bool = false
             local a1: *const KValView = arg_slot(vm, nargs, 1)
             if a1.tag == KVAL_STR then
                 local tp, tl = extract_str(a1)
                 if (tp as u64) ~= 0 then
-                    milotic.set_text(&runner.tree, nid, tp, tl)
+                    local _err, ch = mtypes.set_text_changed(&runner.tree, nid, tp, tl)
+                    changed = ch
                 end
             elseif a1.tag == KVAL_INT then
                 local nbuf: [32]u8
                 local nlen: u64 = buf_append_i64(&nbuf[0], 0, 32, a1.data as i64)
-                milotic.set_text(&runner.tree, nid, &nbuf[0], nlen)
+                local _err, ch = mtypes.set_text_changed(&runner.tree, nid, &nbuf[0], nlen)
+                changed = ch
             elseif a1.tag == KVAL_BOOL then
                 if a1.aux ~= 0 or a1.data ~= 0 then
-                    milotic.set_text(&runner.tree, nid, "true", 4)
+                    local _err, ch = mtypes.set_text_changed(&runner.tree, nid, "true", 4)
+                    changed = ch
                 else
-                    milotic.set_text(&runner.tree, nid, "false", 5)
+                    local _err, ch = mtypes.set_text_changed(&runner.tree, nid, "false", 5)
+                    changed = ch
                 end
             end
-            if nid == runner.tree.root then
-                runner.title_dirty = 1
+            if changed then
+                if nid == runner.tree.root then
+                    runner.title_dirty = 1
+                end
+                runner.need_layout = 1
+                runner.need_paint = 1
             end
-            runner.need_layout = 1
-            runner.need_paint = 1
             return 0
 
         when NAT_UI_SET_VALUE then
@@ -2785,10 +2907,12 @@ region text
             local nid: i32 = resolve_node_arg(&runner.tree, arg_slot(vm, nargs, 0))
             local cl_p, cl_l = extract_str(arg_slot(vm, nargs, 1))
             if nid < 0 or (cl_p as u64) == 0 then return 0 end
-            milotic.add_class(&runner.tree, nid, cl_p, cl_l)
-            runner.need_resolve = 1
-            runner.need_layout = 1
-            runner.need_paint = 1
+            local _err, ch = mtypes.add_class_changed(&runner.tree, nid, cl_p, cl_l)
+            if ch then
+                runner.need_resolve = 1
+                runner.need_layout = 1
+                runner.need_paint = 1
+            end
             return 0
 
         when NAT_UI_REMOVE_CLASS then
@@ -2796,10 +2920,12 @@ region text
             local nid: i32 = resolve_node_arg(&runner.tree, arg_slot(vm, nargs, 0))
             local cl_p, cl_l = extract_str(arg_slot(vm, nargs, 1))
             if nid < 0 or (cl_p as u64) == 0 then return 0 end
-            milotic.remove_class(&runner.tree, nid, cl_p, cl_l)
-            runner.need_resolve = 1
-            runner.need_layout = 1
-            runner.need_paint = 1
+            local _err, ch = mtypes.remove_class_changed(&runner.tree, nid, cl_p, cl_l)
+            if ch then
+                runner.need_resolve = 1
+                runner.need_layout = 1
+                runner.need_paint = 1
+            end
             return 0
 
         when NAT_UI_SET_ACTIVE then
@@ -2820,21 +2946,21 @@ region text
             local req_theme: u32 = 0xFFFFFFFF
             local req_accent: u32 = 0xFFFFFFFF
             local req_scale: u32 = 0
+            local next_theme: u32 = runner.theme
+            local next_accent: u32 = runner.accent
 
             if nargs >= 1 then
                 local tv, ok_t = extract_int(arg_slot(vm, nargs, 0))
                 if ok_t and tv >= 0 and tv <= (color.THEME_DARK as i64) then
                     req_theme = tv as u32
-                    runner.theme = req_theme
-                    runner.tree.theme = req_theme
+                    next_theme = req_theme
                 end
             end
             if nargs >= 2 then
                 local av, ok_a = extract_int(arg_slot(vm, nargs, 1))
                 if ok_a and av >= 0 and av < (color.ACCENT_COUNT as i64) then
                     req_accent = av as u32
-                    runner.accent = req_accent
-                    runner.tree.accent = req_accent
+                    next_accent = req_accent
                 end
             end
             if nargs >= 3 then
@@ -2845,6 +2971,16 @@ region text
                     runner.tree.scale_q16 = req_scale
                 end
             end
+
+            if runner.has_configured ~= 0 and (next_theme ~= runner.theme or next_accent ~= runner.accent) then
+                milotic.start_appearance_morph(&runner.tree, next_theme, next_accent, runner.tree.clock_ns)
+            end
+            runner.theme = next_theme
+            runner.tree.theme = next_theme
+            runner.accent = next_accent
+            runner.tree.accent = next_accent
+            runner.last_cb_theme = next_theme
+            runner.last_cb_accent = next_accent
 
             runner.appear_theme = req_theme
             runner.appear_accent = req_accent
@@ -3246,6 +3382,8 @@ region text
             runner.prefs_dnd = 0xFFFFFFFF
             runner.prefs_dock_icon_size = 0xFFFFFFFF
             runner.prefs_text_scale = 0xFFFFFFFF
+            runner.prefs_natural_scroll = 0xFFFFFFFF
+            runner.prefs_reduce_motion = 0xFFFFFFFF
             if nargs >= 1 then runner.prefs_night_light = extract_pref_u32(arg_slot(vm, nargs, 0)) end
             if nargs >= 2 then runner.prefs_hot_corners = extract_pref_u32(arg_slot(vm, nargs, 1)) end
             if nargs >= 3 then runner.prefs_dock_intellihide = extract_pref_u32(arg_slot(vm, nargs, 2)) end
@@ -3254,6 +3392,8 @@ region text
             if nargs >= 6 then runner.prefs_dnd = extract_pref_u32(arg_slot(vm, nargs, 5)) end
             if nargs >= 7 then runner.prefs_dock_icon_size = extract_pref_u32(arg_slot(vm, nargs, 6)) end
             if nargs >= 8 then runner.prefs_text_scale = extract_pref_u32(arg_slot(vm, nargs, 7)) end
+            if nargs >= 9 then runner.prefs_natural_scroll = extract_pref_u32(arg_slot(vm, nargs, 8)) end
+            if nargs >= 10 then runner.prefs_reduce_motion = extract_pref_u32(arg_slot(vm, nargs, 9)) end
             runner.prefs_pending = 1
             return 0
 

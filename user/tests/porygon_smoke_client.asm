@@ -33,20 +33,20 @@ export _start
 // ============================================================================
 
 struct ClientState, layout=c
-    pool:            rt.SurfacePool // +0x00 (88 B: backing VmObj, old pool, native_w/h, pool_gen, frame_seq, cur_slot)
-    port_h:          u64            // +0x58
-    log_w:           u32            // +0x60
-    log_h:           u32            // +0x64
-    scale_q16:       u32            // +0x68
-    theme:           u32            // +0x6C
-    accent:          u32            // +0x70
-    states:          u32            // +0x74
-    config_serial:   u32            // +0x78
-    tile_toggled:    u32            // +0x7C
-    should_exit:     u32            // +0x80
-    _pad:            u32            // +0x84
+    pool:            rt.SurfacePool // +0x00 (104 B: backing VmObj, old pool, native_w/h, pool_gen, frame_seq, cur_slot, pacing)
+    port_h:          u64            // +0x68
+    log_w:           u32            // +0x70
+    log_h:           u32            // +0x74
+    scale_q16:       u32            // +0x78
+    theme:           u32            // +0x7C
+    accent:          u32            // +0x80
+    states:          u32            // +0x84
+    config_serial:   u32            // +0x88
+    tile_toggled:    u32            // +0x8C
+    should_exit:     u32            // +0x90
+    _pad:            u32            // +0x94
 end
-assert ClientState.SIZE == 0x88
+assert ClientState.SIZE == 0x98
 assert ClientState.ALIGN == 8
 
 // ============================================================================
