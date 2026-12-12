@@ -4,6 +4,7 @@
 // Namespace-local plain-English API (`import "user/lib/emerald/runtime.asm" as rt`):
 //   Callers emitting `rt.text` must also emit `mem.text`, `usys.text`, and `window.text`.
 //   rt.SurfacePool (struct, 104 B)
+//   rt.AnimTimer (struct, 24 B)
 //   rt.free_vmo(vmo_h, vmo_va, vmo_bytes)
 //   rt.alloc_rw_vmo(size_bytes) -> (va, vmo_h)
 //   rt.map_ro_vmo_ex(handle, expected_magic_u32, min_bytes, allow_len_prefix, out_map_va, out_map_len) -> (data_ptr, data_len)
@@ -14,7 +15,11 @@
 //   rt.pool_acquire_back_slot(pool_ptr) -> (slot_idx, slot_va)
 //   rt.pool_sync_back_slot(pool_ptr) -> (slot_idx, slot_va)
 //   rt.pool_mark_presented(pool_ptr, slot_idx, now_ns)
+//   rt.pool_present(pool_ptr, win_ch, slot_idx, config_serial, dmg_ptr, dmg_cnt) -> status
 //   rt.pool_on_frame_shown(pool_ptr)
+//   rt.anim_timer_init(t)
+//   rt.anim_timer_sync(t, port_h, key, now_ns, delay_ns) -> status
+//   rt.anim_timer_on_fired(t, ev_req_id) -> matched
 //   rt.sync_cursor(pool_ptr, win_channel, desired_cursor)
 //   rt.log_bytes(stream_h, ptr, len)
 //   rt.log_cstr(stream_h, cstr_ptr)
@@ -65,6 +70,16 @@ struct SurfacePool, layout=c
     frame_pending_ns: u64                       // +0x60  monotonic timestamp of most recent MSG_PRESENT (100 ms watchdog)
 end
 assert SurfacePool.SIZE == 104
+
+// ---- Canonical One-Shot Port Timer State (24 bytes, align 8) ----
+struct AnimTimer, layout=c
+    req_id:           u64                       // +0x00  active SYS_PORT_TIMER req_id (0 if disarmed)
+    deadline_ns:      u64                       // +0x08  monotonic deadline of active timer (0 if disarmed)
+    armed:            u32                       // +0x10  1 if armed, 0 if disarmed
+    _pad:             u32                       // +0x14  0
+end
+assert AnimTimer.SIZE == 24
+assert AnimTimer.ALIGN == 8
 
 // ---- Machine-Checked Contracts ----
 
@@ -160,6 +175,41 @@ contract pool_on_frame_shown
     inputs    abi.arg0
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
     stack_max 64
+    stack_net 0
+end
+
+// hydro: function pool_present(pool: *SurfacePool, win_ch: u64, slot_idx: u32, config_serial: u32, dmg_ptr: *const proto.DamageRect, dmg_cnt: u32): i64
+contract pool_present
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5
+    outputs   abi.ret0
+    clobbers  abi.volatile_gp, flags
+    stack_max 640
+    stack_net 0
+end
+
+// hydro: function anim_timer_init(t: *AnimTimer)
+contract anim_timer_init
+    inputs    abi.arg0
+    clobbers  abi.t0, flags
+    stack_max 0
+    stack_net 0
+end
+
+// hydro: function anim_timer_sync(t: *AnimTimer, port_h: u64, key: u64, now_ns: u64, delay_ns: u64): i64
+contract anim_timer_sync
+    inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
+    outputs   abi.ret0
+    clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, abi.syscall_clobbers, flags
+    stack_max 64
+    stack_net 0
+end
+
+// hydro: function anim_timer_on_fired(t: *AnimTimer, ev_req_id: u64): u32
+contract anim_timer_on_fired
+    inputs    abi.arg0, abi.arg1
+    outputs   abi.ret0
+    clobbers  abi.ret0, abi.t0, flags
+    stack_max 0
     stack_net 0
 end
 
@@ -869,6 +919,196 @@ region text, align=16
             if t0:32 >=u t1:32 then
                 tail_invoke retire_old_pool
             end
+            ret
+        end
+
+    // pool_present(pool_ptr, win_ch, slot_idx, config_serial, dmg_ptr, dmg_cnt) -> status
+    // Forces full-frame present (dmg_cnt=0) when fresh_pool != 0, increments frame_seq,
+    // invokes window.present_damage, and commits frame_seq + pool_mark_presented ONLY on err.OK.
+    align 4
+    pool_present:
+        do
+            let pool_r @ abi.s0, slot_r @ abi.s1, seq_r @ abi.s2, st_r @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, t0 @ abi.t0
+
+            if a0 == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+            if a1 == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                pool_r := a0
+                slot_r:32 := a2:32
+                seq_r:32 = mem32[pool_r + SurfacePool.frame_seq]
+                seq_r += 1
+
+                t0:32 = mem32[pool_r + SurfacePool.fresh_pool]
+                if t0:32 ~= 0 then
+                    a5 = 0
+                end
+
+                a0 := a1
+                a1:32 := slot_r:32
+                a2:32 := seq_r:32
+                invoke window.present_damage
+                st_r := r0
+
+                if st_r == err.OK then
+                    mem32[pool_r + SurfacePool.frame_seq] = seq_r:32
+                    invoke usys.u_clock_monotonic
+                    a2 := r0
+                    a0 := pool_r
+                    a1:32 := slot_r:32
+                    invoke pool_mark_presented
+                end
+                r0 := st_r
+            end
+            ret
+        end
+
+    // anim_timer_init(t: *AnimTimer)
+    // Zeroes an AnimTimer struct cleanly.
+    align 4
+    anim_timer_init:
+        do
+            let a0 @ abi.arg0, t0 @ abi.t0
+            if a0 == 0 then
+                ret
+            end
+            t0 = 0
+            mem64[a0 + AnimTimer.req_id] = t0
+            mem64[a0 + AnimTimer.deadline_ns] = t0
+            mem64[a0 + AnimTimer.armed] = t0
+            ret
+        end
+
+    // anim_timer_sync(t: *AnimTimer, port_h: u64, key: u64, now_ns: u64, delay_ns: u64) -> status
+    // Synchronizes a one-shot Port timer with 0 syscalls in steady state, cancelling and re-arming
+    // only when disarming (delay_ns == 0) or tightening to a shorter deadline.
+    align 4
+    anim_timer_sync:
+        do
+            let tm @ abi.s0, ph @ abi.s1, ky @ abi.s2, ndl @ abi.s3
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
+
+            if a0 == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+            if a1 == 0 then
+                r0 = err.ERR_INVAL
+                ret
+            end
+
+            // Zero-syscall fast path
+            if a4 == 0 then
+                t0:32 = mem32[a0 + AnimTimer.armed]
+                if t0:32 == 0 then
+                    r0 = err.OK
+                    ret
+                end
+            else
+                t0 := a3
+                t0 += a4
+                if t0 <u a3 then
+                    movi @t0, 0xFFFFFFFFFFFFFFFF
+                end
+                t1:32 = mem32[a0 + AnimTimer.armed]
+                if t1:32 ~= 0 then
+                    t1 = mem64[a0 + AnimTimer.deadline_ns]
+                    if t0 >=u t1 then
+                        r0 = err.OK
+                        ret
+                    end
+                end
+            end
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+                tm := a0
+                ph := a1
+                ky := a2
+                if a4 == 0 then
+                    ndl = 0
+                else
+                    ndl := a3
+                    ndl += a4
+                    if ndl <u a3 then
+                        movi @ndl, 0xFFFFFFFFFFFFFFFF
+                    end
+                end
+
+                t0:32 = mem32[tm + AnimTimer.armed]
+                if t0:32 ~= 0 then
+                    a2 = mem64[tm + AnimTimer.req_id]
+                    if a2 ~= 0 then
+                        a0 = sc.SYS_PORT_CANCEL
+                        a1 := ph
+                        a3 = 0
+                        a4 = 0
+                        a5 = 0
+                        invoke usys.u_syscall5
+                    end
+                    t0 = 0
+                    mem64[tm + AnimTimer.req_id] = t0
+                    mem64[tm + AnimTimer.deadline_ns] = t0
+                    mem32[tm + AnimTimer.armed] = t0:32
+                end
+
+                if ndl == 0 then
+                    r0 = err.OK
+                else
+                    a0 = sc.SYS_PORT_TIMER
+                    a1 := ph
+                    a2 := ndl
+                    a3 := ky
+                    a4 = 0
+                    a5 = 0
+                    invoke usys.u_syscall5
+                    if r1 == err.OK then
+                        mem64[tm + AnimTimer.req_id] = r0
+                        mem64[tm + AnimTimer.deadline_ns] = ndl
+                        t0 = 1
+                        mem32[tm + AnimTimer.armed] = t0:32
+                    end
+                    r0 := r1
+                end
+            end
+            ret
+        end
+
+    // anim_timer_on_fired(t: *AnimTimer, ev_req_id: u64) -> matched: u32
+    // Returns 1 and disarms if armed != 0 && ev_req_id == t.req_id; else 0 (filters stale packets).
+    align 4
+    anim_timer_on_fired:
+        do
+            let a0 @ abi.arg0, a1 @ abi.arg1
+            let r0 @ abi.ret0, t0 @ abi.t0
+
+            if a0 == 0 then
+                r0 = 0
+                ret
+            end
+            t0:32 = mem32[a0 + AnimTimer.armed]
+            if t0:32 == 0 then
+                r0 = 0
+                ret
+            end
+            t0 = mem64[a0 + AnimTimer.req_id]
+            if t0 ~= a1 then
+                r0 = 0
+                ret
+            end
+            t0 = 0
+            mem64[a0 + AnimTimer.req_id] = t0
+            mem64[a0 + AnimTimer.deadline_ns] = t0
+            mem32[a0 + AnimTimer.armed] = t0:32
+            r0 = 1
             ret
         end
 
