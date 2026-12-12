@@ -4,6 +4,8 @@
 SYSPAGE_MAGIC                = 0x3130505359425552   // "RUBYSP01" (LE)
 SYSPAGE_ABI_VERSION          = 1
 SYSPAGE_CLOCK_USERSPACE_SAFE = 1 << 0
+SYSPAGE_BOOT_VERBOSE         = 1 << 0               // --verbose or --ktest: plain sequential stdout logs
+SYSPAGE_BOOT_TUI             = 1 << 1               // interactive dynamic ANSI boot TUI active
 
 struct RubySysPage
     // Cache Line 0 (0x00..0x3F): Immutable boot & topology metadata
@@ -16,7 +18,9 @@ struct RubySysPage
     pad0:            u32
     cpu_features:    u64
     mem_total_bytes: u64
-    reserved0:       u8[16]
+    boot_flags:      u32                            // +0x30 SYSPAGE_BOOT_*
+    pad1:            u32                            // +0x34
+    reserved0:       u8[8]                          // +0x38
     // Cache Line 1 (0x40..0x7F): SeqLock-guarded monotonic clock calibration
     clock_seq:       u32
     clock_flags:     u32
@@ -35,6 +39,7 @@ assert RubySysPage.page_shift == 0x14
 assert RubySysPage.cpu_count == 0x18
 assert RubySysPage.cpu_features == 0x20
 assert RubySysPage.mem_total_bytes == 0x28
+assert RubySysPage.boot_flags == 0x30
 assert RubySysPage.clock_seq == 0x40
 assert RubySysPage.clock_flags == 0x44
 assert RubySysPage.tsc_or_cnt_base == 0x48

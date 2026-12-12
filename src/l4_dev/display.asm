@@ -12,6 +12,7 @@ import "l0/dev_types.asm" as devt
 import "l1/mmio.asm" as mmio
 import "l1/uaccess.asm" as uacc
 import "l1/serial.asm" as serial
+import "l1/boot_tui.asm" as btui
 import "l2/pmm.asm" as pmm
 import "l2/vmm.asm" as vmm
 import "l3/core.asm" as core
@@ -145,8 +146,11 @@ region text
                 invoke vmm.vmm_map_mmio
                 if r1 == err.OK then
                     mem64[dr + lt.DevRec.fb_va] = r0
-                    addr @a0, str_dev_gop
-                    invoke serial.write_cstr
+                    invoke btui.btui_is_verbose
+                    if r0 ~= 0 then
+                        addr @a0, str_dev_gop
+                        invoke serial.write_cstr
+                    end
                     r0 = err.OK
                 else
                     r0 := r1
@@ -546,8 +550,11 @@ region text
                 mem32[dr + lt.DevRec.aux2] = t0:32
                 a0 := dr
                 invoke disp_gpu_fetch_edid_locked
-                addr @a0, str_dev_gpu
-                invoke serial.write_cstr
+                invoke btui.btui_is_verbose
+                if r0 ~= 0 then
+                    addr @a0, str_dev_gpu
+                    invoke serial.write_cstr
+                end
             end
             ret
         end

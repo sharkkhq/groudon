@@ -9,6 +9,7 @@ import "l0/dev_types.asm" as devt
 import "l1/mmio.asm" as mmio
 import "l1/irq.asm" as irq
 import "l1/serial.asm" as serial
+import "l1/boot_tui.asm" as btui
 
 VIRTIO_INPUT_CFG_EV_BITS  = 0x11
 VIRTIO_INPUT_CFG_ABS_INFO = 0x12
@@ -321,13 +322,16 @@ region text
                     slot += 1
                     mem32[t0] = slot:32
                 end
-                a1:32 = mem32[dr + lt.DevRec.aux2]
-                if a1:32 == 1 then
-                    addr @a0, str_dev_vin
-                else
-                    addr @a0, str_dev_vptr
+                invoke btui.btui_is_verbose
+                if r0 ~= 0 then
+                    a1:32 = mem32[dr + lt.DevRec.aux2]
+                    if a1:32 == 1 then
+                        addr @a0, str_dev_vin
+                    else
+                        addr @a0, str_dev_vptr
+                    end
+                    invoke serial.write_cstr
                 end
-                invoke serial.write_cstr
             end
             ret
         end
@@ -487,8 +491,11 @@ region text
                 if r0 == err.OK then
                     irq_en = 1
                 end
-                addr @a0, str_dev_ps2
-                invoke serial.write_cstr
+                invoke btui.btui_is_verbose
+                if r0 ~= 0 then
+                    addr @a0, str_dev_ps2
+                    invoke serial.write_cstr
+                end
 
                 // Best-effort PS/2 AUX mouse init (bounded timeouts so keyboard-only hardware never hangs)
                 a0 = 1
@@ -550,8 +557,11 @@ region text
                     a0 = 0
                     a1 = 0
                     invoke ps2_io
-                    addr @a0, str_dev_ps2_aux
-                    invoke serial.write_cstr
+                    invoke btui.btui_is_verbose
+                    if r0 ~= 0 then
+                        addr @a0, str_dev_ps2_aux
+                        invoke serial.write_cstr
+                    end
                     goto .done
                 end
             .aux_disable:

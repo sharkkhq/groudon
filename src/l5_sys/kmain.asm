@@ -4,9 +4,12 @@
 import "l0/errors.asm" as err
 import "l0/types.asm" as typ
 import "l0/boot_info.asm" as bi
+import "l0/syspage.asm" as spg
+import "l0/boot_tui.asm" as bt
 import "l0/trap_types.asm" as tt
 import "l0/platform_types.asm" as pt
 import "l1/serial.asm" as serial
+import "l1/boot_tui.asm" as btui
 import "l1/platform.asm" as plat
 import "l1/boot_validate.asm" as bv
 import "l1/cpu.asm" as cpu_hal
@@ -37,6 +40,57 @@ end
 
 region rodata
     align 8
+btui_writer_tbl:
+    qword serial.write_cstr // advise:callback btui.cb_btui_write_fn
+if_arch x86
+str_arch_name:
+    byte "x86_64", 0
+elseif_arch aarch64
+str_arch_name:
+    byte "aarch64", 0
+end
+str_flag_verbose:
+    byte "--verbose", 0
+str_flag_ktest:
+    byte "--ktest", 0
+str_v_proven:
+    byte "PROVEN", 0
+str_v_sealed:
+    byte "SEALED", 0
+str_v_probing:
+    byte "probing", 0
+str_v_isolated:
+    byte "ISOLATED", 0
+str_v_waking:
+    byte "waking", 0
+str_v_online:
+    byte "ONLINE", 0
+str_v_partial:
+    byte "partial", 0
+str_d_acpi_x2:
+    byte "ACPI + x2APIC", 0
+str_d_acpi_apic:
+    byte "ACPI + APIC", 0
+str_d_acpi_gic3:
+    byte "ACPI + GICv3", 0
+str_d_fdt_gic3:
+    byte "FDT + GICv3", 0
+str_d_fdt_gic2:
+    byte "FDT + GICv2", 0
+str_d_mem_wx:
+    byte "0 RWX ", 0xc2, 0xb7, " W^X paging", 0
+str_d_hw_probe:
+    byte "IOMMU ", 0xc2, 0xb7, " PCIe ", 0xc2, 0xb7, " IRQ", 0
+str_d_hw_vtd:
+    byte "VT-d + PCIe ECAM", 0
+str_d_hw_smmu:
+    byte "SMMUv3 + PCIe ECAM", 0
+str_d_hw_ecam:
+    byte "PCIe ECAM + VirtIO", 0
+str_d_smp_wake:
+    byte "AP bringup ", 0xc2, 0xb7, " SysPage", 0
+str_d_smp_ok:
+    byte "tickless idle ", 0xc2, 0xb7, " SysPage", 0
 msg_nl:
     byte "\n", 0
 msg_boot_fail:
@@ -56,6 +110,274 @@ region bss, nobits, align=8
 end
 
 region text
+    // kmain_cmdline_has_flag(arg0=cmd_va, arg1=cmd_len, arg2=flag_cstr, arg3=flag_len, arg4=allow_eq) -> ret0=0|1
+    // Bounds-checked token scan over kernel command line (capped at 4096 bytes).
+    align 4
+    contract kmain_cmdline_has_flag
+        inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 64
+        stack_net 0
+    end
+    kmain_cmdline_has_flag:
+        do
+            let cmd @ abi.arg0, clen @ abi.arg1, flg @ abi.arg2, flen @ abi.arg3, allow_eq @ abi.arg4
+            let idx @ abi.s0, j @ abi.s1, c0 @ abi.arg5, r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                if cmd == 0 then
+                    goto .ret_no
+                end
+                if clen == 0 then
+                    goto .ret_no
+                end
+                movi @t0, 4096
+                if clen >u t0 then
+                    clen := t0
+                end
+                if flen == 0 then
+                    goto .ret_no
+                end
+                if flen >u clen then
+                    goto .ret_no
+                end
+
+                idx = 0
+                while idx <u clen do
+                    // Token boundary before: start of cmdline or preceded by ASCII whitespace
+                    if idx ~= 0 then
+                        t0 = idx
+                        t0 -= 1
+                        c0 = mem8[cmd + t0]
+                        if c0 ~= ' ' then
+                            if c0 ~= '\t' then
+                                if c0 ~= '\n' then
+                                    if c0 ~= '\r' then
+                                        idx += 1
+                                        continue
+                                    end
+                                end
+                            end
+                        end
+                    end
+
+                    t0 = idx
+                    t0 += flen
+                    if t0 >u clen then
+                        break
+                    end
+
+                    j = 0
+                    while j <u flen do
+                        t1 = idx
+                        t1 += j
+                        c0 = mem8[cmd + t1]
+                        t1 = mem8[flg + j]
+                        if c0 ~= t1 then
+                            break
+                        end
+                        j += 1
+                    end
+
+                    if j == flen then
+                        // Token boundary after: end of string, NUL, whitespace, or '=' (when allow_eq != 0)
+                        if t0 == clen then
+                            goto .ret_yes
+                        end
+                        c0 = mem8[cmd + t0]
+                        if c0 == 0 then
+                            goto .ret_yes
+                        elseif c0 == ' ' then
+                            goto .ret_yes
+                        elseif c0 == '\t' then
+                            goto .ret_yes
+                        elseif c0 == '\n' then
+                            goto .ret_yes
+                        elseif c0 == '\r' then
+                            goto .ret_yes
+                        elseif allow_eq ~= 0 then
+                            if c0 == '=' then
+                                goto .ret_yes
+                            end
+                        end
+                    end
+                    idx += 1
+                end
+            .ret_no:
+                r0 = 0
+                goto .done
+            .ret_yes:
+                r0 = 1
+            .done:
+            end
+            ret
+        end
+
+    // kmain_detect_boot_mode(arg0=boot_va) -> ret0=SYSPAGE_BOOT_* flags
+    // --verbose or --ktest -> SYSPAGE_BOOT_VERBOSE; no initrd -> 0 (M0 untouched); initrd -> SYSPAGE_BOOT_TUI.
+    align 4
+    contract kmain_detect_boot_mode
+        inputs    abi.arg0
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 112
+        stack_net 0
+    end
+    kmain_detect_boot_mode:
+        do
+            let in_boot @ abi.arg0
+            let boot @ abi.s0, cmd_va @ abi.s1, cmd_len @ abi.s2
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let r0 @ abi.ret0, t0 @ abi.t0
+
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
+                boot = in_boot
+                cmd_va = mem64[boot + bi.RubyBootInfo.cmdline_phys]
+                cmd_len = mem64[boot + bi.RubyBootInfo.cmdline_len]
+                if cmd_va ~= 0 then
+                    if cmd_len ~= 0 then
+                        movi @t0, typ.RUBY_HHDM_BASE
+                        cmd_va += t0
+
+                        a0 := cmd_va
+                        a1 := cmd_len
+                        addr @a2, str_flag_verbose
+                        a3 = 9
+                        a4 = 0
+                        invoke kmain_cmdline_has_flag
+                        if r0 ~= 0 then
+                            r0 = spg.SYSPAGE_BOOT_VERBOSE
+                            goto .done
+                        end
+
+                        a0 := cmd_va
+                        a1 := cmd_len
+                        addr @a2, str_flag_ktest
+                        a3 = 7
+                        a4 = 1
+                        invoke kmain_cmdline_has_flag
+                        if r0 ~= 0 then
+                            r0 = spg.SYSPAGE_BOOT_VERBOSE
+                            goto .done
+                        end
+                    end
+                end
+
+                t0 = mem64[boot + bi.RubyBootInfo.initrd_phys]
+                if t0 == 0 then
+                    r0 = 0
+                    goto .done
+                end
+                t0 = mem64[boot + bi.RubyBootInfo.initrd_size]
+                if t0 == 0 then
+                    r0 = 0
+                    goto .done
+                end
+                r0 = spg.SYSPAGE_BOOT_TUI
+            .done:
+            end
+            ret
+        end
+
+    // kmain_now_ms() -> ret0=monotonic milliseconds (must be called only after timer.timer_init!)
+    align 4
+    contract kmain_now_ms
+        inputs    none
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 32
+        stack_net 0
+    end
+    kmain_now_ms:
+        do
+            let r0 @ abi.ret0
+            frame save abi.lr, align 16
+                invoke timer.timer_now_ns
+                if_arch x86
+                    xor edx, edx
+                    mov r10d, 1000000
+                    div r10
+                elseif_arch aarch64
+                    movz x9, 0x4240
+                    movk x9, 0x000f, lsl 16             // 1_000_000
+                    udiv x0, x0, x9
+                end
+            end
+            ret
+        end
+
+    // kmain_fw_detail(arg0=pinfo) -> ret0=cstr_ptr (real firmware & interrupt controller detail)
+    align 4
+    contract kmain_fw_detail
+        inputs    abi.arg0
+        outputs   abi.ret0
+        clobbers  abi.ret0, abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    kmain_fw_detail:
+        do
+            let pinfo @ abi.arg0, r0 @ abi.ret0, flg @ abi.t0, t1 @ abi.t1
+            flg = mem64[pinfo + pt.PlatformInfo.flags]
+            t1 = KMAIN_IS_ARM64
+            if t1 == 0 then
+                t1 = flg
+                t1 &= pt.PLAT_F_X2APIC
+                if t1 ~= 0 then
+                    addr @r0, str_d_acpi_x2
+                else
+                    addr @r0, str_d_acpi_apic
+                end
+            else
+                t1 = flg
+                t1 &= pt.PLAT_F_GICV3
+                if t1 ~= 0 then
+                    t1 = flg
+                    t1 &= pt.PLAT_F_ACPI
+                    if t1 ~= 0 then
+                        addr @r0, str_d_acpi_gic3
+                    else
+                        addr @r0, str_d_fdt_gic3
+                    end
+                else
+                    addr @r0, str_d_fdt_gic2
+                end
+            end
+            ret
+        end
+
+    // kmain_hw_detail(arg0=pinfo) -> ret0=cstr_ptr (real IOMMU / PCIe ECAM hardware detail)
+    align 4
+    contract kmain_hw_detail
+        inputs    abi.arg0
+        outputs   abi.ret0
+        clobbers  abi.ret0, abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    kmain_hw_detail:
+        do
+            let pinfo @ abi.arg0, r0 @ abi.ret0, iflg @ abi.t0, t1 @ abi.t1
+            iflg:32 = mem32[pinfo + pt.PlatformInfo.iommu_flags]
+            t1 = iflg
+            movi @r0, pt.PLAT_F_IOMMU_VTD
+            t1 &= r0
+            if t1 ~= 0 then
+                addr @r0, str_d_hw_vtd
+                ret
+            end
+            t1 = iflg
+            movi @r0, pt.PLAT_F_IOMMU_SMMUV3
+            t1 &= r0
+            if t1 ~= 0 then
+                addr @r0, str_d_hw_smmu
+                ret
+            end
+            addr @r0, str_d_hw_ecam
+            ret
+        end
+
     // kmain_probe_platform(arg0=boot_va, cpu)
     // Discovers real hardware addresses from ACPI (MADT/MCFG/HPET/FADT/SPCR) and/or bounds-checked FDT,
     // populates PlatformInfo, configures timer HAL & serial stride/SPCR UART before timer_init & dev_init.
@@ -260,7 +582,7 @@ end
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(rx_sz: u64, ro_sz: u64, p0: u64, p1: u64, p2: u64, p3: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(rx_sz: u64, ro_sz: u64, p0: u64, p1: u64, p2: u64, p3: u64, tui_flags: u64, ram_mib: u64, smp_part: u64), align 16
                 boot = boot_in
                 mem64[stack + frame.rx_sz] = rx_in
                 mem64[stack + frame.ro_sz] = ro_in
@@ -310,6 +632,16 @@ end
                 a0:32 = mem32[boot + bi.RubyBootInfo.uart_kind]
                 a1 = mem64[boot + bi.RubyBootInfo.uart_addr]
                 invoke serial.init
+
+                // 3b. Wire Boot TUI serial callback & detect --verbose / --ktest / interactive initrd boot mode
+                addr @t0, btui_writer_tbl
+                a0 = mem64[t0]
+                invoke btui.btui_set_writer
+                a0 := boot
+                invoke kmain_detect_boot_mode
+                mem64[stack + frame.tui_flags] = r0
+                a0 := r0
+                invoke btui.btui_set_flags
 
                 // 4. Bring up BSP CpuLocal[0], higher-half GDT/TSS/IST1..3, pinned cpu reg, & G3 defenses
                 a0:32 = mem32[boot + bi.RubyBootInfo.bsp_hw_id]
@@ -501,6 +833,43 @@ end
                 a0 := boot
                 invoke kmain_probe_platform
 
+                // 11a. Draw live Boot TUI card (Stages 0..1 complete: Firmware & Tables + Memory & W^X; Stage 2 active)
+                invoke pmm.pmm_get_total_pages
+                r0 >>= 8                                // ram_mib = total_pages * 4 KiB / 1 MiB
+                mem64[stack + frame.ram_mib] = r0
+                a1 := r0
+                addr @a0, str_arch_name
+                a2 = 1
+                invoke btui.btui_draw_frame
+
+                invoke plat.plat_get_info
+                a0 := r0
+                invoke kmain_fw_detail
+                a3 := r0
+                a0 = bt.BOOT_STAGE_FIRMWARE
+                a1 = bt.BOOT_ST_OK
+                addr @a2, str_v_proven
+                a4 = 0
+                invoke btui.btui_update_stage
+
+                a0 = bt.BOOT_STAGE_MEMORY
+                a1 = bt.BOOT_ST_OK
+                addr @a2, str_v_sealed
+                addr @a3, str_d_mem_wx
+                a4 = 0
+                invoke btui.btui_update_stage
+
+                a0 = 25
+                a1 = 0
+                invoke btui.btui_update_progress
+
+                a0 = bt.BOOT_STAGE_HARDWARE
+                a1 = bt.BOOT_ST_ACTIVE
+                addr @a2, str_v_probing
+                addr @a3, str_d_hw_probe
+                a4 = 0
+                invoke btui.btui_update_stage
+
                 // 11b. Initialize Hardware IOMMU (Intel VT-d / ARM SMMUv3) if discovered in firmware tables!
                 invoke plat.plat_get_info
                 a0 := r0
@@ -656,19 +1025,49 @@ end
                 a0 := r0
                 invoke rtc_rng.rng_init
 
+                // 12d. Mark Stage 2 (Hardware & IOMMU) complete with real probed detail & ms; Stage 3 active
+                invoke kmain_now_ms
+                mem64[stack + frame.p0] = r0            // stage2_ms
+                invoke plat.plat_get_info
+                a0 := r0
+                invoke kmain_hw_detail
+                a3 := r0
+                a0 = bt.BOOT_STAGE_HARDWARE
+                a1 = bt.BOOT_ST_OK
+                addr @a2, str_v_isolated
+                a4 = mem64[stack + frame.p0]
+                invoke btui.btui_update_stage
+                a0 = 38
+                a1 = mem64[stack + frame.p0]
+                invoke btui.btui_update_progress
+
+                a0 = bt.BOOT_STAGE_SMP
+                a1 = bt.BOOT_ST_ACTIVE
+                addr @a2, str_v_waking
+                addr @a3, str_d_smp_wake
+                a4 = 0
+                invoke btui.btui_update_stage
+
                 // 13. Discover & bring up secondary CPUs; check return value and warn if partial
                 a0 := boot
                 invoke smp_core.smp_bringup_all
                 mem64[stack + frame.p0] = r0            // online_count
                 invoke smp_core.smp_discovered_count
                 r0 += 1                                 // expected total = BSP + discovered APs
+                t0 = 0
+                mem64[stack + frame.smp_part] = t0
                 t0 = mem64[stack + frame.p0]
                 if t0 <u r0 then
-                    addr @a0, msg_smp_partial
-                    invoke serial.write_cstr
+                    t0 = 1
+                    mem64[stack + frame.smp_part] = t0
+                    invoke btui.btui_is_tui
+                    if r0 == 0 then
+                        addr @a0, msg_smp_partial
+                        invoke serial.write_cstr
+                    end
                 end
 
-                // 14. Allocate and publish RO RubySysPage (Cache Line 0 topology + SeqLock clock)
+                // 14. Allocate and publish RO RubySysPage (Cache Line 0 topology + boot_flags + SeqLock clock)
                 a0 = 1
                 invoke pmm.pmm_alloc_zero_page
                 if r1 ~= err.OK then
@@ -686,6 +1085,34 @@ end
                 a1 = mem64[stack + frame.p2]
                 a3 = mem64[stack + frame.p1]
                 invoke sysp.syspage_init
+
+                a0 = mem64[stack + frame.tui_flags]
+                invoke sysp.syspage_set_boot_flags
+
+                // 14b. Update Boot TUI header with online SMP count & mark Stage 3 (SMP & Clock) complete (50%)
+                invoke kmain_now_ms
+                mem64[stack + frame.p0] = r0            // stage3_ms
+                addr @a0, str_arch_name
+                a1 = mem64[stack + frame.ram_mib]
+                a2 = mem64[stack + frame.p2]            // online_count
+                invoke btui.btui_update_header_cpus
+
+                t0 = mem64[stack + frame.smp_part]
+                if t0 ~= 0 then
+                    a1 = bt.BOOT_ST_WARN
+                    addr @a2, str_v_partial
+                else
+                    a1 = bt.BOOT_ST_OK
+                    addr @a2, str_v_online
+                end
+                a0 = bt.BOOT_STAGE_SMP
+                addr @a3, str_d_smp_ok
+                a4 = mem64[stack + frame.p0]
+                invoke btui.btui_update_stage
+
+                a0 = 50
+                a1 = mem64[stack + frame.p0]
+                invoke btui.btui_update_progress
 
                 r0 := bflags
                 r1 := bbase

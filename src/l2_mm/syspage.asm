@@ -90,6 +90,28 @@ region text
             ret
         end
 
+    // syspage_set_boot_flags(arg0=flags) — publishes SYSPAGE_BOOT_* flags into RubySysPage.boot_flags
+    align 4
+    contract syspage_set_boot_flags
+        inputs    abi.arg0
+        outputs   none
+        clobbers  abi.t0, abi.t1, flags
+        stack_max 0
+        stack_net 0
+    end
+    syspage_set_boot_flags:
+        do
+            let flg @ abi.arg0, t0 @ abi.t0, t1 @ abi.t1
+            addr @t0, syspage_pa
+            t0 = mem64[t0]
+            if t0 ~= 0 then
+                movi @t1, typ.RUBY_HHDM_BASE
+                t0 += t1
+                mem32[t0 + spg.RubySysPage.boot_flags] = flg:32
+            end
+            ret
+        end
+
     // syspage_get_pa() -> ret0=syspage_pa (0 if uninitialized)
     align 4
     contract syspage_get_pa

@@ -21,6 +21,7 @@ import "l1/irq.asm" as irq
 import "l1/uaccess.asm" as uacc
 import "l1/lock.asm" as lck
 import "l1/serial.asm" as serial
+import "l1/boot_tui.asm" as btui
 import "l1/rtc_rng.asm" as rtc_rng
 import "l2/pmm.asm" as pmm
 import "l2/vmm.asm" as vmm
@@ -3122,17 +3123,23 @@ region text
                         addr @a0, dev_blk_idx
                         mem32[a0] = didx:32
                     end
-                    addr @a0, str_dev_blk
-                    invoke serial.write_cstr
-                    a0 = mem64[stack + frame.boff]
-                    invoke serial.write_i64_dec
-                    addr @a0, str_rparen
-                    invoke serial.write_cstr
+                    invoke btui.btui_is_verbose
+                    if r0 ~= 0 then
+                        addr @a0, str_dev_blk
+                        invoke serial.write_cstr
+                        a0 = mem64[stack + frame.boff]
+                        invoke serial.write_i64_dec
+                        addr @a0, str_rparen
+                        invoke serial.write_cstr
+                    end
                 when devt.DEV_KIND_RNG then
                     addr @a0, dev_rng_idx
                     mem32[a0] = didx:32
-                    addr @a0, str_dev_rng
-                    invoke serial.write_cstr
+                    invoke btui.btui_is_verbose
+                    if r0 ~= 0 then
+                        addr @a0, str_dev_rng
+                        invoke serial.write_cstr
+                    end
                 when devt.DEV_KIND_NET then
                     // Read 6-byte MAC from device_cfg[0..5]
                     a0 = mem64[dr + lt.DevRec.devcfg_va]
@@ -3146,8 +3153,11 @@ region text
                     mem64[dr + lt.DevRec.cap_bytes] = t0
                     addr @a0, dev_net_idx
                     mem32[a0] = didx:32
-                    addr @a0, str_dev_net
-                    invoke serial.write_cstr
+                    invoke btui.btui_is_verbose
+                    if r0 ~= 0 then
+                        addr @a0, str_dev_net
+                        invoke serial.write_cstr
+                    end
                 when devt.DEV_KIND_DISPLAY then
                     addr @t0, disp_drv_ptr
                     t0 = mem64[t0]
@@ -3390,12 +3400,15 @@ region text
                         a2 = devt.PCI_RESET_CAP_SOFT
                         invoke dev_record_pci_reset_caps
                     end
-                    addr @a0, str_dev_nvme
-                    invoke serial.write_cstr
-                    a0 = mem64[stack + frame.cap_s]
-                    invoke serial.write_i64_dec
-                    addr @a0, str_rparen
-                    invoke serial.write_cstr
+                    invoke btui.btui_is_verbose
+                    if r0 ~= 0 then
+                        addr @a0, str_dev_nvme
+                        invoke serial.write_cstr
+                        a0 = mem64[stack + frame.cap_s]
+                        invoke serial.write_i64_dec
+                        addr @a0, str_rparen
+                        invoke serial.write_cstr
+                    end
                     goto .done
                 elseif t0 == 2 then
                     // ---- Bare-Metal xHCI USB 3.0 ----
@@ -3429,12 +3442,15 @@ region text
                         msr daif, @saved_irq
                     end
 
-                    addr @a0, str_dev_xhci
-                    invoke serial.write_cstr
-                    a0 = mem64[stack + frame.cap_s]
-                    invoke serial.write_i64_dec
-                    addr @a0, str_rparen
-                    invoke serial.write_cstr
+                    invoke btui.btui_is_verbose
+                    if r0 ~= 0 then
+                        addr @a0, str_dev_xhci
+                        invoke serial.write_cstr
+                        a0 = mem64[stack + frame.cap_s]
+                        invoke serial.write_i64_dec
+                        addr @a0, str_rparen
+                        invoke serial.write_cstr
+                    end
                     goto .done
                 else
                     // ---- Bare-Metal Intel e1000e ----
@@ -3493,8 +3509,11 @@ region text
                         a2 = devt.PCI_RESET_CAP_SOFT
                         invoke dev_record_pci_reset_caps
                     end
-                    addr @a0, str_dev_e1000e
-                    invoke serial.write_cstr
+                    invoke btui.btui_is_verbose
+                    if r0 ~= 0 then
+                        addr @a0, str_dev_e1000e
+                        invoke serial.write_cstr
+                    end
                     goto .done
                 end
 
@@ -3806,8 +3825,11 @@ region text
                         mem32[r1 + lt.DevRec.backend] = t1:32
                         addr @t0, dev_rng_idx
                         mem32[t0] = r0:32
-                        addr @a0, str_dev_hw_rng
-                        invoke serial.write_cstr
+                        invoke btui.btui_is_verbose
+                        if r0 ~= 0 then
+                            addr @a0, str_dev_hw_rng
+                            invoke serial.write_cstr
+                        end
                     end
                 end
 

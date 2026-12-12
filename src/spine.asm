@@ -15,6 +15,7 @@ import "exe/exe.asm" as std_gex
 import "l0/types.asm" as typ
 import "l1/mmio.asm" as mmio
 import "l1/serial.asm" as serial
+import "l1/boot_tui.asm" as btui
 import "l1/platform.asm" as plat
 import "l1/boot_validate.asm" as bv
 import "l1/cpu.asm" as cpu_hal
@@ -126,6 +127,7 @@ emit std_fl.text
 emit std_crc.text
 emit std_gex.text
 emit serial.text
+emit btui.text
 emit plat.text
 emit bv.text
 emit cpu_hal.text
@@ -155,6 +157,7 @@ emit input_mod.rodata
 emit xhci_mod.rodata
 emit std_crc.rodata
 emit serial.rodata
+emit btui.rodata
 emit uacc.rodata
 emit traps.rodata
 emit smp_hal.rodata
@@ -172,6 +175,7 @@ end
 region bss, write, nobits, align=16
 emit kmain_mod.bss
 emit serial.bss
+emit btui.bss
 emit plat.bss
 emit cpu_hal.bss
 emit traps.bss

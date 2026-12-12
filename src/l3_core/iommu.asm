@@ -13,6 +13,7 @@ import "l0/platform_types.asm" as pt
 import "l1/mmio.asm" as mmio
 import "l1/lock.asm" as lck
 import "l1/serial.asm" as serial
+import "l1/boot_tui.asm" as btui
 import "l2/pmm.asm" as pmm
 import "l2/vmm.asm" as vmm
 
@@ -1008,24 +1009,27 @@ if_arch x86
                 addr @t1, iommu_active
                 mem32[t1] = t0:32
 
-                addr @a0, str_vtd_ok
-                invoke serial.write_cstr
-                a0 := ipa
-                invoke serial.write_hex64
-                addr @a0, str_vtd_cap
-                invoke serial.write_cstr
-                a0 := cap
-                invoke serial.write_hex64
-                addr @a0, str_vtd_ecap
-                invoke serial.write_cstr
-                a0 := ecap
-                invoke serial.write_hex64
-                addr @a0, str_vtd_aw
-                invoke serial.write_cstr
-                a0 = mem64[stack + frame.aw_v]
-                invoke serial.write_i64_dec
-                addr @a0, str_nl
-                invoke serial.write_cstr
+                invoke btui.btui_is_verbose
+                if r0 ~= 0 then
+                    addr @a0, str_vtd_ok
+                    invoke serial.write_cstr
+                    a0 := ipa
+                    invoke serial.write_hex64
+                    addr @a0, str_vtd_cap
+                    invoke serial.write_cstr
+                    a0 := cap
+                    invoke serial.write_hex64
+                    addr @a0, str_vtd_ecap
+                    invoke serial.write_cstr
+                    a0 := ecap
+                    invoke serial.write_hex64
+                    addr @a0, str_vtd_aw
+                    invoke serial.write_cstr
+                    a0 = mem64[stack + frame.aw_v]
+                    invoke serial.write_i64_dec
+                    addr @a0, str_nl
+                    invoke serial.write_cstr
+                end
 
                 r0 = err.OK
             .done:
@@ -1915,24 +1919,27 @@ elseif_arch aarch64
                 addr @t1, iommu_active
                 mem32[t1] = t0:32
 
-                addr @a0, str_smmu_ok
-                invoke serial.write_cstr
-                a0 := ipa
-                invoke serial.write_hex64
-                addr @a0, str_smmu_idr0
-                invoke serial.write_cstr
-                a0 := idr0
-                invoke serial.write_hex64
-                addr @a0, str_smmu_idr1
-                invoke serial.write_cstr
-                a0 := idr1
-                invoke serial.write_hex64
-                addr @a0, str_smmu_idr5
-                invoke serial.write_cstr
-                a0 = mem64[stack + frame.idr5_s]
-                invoke serial.write_hex64
-                addr @a0, str_nl
-                invoke serial.write_cstr
+                invoke btui.btui_is_verbose
+                if r0 ~= 0 then
+                    addr @a0, str_smmu_ok
+                    invoke serial.write_cstr
+                    a0 := ipa
+                    invoke serial.write_hex64
+                    addr @a0, str_smmu_idr0
+                    invoke serial.write_cstr
+                    a0 := idr0
+                    invoke serial.write_hex64
+                    addr @a0, str_smmu_idr1
+                    invoke serial.write_cstr
+                    a0 := idr1
+                    invoke serial.write_hex64
+                    addr @a0, str_smmu_idr5
+                    invoke serial.write_cstr
+                    a0 = mem64[stack + frame.idr5_s]
+                    invoke serial.write_hex64
+                    addr @a0, str_nl
+                    invoke serial.write_cstr
+                end
 
                 r0 = err.OK
             .done:
