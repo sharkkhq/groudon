@@ -14,6 +14,7 @@
 //   rt.log_cstr(stream_h, cstr_ptr)
 
 import "l0/types.asm" as typ
+import "l0/syspage.asm" as spg
 import "l0/sys_types.asm" as st
 import "l0/mm_types.asm" as mm
 import "l0/syscalls.asm" as sc
@@ -623,11 +624,18 @@ region text, align=16
         end
 
     // log_bytes(stream_h, ptr, len)
-    // Writes bounded byte slice to optional ByteStream handle (no-op if handle/ptr/len == 0).
+    // Writes bounded byte slice to optional ByteStream handle when SYSPAGE_BOOT_VERBOSE is set.
     align 4
     log_bytes:
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let t0 @ abi.t0, t1 @ abi.t1
+            movi @t0, typ.SYSPAGE_VA
+            t1:32 = mem32[t0 + spg.RubySysPage.boot_flags]
+            t1 &= spg.SYSPAGE_BOOT_VERBOSE
+            if t1 == 0 then
+                ret
+            end
             if a0 == 0 then
                 ret
             end
@@ -647,12 +655,19 @@ region text, align=16
         end
 
     // log_cstr(stream_h, cstr_ptr)
-    // Computes bounded NUL-terminated length (<= 4096 B) and tail-invokes log_bytes.
+    // Computes bounded NUL-terminated length (<= 4096 B) and tail-invokes log_bytes
+    // when SYSPAGE_BOOT_VERBOSE is set (zero syscalls & zero scan when quiet).
     align 4
     log_cstr:
         do
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2
             let t0 @ abi.t0, t1 @ abi.t1
+            movi @t0, typ.SYSPAGE_VA
+            t1:32 = mem32[t0 + spg.RubySysPage.boot_flags]
+            t1 &= spg.SYSPAGE_BOOT_VERBOSE
+            if t1 == 0 then
+                ret
+            end
             if a0 == 0 then
                 ret
             end

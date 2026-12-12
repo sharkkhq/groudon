@@ -14,11 +14,13 @@ import "l0/ipc_types.asm" as ipc
 import "l0/dev_types.asm" as devt
 import "l0/syscalls.asm" as sc
 import "l0/errors.asm" as err
+import "l0/boot_tui.asm" as bt
 import "exe/abi/exe.asm" as gex_abi
 import "std/mem.asm" as mem
 import "std/str.asm" as str
 import "user/lib/grd1.asm" as grd1
 import "user/lib/system_calls.asm" as usys
+import "user/lib/boot_tui.asm" as btui
 import "user/lib/handover.asm" as handover
 import "user/gfs/protocol/storage_protocol.asm" as sproto
 import "user/lib/storage.asm" as storage
@@ -145,6 +147,30 @@ str_gfs_torn:   byte "TORN-SB-BAD-!!", 0
 str_gfs_gen3:   byte "GEN3-SURVIVED!!", 0
 msg_fail:       byte "[OVERSEER] FAIL step=", 0
 msg_nl:         byte "\n", 0
+// Dynamic Boot TUI Stage 4..7 status labels & clean shutdown messages
+tui_v_granted:  byte "GRANTED", 0
+tui_d_overseer: byte "boot.toml ", 0xc2, 0xb7, " scoped cap", 0
+tui_v_mounting: byte "mounting", 0
+tui_d_st_probe: byte "VirtIO-Blk ", 0xc2, 0xb7, " GFS v1", 0
+tui_v_mounted:  byte "MOUNTED", 0
+tui_d_st_ok:    byte "GFS v1 CoW ", 0xc2, 0xb7, " storage", 0
+tui_v_ephem:    byte "ephemeral", 0
+tui_d_st_skip:  byte "no disk ", 0xc2, 0xb7, " initrd RO", 0
+tui_v_negot:    byte "negotiating", 0
+tui_d_net_act:  byte "TCP/IP ", 0xc2, 0xb7, " DHCPv4", 0
+tui_v_bound:    byte "BOUND", 0
+tui_d_net_ok:   byte "TCP/IP ", 0xc2, 0xb7, " DHCPv4 ready", 0
+tui_v_offline:  byte "offline", 0
+tui_d_net_skip: byte "no NIC detected", 0
+tui_v_launch:   byte "launching", 0
+tui_d_desk_act: byte "Porygon ", 0xc2, 0xb7, " Wingull/Dock", 0
+tui_v_ready:    byte "READY", 0
+tui_d_desk_ok:  byte "Porygon ", 0xc2, 0xb7, " Emerald UI", 0
+tui_v_headless: byte "headless", 0
+tui_d_desk_skp: byte "serial shell active", 0
+msg_tui_poff:   byte "  ", 0xe2, 0x97, 0x86, " Ruby OS powered off cleanly.\n", 0
+msg_tui_reboot: byte "  ", 0xe2, 0x97, 0x86, " Ruby OS rebooting...\n", 0
+emit btui.rodata
 end
 
 region bss, write, nobits, align=16
@@ -347,6 +373,45 @@ region text, exec, align=16
             ret
         end
 
+    // con_write_verbose(arg0=cstr) — write routine status line only when SYSPAGE_BOOT_VERBOSE is set
+    align 4
+    con_write_verbose:
+        do
+            let s @ abi.s0, a0 @ abi.arg0, r0 @ abi.ret0
+            frame save abi.lr, abi.s0, align 16
+                s := a0
+                invoke btui.is_verbose
+                if r0 ~= 0 then
+                    a0 := s
+                    invoke log_cstr
+                end
+            end
+            ret
+        end
+
+    // log_tui_shutdown(arg0=verbose_cstr, arg1=tui_cstr) — verbose log or single crisp TUI exit line
+    align 4
+    log_tui_shutdown:
+        do
+            let vstr @ abi.s0, tstr @ abi.s1, a0 @ abi.arg0, a1 @ abi.arg1, r0 @ abi.ret0
+            frame save abi.lr, abi.s0, abi.s1, align 16
+                vstr := a0
+                tstr := a1
+                invoke btui.is_verbose
+                if r0 ~= 0 then
+                    a0 := vstr
+                    invoke log_cstr
+                else
+                    invoke btui.is_tui
+                    if r0 ~= 0 then
+                        a0 := tstr
+                        invoke log_cstr
+                    end
+                end
+            end
+            ret
+        end
+
     // fail_step(arg0=step_digit_char) -> noreturn (exits PID 1 with nonzero error code!)
     align 4
     fail_step:
@@ -469,16 +534,18 @@ _start:
         let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
         r_a = a0                                // preserve entry_arg (1=M4, 2=M5)
-        addr @a0, msg_boot
-        invoke log_cstr
 
         // If entry_arg == 0 (normal initrd boot, no --ktest flag), run PID 1 overseer!
         if r_a == 0 then
+            addr @a0, msg_boot
+            invoke con_write_verbose
             invoke run_pid1_overseer
             a0 = sc.SYS_PROC_EXIT
             a1 = 0
             invoke usys.u_syscall5
         end
+        addr @a0, msg_boot
+        invoke log_cstr
         // If entry_arg == 2 (--ktest=m5), jump to full M5 + B4 + Console suite!
         if r_a == 2 then
             invoke run_m5_suite
@@ -8659,7 +8726,7 @@ _start:
 
             frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
                 addr @a0, msg_k_online
-                invoke log_cstr
+                invoke con_write_verbose
 
                 t1 = 0
                 addr @t0, k_restarts
@@ -8878,6 +8945,23 @@ _start:
                     mem64[t0] = r0
                 end
 
+                // Boot TUI Stage 4 (PID 1 Overseer) -> GRANTED (62%) & Stage 5 (GeodeFS Storage) -> mounting
+                movi @a0, H_CONSOLE
+                a1 = bt.BOOT_STAGE_OVERSEER
+                a2 = bt.BOOT_ST_OK
+                addr @a3, tui_v_granted
+                addr @a4, tui_d_overseer
+                invoke btui.update_stage
+                movi @a0, H_CONSOLE
+                a1 = 62
+                invoke btui.update_progress
+                movi @a0, H_CONSOLE
+                a1 = bt.BOOT_STAGE_STORAGE
+                a2 = bt.BOOT_ST_ACTIVE
+                addr @a3, tui_v_mounting
+                addr @a4, tui_d_st_probe
+                invoke btui.update_stage
+
                 // Open DEV_KIND_BLK ONCE with flags = 0 (non-exclusive; NEVER auto-format!)
                 // Create unbound escrowed server endpoints (Slot 4=overseer, Slot 5=shell, optional Slot 6=emerald)
                 // and spawn long-lived userspace storage.exe (entry_arg = 0 read-only probe/mount) with Slot 31 handover!
@@ -8898,7 +8982,7 @@ _start:
                     invoke usys.u_syscall5
                     if r1 ~= err.OK then
                         addr @a0, msg_k_gfs_eph
-                        invoke log_cstr
+                        invoke con_write_verbose
                         goto .gfs_boot_done
                     end
                     addr @t0, m5_ends
@@ -8994,7 +9078,7 @@ _start:
                             addr @t0, k_storage_chan_h
                             mem64[t0] = r_b
                             addr @a0, msg_k_gfs_ok
-                            invoke log_cstr
+                            invoke con_write_verbose
 
                             // Boot-from-GFS /System/Services/ (keep k_net_initrd_img_h as immutable recovery fallback!)
                             addr @a0, str_gfs_svc_net
@@ -9009,7 +9093,7 @@ _start:
                                 addr @t0, k_netd_img_h
                                 mem64[t0] = r0
                                 addr @a0, msg_k_svc_net_gfs
-                                invoke log_cstr
+                                invoke con_write_verbose
                             end
                         else
                             a0 = sc.SYS_HANDLE_CLOSE
@@ -9034,7 +9118,7 @@ _start:
                             t1 = 0
                             mem64[t0] = t1
                             addr @a0, msg_k_gfs_eph
-                            invoke log_cstr
+                            invoke con_write_verbose
                         end
                     else
                         a0 = sc.SYS_HANDLE_CLOSE
@@ -9051,13 +9135,31 @@ _start:
                         addr @a0, k_stor_ray_escrow_h
                         invoke overseer_close_h
                         addr @a0, msg_k_gfs_eph
-                        invoke log_cstr
+                        invoke con_write_verbose
                     end
                 else
                     addr @a0, msg_k_gfs_eph
-                    invoke log_cstr
+                    invoke con_write_verbose
                 end
             .gfs_boot_done:
+                // Boot TUI Stage 5 (GeodeFS Storage) completion -> 75%
+                addr @t0, k_storage_chan_h
+                t1 = mem64[t0]
+                movi @a0, H_CONSOLE
+                a1 = bt.BOOT_STAGE_STORAGE
+                if t1 ~= 0 then
+                    a2 = bt.BOOT_ST_OK
+                    addr @a3, tui_v_mounted
+                    addr @a4, tui_d_st_ok
+                else
+                    a2 = bt.BOOT_ST_SKIP
+                    addr @a3, tui_v_ephem
+                    addr @a4, tui_d_st_skip
+                end
+                invoke btui.update_stage
+                movi @a0, H_CONSOLE
+                a1 = 75
+                invoke btui.update_progress
 
                 // Create overseer's single supervision Port & bind storage.exe (key=4) if online!
                 a0 = sc.SYS_PORT_CREATE
@@ -9079,7 +9181,7 @@ _start:
                 invoke overseer_cleanup_cohort
 
                 addr @a0, msg_k_spawn
-                invoke log_cstr
+                invoke con_write_verbose
 
                 // 0a. If network.exe and DEV_KIND_NET are both available, spawn netd with unbound escrowed endpoints!
                 addr @t0, k_netd_img_h
@@ -9088,6 +9190,16 @@ _start:
                 a1 = mem64[t0]
                 if a0 ~= 0 then
                     if a1 ~= 0 then
+                        addr @t0, k_restarts
+                        t1 = mem64[t0]
+                        if t1 == 0 then
+                            movi @a0, H_CONSOLE
+                            a1 = bt.BOOT_STAGE_NETWORK
+                            a2 = bt.BOOT_ST_ACTIVE
+                            addr @a3, tui_v_negot
+                            addr @a4, tui_d_net_act
+                            invoke btui.update_stage
+                        end
                         // Create channel pair 1: (net_a_cli, k_net_escrow_a_h) for agent
                         a0 = sc.SYS_CHAN_CREATE
                         movi @a1, H_ROOT_JOB
@@ -9144,7 +9256,7 @@ _start:
                             a1 = 5
                             invoke overseer_bind_proc
                             addr @a0, msg_k_netd
-                            invoke log_cstr
+                            invoke con_write_verbose
                         else
                             a0 = sc.SYS_HANDLE_CLOSE
                             a1 := r_b
@@ -9160,6 +9272,28 @@ _start:
                     end
                 end
             .netd_done:
+                // Boot TUI Stage 6 (Network Stack) completion -> 88% (initial boot only)
+                addr @t0, k_restarts
+                t1 = mem64[t0]
+                if t1 == 0 then
+                    addr @t0, k_netd_proc_h
+                    t1 = mem64[t0]
+                    movi @a0, H_CONSOLE
+                    a1 = bt.BOOT_STAGE_NETWORK
+                    if t1 ~= 0 then
+                        a2 = bt.BOOT_ST_OK
+                        addr @a3, tui_v_bound
+                        addr @a4, tui_d_net_ok
+                    else
+                        a2 = bt.BOOT_ST_SKIP
+                        addr @a3, tui_v_offline
+                        addr @a4, tui_d_net_skip
+                    end
+                    invoke btui.update_stage
+                    movi @a0, H_CONSOLE
+                    a1 = 88
+                    invoke btui.update_progress
+                end
 
                 // 0b. If agent.exe is cached, spawn isolated agent.exe in its own 16 MiB Job (ZERO console/fs/dev handles!)
                 addr @t0, k_agent_img_h
@@ -9313,7 +9447,7 @@ _start:
                         a1 = 6
                         invoke overseer_bind_proc
                         addr @a0, msg_k_agent
-                        invoke log_cstr
+                        invoke con_write_verbose
                     else
                         a0 = sc.SYS_HANDLE_CLOSE
                         a1 := r_b
@@ -9344,6 +9478,16 @@ _start:
                     addr @t0, k_disp_dev_h
                     t1 = mem64[t0]
                     if t1 ~= 0 then
+                        addr @t0, k_restarts
+                        t1 = mem64[t0]
+                        if t1 == 0 then
+                            movi @a0, H_CONSOLE
+                            a1 = bt.BOOT_STAGE_DESKTOP
+                            a2 = bt.BOOT_ST_ACTIVE
+                            addr @a3, tui_v_launch
+                            addr @a4, tui_d_desk_act
+                            invoke btui.update_stage
+                        end
                         a0 = sc.SYS_STREAM_CREATE
                         movi @a1, H_ROOT_JOB
                         movi @a2, 65536
@@ -9588,7 +9732,7 @@ _start:
                             a1 = 7
                             invoke overseer_bind_proc
                             addr @a0, msg_k_ray
-                            invoke log_cstr
+                            invoke con_write_verbose
                         else
                             a0 = sc.SYS_HANDLE_CLOSE
                             a1 := r_b
@@ -9610,6 +9754,30 @@ _start:
                     end
                 end
             .ray_done:
+                // Boot TUI Stage 7 (Emerald Desktop) completion -> 100% & restore cursor cleanly!
+                addr @t0, k_restarts
+                t1 = mem64[t0]
+                if t1 == 0 then
+                    addr @t0, k_ray_proc_h
+                    t1 = mem64[t0]
+                    movi @a0, H_CONSOLE
+                    a1 = bt.BOOT_STAGE_DESKTOP
+                    if t1 ~= 0 then
+                        a2 = bt.BOOT_ST_OK
+                        addr @a3, tui_v_ready
+                        addr @a4, tui_d_desk_ok
+                    else
+                        a2 = bt.BOOT_ST_SKIP
+                        addr @a3, tui_v_headless
+                        addr @a4, tui_d_desk_skp
+                    end
+                    invoke btui.update_stage
+                    movi @a0, H_CONSOLE
+                    a1 = 100
+                    invoke btui.update_progress
+                    movi @a0, H_CONSOLE
+                    invoke btui.finish
+                end
 
                 // 1. Bounded child Job for shell.exe (48 MiB memory quota for 4 panes + Kahlua VM!)
                 a0 = sc.SYS_JOB_CREATE
@@ -9908,7 +10076,8 @@ _start:
                         if r0 ~= 0 then
                             invoke overseer_kill_all_jobs
                             addr @a0, msg_k_poff
-                            invoke log_cstr
+                            addr @a1, msg_tui_poff
+                            invoke log_tui_shutdown
                             goto .sup_exit
                         end
                         addr @a0, k_msg_buf
@@ -9918,7 +10087,8 @@ _start:
                         if r0 ~= 0 then
                             invoke overseer_kill_all_jobs
                             addr @a0, msg_k_reboot
-                            invoke log_cstr
+                            addr @a1, msg_tui_reboot
+                            invoke log_tui_shutdown
                             a0 = sc.SYS_POWER_CONTROL
                             a1 = sc.POWER_OP_REBOOT
                             a2 = 0
@@ -10307,7 +10477,8 @@ _start:
                     if r0 ~= 0 then
                         invoke overseer_kill_all_jobs
                         addr @a0, msg_k_poff
-                        invoke log_cstr
+                        addr @a1, msg_tui_poff
+                        invoke log_tui_shutdown
                         goto .sup_exit
                     end
 
@@ -10319,7 +10490,8 @@ _start:
                     if r0 ~= 0 then
                         invoke overseer_kill_all_jobs
                         addr @a0, msg_k_reboot
-                        invoke log_cstr
+                        addr @a1, msg_tui_reboot
+                        invoke log_tui_shutdown
                         a0 = sc.SYS_POWER_CONTROL
                         a1 = sc.POWER_OP_REBOOT
                         a2 = 0
@@ -10385,7 +10557,8 @@ _start:
                         t1:32 = mem32[t0 + tt.FaultRecord.exit_status]
                         if t1:32 == 0 then
                             addr @a0, msg_k_clean
-                            invoke log_cstr
+                            addr @a1, msg_tui_poff
+                            invoke log_tui_shutdown
                             goto .sup_exit
                         end
                     end
@@ -10444,5 +10617,6 @@ emit mem.text
 emit str.text
 emit grd1.text
 emit usys.text
+emit btui.text
 emit storage.text
 end

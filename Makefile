@@ -342,10 +342,10 @@ user/tools/pack/cli/cli_core.asm: user/tools/pack/cli/cli_core.hydro user/tools/
 user/tools/pack/tests/test_core.asm: user/tools/pack/tests/test_core.hydro user/tools/pack/core/grd1.hydro user/tools/pack/core/app_bundle.hydro user/tools/pack/core/gex_bridge.asm exe/exe.asm exe/abi/exe.asm user/tools/pack/cli/cli_core.hydro user/tools/pack/cli/host_io.asm $(wildcard user/vex/*.asm) $(wildcard user/lib/gfx/*.asm) $(wildcard user/lib/milotic/*.hydro)
 	$(HYDRO) compile -t portable -I . -I $(SAPPHIRE_ROOT) $< -o $@
 
-$(OVERSEER_X64): user/overseer/overseer.asm user/lib/grd1.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) | $(BUILD_DIR)
+$(OVERSEER_X64): user/overseer/overseer.asm user/lib/boot_tui.asm user/lib/grd1.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) | $(BUILD_DIR)
 	$(BUILD_USER_X64)
 
-$(OVERSEER_ARM64): user/overseer/overseer.asm user/lib/grd1.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) | $(BUILD_DIR)
+$(OVERSEER_ARM64): user/overseer/overseer.asm user/lib/boot_tui.asm user/lib/grd1.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) | $(BUILD_DIR)
 	$(BUILD_USER_ARM64)
 
 $(M4CHK_X64): user/tests/m4_check.asm user/lib/system_calls.asm $(wildcard src/l0_abi/*.asm) | $(BUILD_DIR)
