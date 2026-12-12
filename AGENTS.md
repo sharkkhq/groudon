@@ -12,6 +12,9 @@ Ruby is a from-scratch, bare-metal OS written in **Kyogre assembly** and **Hydro
 - No POSIX emulation (`fork()`, ambient root, POSIX signals, PTY/termios, `ioctl` sprawl).
 - No systemd-style catch-all daemons, INI unit matrices, D-Bus, Fontconfig crawls, or XML/HTML tag-soup engines.
 - No C-style coding, no duplicated logic, and no naming surprises.
+- **Abstract Genuinely Useful Tools — Power Should Be an Always-Present Option, Not a Ritual:**
+  - When a capability solves a real cross-cutting problem (adaptive anchored placement, linear-light shadows, vector rasterization, hardware wire codecs), factor it into **one reusable engine** shared across every primitive that benefits — never hand-roll ad-hoc copies per widget or per service.
+  - Every everyday call must work cleanly with **sensible, zero-ceremony defaults**, while exposing full declarative power through **one consistent optional contract** across related APIs (learn it once, use it everywhere — e.g., the same optional `anchor` / `placement` / `fallback_placements` / `offset` / `flip` / `shift` / `padding` vocabulary across menus, tooltips, popovers, toasts, and dialogs).
 - **Real-Hardware & Security-First Mandate:** All current and future development across the kernel, bootloaders, and userspace *must* be engineered with **real bare-metal hardware** and **adversarial security** in mind:
   - Always probe real hardware and firmware tables (ACPI `MADT`/`MCFG`/`HPET`/`FADT`/`SPCR`, bounds-checked FDT, PCIe ECAM, CPUID/`ID_AA64*` feature registers, `CTR_EL0`, UEFI GOP/GetTime) — **never** rely on hardcoded QEMU addresses, fixed dev RAM sizes, test values, or emulator-only shortcuts.
   - Design for >4 GiB RAM with MMIO/PCI holes, real multi-CPU SMP topologies, non-coherent DMA cache maintenance, real interrupt controllers (IOAPIC/MSI-X/x2APIC/GICv3 SPI/GICv2), and real silicon quirks.
@@ -93,7 +96,7 @@ Write **idiomatic Kyogre assembly** and **idiomatic Hydro** — never translate 
   - Multiple Kahlua apps share only the immutable, sealed read-only executable `VmObj` of `milotic.exe` (sharing code pages without sharing failure domains, memory, or capability tables). A crash, OOM, or fuel exhaustion in one `.app` can never affect any other `.app`.
 - **Strict Least-Privilege Capabilities:**
   - Every graphical `.app` starts with **only** Slot 3 (`H_APP_WINDOW`), Slot 4 (`H_APP_FONTS` RO), Slot 5 (`H_APP_ICONS` RO), and Slot 6 (`H_APP_BUNDLE` RO).
-  - Any extra capability (`console_stream`, `storage_folder`, `shell_control`, `system_settings`) must be declared in `app.toml` and explicitly granted by policy.
+  - Any extra capability (`console_stream`, `storage_folder`, `shell_control`, `system_settings`, `system_telemetry`) must be declared in `app.toml` and explicitly granted by policy.
 - **Finite UIML + Scoped CSS Scope (Anti-Browser-Creep Gate):**
   - **UIML** and **CSS** are strictly bounded by the finite grammar, tag table, selector syntax, property allowlist, and refusal ledger frozen in `docs/spec/15-milotic-uiml-and-css.md`. Adding any new tag, selector, or CSS property requires an explicit spec amendment and justification against the refusal ledger.
 - **Visual & Interaction Standard:**
