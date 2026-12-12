@@ -13,7 +13,7 @@ import "user/lib/system_calls.asm" as usys
 import "user/lib/helpers.asm" as uuser
 import "user/lib/console.asm" as ucon
 import "user/lib/console_messages.asm" as pcon
-import "kahlua/kahlua_lib.asm" as klua
+import "kahlua/lib.asm" as klua
 
 if_arch x86
     bits 64

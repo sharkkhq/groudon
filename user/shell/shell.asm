@@ -29,8 +29,8 @@ import "std/tui/vt.asm" as vt
 import "std/tui/ansi.asm" as ansi
 import "user/shell/panes_core.asm" as mux
 import "user/shell/files.asm" as gfs
-import "kahlua/kahlua_lib.asm" as klua
-import "kahlua/kahlua_core.asm" as kcore
+import "kahlua/lib.asm" as klua
+import "kahlua/core.asm" as kcore
 
 export _start
 

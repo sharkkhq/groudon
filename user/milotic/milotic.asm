@@ -50,8 +50,8 @@ import "user/lib/milotic/css.asm" as mcss
 import "user/lib/milotic/layout.asm" as mlay
 import "user/lib/milotic/render.asm" as mren
 import "user/lib/milotic/milotic.asm" as milotic
-import "kahlua/kahlua_lib.asm" as klua
-import "kahlua/kahlua_vm.asm" as kvm
+import "kahlua/lib.asm" as klua
+import "kahlua/vm.asm" as kvm
 import "user/milotic/runner_core.asm" as rcore
 
 export _start

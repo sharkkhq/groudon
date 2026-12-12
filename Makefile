@@ -189,7 +189,7 @@ AAVMF_VARS       ?= $(_AAVMF_VARS_DEFAULT)
 
 export SAPPHIRE KYOGRE HYDRO HOST_ABI OVMF_CODE OVMF_VARS AAVMF_CODE AAVMF_VARS QEMU_X64 QEMU_ARM64
 
-KAHLUA_SENTINEL  := user/kahlua/kahlua/kahlua_lib.asm
+KAHLUA_SENTINEL  := user/kahlua/kahlua/lib.asm
 
 .PHONY: all doctor check-toolchain update-status kernel direct uefi user initrd check lint wx run run-gui fonts icons test-gfx test-font test-glyf test-gimg test-pack test-gcheck test-signer test-drivers test-baremetal-drivers test-igb test-r8169 test-xhci-usb test-disp-intel test-fullstack-driver-swap test-iommu test-live-update test-vex test-phase1 test-milotic test-porygon test-emerald test-console test-kahlua test-ai test-network test-live-llm test-gfs test-gfs-unit test-gfs-exec test-tls test-panes test-reclaim test-hw-stress test-sec test-update-kernel test-k3 test-k4-baremetal test-m0 test-m0-neg test-m1 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 clean
 

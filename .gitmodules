@@ -1,6 +1,7 @@
 [submodule "user/kahlua"]
 	path = user/kahlua
 	url = https://github.com/sharkkhq/kahlua.git
+	branch = main
 [submodule "user/lib/gfx"]
 	path = user/lib/gfx
 	url = https://github.com/sharkkhq/gfx.git
