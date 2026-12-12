@@ -344,6 +344,8 @@ region rodata, alloc, align=16
     str_ui_set_interval:      byte "ui_set_interval"
     str_ui_sys_telemetry:     byte "ui_sys_telemetry"
     str_ui_proc_list:         byte "ui_proc_list"
+    str_ui_show_popover:      byte "ui_show_popover"
+    str_ui_hide_popover:      byte "ui_hide_popover"
     str_wp_day:               byte "default:day"
     str_wp_night:             byte "default:night"
     str_wp_solid:             byte "default:solid"
@@ -2411,6 +2413,18 @@ region text, exec, align=16
                 a2 = 12
                 a3 = rcore.NAT_UI_PROC_LIST
                 invoke kvm.kahlua_vm_register_native
+
+                addr @a0, kahlua_vm
+                addr @a1, str_ui_show_popover
+                a2 = 15
+                a3 = rcore.NAT_UI_SHOW_POPOVER
+                invoke kvm.kahlua_vm_register_native
+
+                addr @a0, kahlua_vm
+                addr @a1, str_ui_hide_popover
+                a2 = 15
+                a3 = rcore.NAT_UI_HIDE_POPOVER
+                invoke kvm.kahlua_vm_register_native
             end
             ret
         end
@@ -2474,11 +2488,11 @@ region text, exec, align=16
             ret
         end
 
-    // arm_toast_timer_if_needed() — cancels prior toast timer & arms 3s one-shot Port timer
+    // arm_toast_timer_if_needed() — cancels prior toast timer & arms one-shot Port timer for RunnerState.toast_duration_ms (0 = sticky)
     align 4
     arm_toast_timer_if_needed:
         do
-            let deadline @ abi.s0
+            let deadline @ abi.s0, ms_val @ abi.s1
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
@@ -2490,7 +2504,7 @@ region text, exec, align=16
             t1 = 0
             mem32[t0 + rcore.RunnerState.toast_arm_timer] = t1:32
 
-            frame save abi.lr, abi.s0, align 16
+            frame save abi.lr, abi.s0, abi.s1, align 16
                 addr @t0, rstate
                 a2 = mem64[t0 + RuntimeState.toast_timer_id]
                 if a2 ~= 0 then
@@ -2504,22 +2518,27 @@ region text, exec, align=16
                     invoke usys.u_syscall5
                 end
 
-                invoke usys.u_clock_monotonic
-                deadline := r0
-                movi @t0, TOAST_TIMEOUT_NS
-                deadline += t0
+                addr @t0, runner
+                ms_val:32 = mem32[t0 + rcore.RunnerState.toast_duration_ms]
+                if ms_val:32 ~= 0 then
+                    invoke usys.u_clock_monotonic
+                    deadline := r0
+                    movi @t0, 1000000
+                    ms_val *= t0
+                    deadline += ms_val
 
-                a0 = sc.SYS_PORT_TIMER
-                addr @t0, rstate
-                a1 = mem64[t0 + RuntimeState.port_h]
-                a2 := deadline
-                a3 = KEY_TOAST_TIMER
-                a4 = 0
-                a5 = 0
-                invoke usys.u_syscall5
-                if r1 == err.OK then
+                    a0 = sc.SYS_PORT_TIMER
                     addr @t0, rstate
-                    mem64[t0 + RuntimeState.toast_timer_id] = r0
+                    a1 = mem64[t0 + RuntimeState.port_h]
+                    a2 := deadline
+                    a3 = KEY_TOAST_TIMER
+                    a4 = 0
+                    a5 = 0
+                    invoke usys.u_syscall5
+                    if r1 == err.OK then
+                        addr @t0, rstate
+                        mem64[t0 + RuntimeState.toast_timer_id] = r0
+                    end
                 end
             end
             ret
