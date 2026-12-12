@@ -3,7 +3,7 @@
 //
 // Namespace-local plain-English API (`import "user/lib/emerald/runtime.asm" as rt`):
 //   Callers emitting `rt.text` must also emit `mem.text`, `usys.text`, and `window.text`.
-//   rt.SurfacePool (struct, 104 B)
+//   rt.SurfacePool (struct, 368 B)
 //   rt.AnimTimer (struct, 24 B)
 //   rt.free_vmo(vmo_h, vmo_va, vmo_bytes)
 //   rt.alloc_rw_vmo(size_bytes) -> (va, vmo_h)
@@ -48,7 +48,7 @@ MAX_SURFACE_DIM   = 16384                       // 16384x16384 px overflow ceili
 LOG_CSTR_MAX_LEN  = 4096                        // bounded log_cstr scan limit
 FRAME_WATCHDOG_NS = 100000000                   // 100 ms defensive frame-shown watchdog
 
-// ---- Canonical Double-Buffered RO-VMO Surface Pool State (104 bytes) ----
+// ---- Canonical Double-Buffered RO-VMO Surface Pool State (368 bytes) ----
 struct SurfacePool, layout=c
     vmo_h:            u64                       // +0x00  active backing VmObj handle
     vmo_va:           u64                       // +0x08  mapped RW VA of active 2-slot pool
@@ -68,8 +68,15 @@ struct SurfacePool, layout=c
     old_vmo_gen:      u32                       // +0x58  pool_gen that replaced old_vmo_* (retire once last_present_gen >= old_vmo_gen)
     last_present_gen: u32                       // +0x5C  pool_gen of the most recent MSG_PRESENT
     frame_pending_ns: u64                       // +0x60  monotonic timestamp of most recent MSG_PRESENT (100 ms watchdog)
+    prev_dirty_full:  u32                       // +0x68  1 => next pool_sync_back_slot copies full surface
+    prev_dirty_count: u32                       // +0x6C  0..16 valid DamageRect entries in prev_dirty_rects
+    prev_dirty_rects: proto.DamageRect[16]      // +0x70  previous presented frame's damage rects (256 B)
 end
-assert SurfacePool.SIZE == 104
+assert SurfacePool.SIZE == 368
+assert SurfacePool.ALIGN == 8
+assert SurfacePool.prev_dirty_full == 104
+assert SurfacePool.prev_dirty_count == 108
+assert SurfacePool.prev_dirty_rects == 112
 
 // ---- Canonical One-Shot Port Timer State (24 bytes, align 8) ----
 struct AnimTimer, layout=c
@@ -158,7 +165,7 @@ contract pool_sync_back_slot
     inputs    abi.arg0
     outputs   abi.ret0, abi.ret1
     clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-    stack_max 64
+    stack_max 192
     stack_net 0
 end
 
@@ -679,8 +686,10 @@ region text, align=16
                 mem32[pool + SurfacePool.cur_slot] = t1:32
                 mem32[pool + SurfacePool.frame_pending] = t1:32
                 mem64[pool + SurfacePool.frame_pending_ns] = t1
+                mem32[pool + SurfacePool.prev_dirty_count] = t1:32
                 t1 = 1
                 mem32[pool + SurfacePool.fresh_pool] = t1:32
+                mem32[pool + SurfacePool.prev_dirty_full] = t1:32
                 r0 = 1
             .done:
             end
@@ -800,15 +809,16 @@ region text, align=16
         end
 
     // pool_sync_back_slot(pool_ptr) -> (ret0=slot_idx, ret1=slot_va)
-    // For partial/incremental repaints: copies active front slot (read-only) into the opposite
-    // back slot via mem.copy and returns (back_slot, back_va). Does NOT mutate cur_slot.
+    // For partial/incremental repaints: synchronizes the opposite back slot from the active front
+    // slot using previous frame's DamageRect[1..16] (or full surface if prev_dirty_full != 0),
+    // returning (back_slot, back_va). Purely non-destructive: NEVER mutates cur_slot or prev_dirty_*.
     // If fresh_pool != 0, returns (0, vmo_va) without copying.
     // Returns (0, 0) if pool_ptr is null or unallocated.
     align 4
     pool_sync_back_slot:
         do
-            let back @ abi.s0, dst_va @ abi.s1
-            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3
+            let pool @ abi.s0, back @ abi.s1, src_va @ abi.s2, dst_va @ abi.s3, nw @ abi.s4, nh @ abi.s5
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
             if a0 == 0 then
                 r0 = 0
@@ -828,21 +838,119 @@ region text, align=16
                 r0 = 0
                 ret
             end
-            frame save abi.lr, abi.s0, abi.s1, align 16
-                t1 = mem64[t0 + SurfacePool.slot_stride]
-                a3:32 = mem32[t0 + SurfacePool.cur_slot]
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, locals(rect_i: u64, rect_n: u64, row_b: u64, y_cur: u64, y_end: u64, copy_b: u64, r_src: u64, r_dst: u64), align 16
+                pool := t0
+                t1 = mem64[pool + SurfacePool.slot_stride]
+                a3:32 = mem32[pool + SurfacePool.cur_slot]
                 a3 &= 1
                 back := a3
                 back ^= 1
+                src_va := a1
                 dst_va := a1
                 if a3 ~= 0 then
-                    a1 += t1
+                    src_va += t1
                 else
                     dst_va += t1
                 end
-                // Copy min(native_h * (native_w * 4), slot_stride) bytes from src (a1) -> dst (dst_va)
-                a2:32 = mem32[t0 + SurfacePool.native_w]
-                a3:32 = mem32[t0 + SurfacePool.native_h]
+                nw:32 = mem32[pool + SurfacePool.native_w]
+                nh:32 = mem32[pool + SurfacePool.native_h]
+
+                // Incremental sync when 1..16 prev_dirty_rects are valid and prev_dirty_full == 0
+                a0:32 = mem32[pool + SurfacePool.prev_dirty_full]
+                a1:32 = mem32[pool + SurfacePool.prev_dirty_count]
+                if a0:32 == 0 then
+                    if a1:32 >=u 1 then
+                        if a1:32 <=u proto.MAX_DAMAGE_RECTS then
+                            if nw ~= 0 then
+                                if nh ~= 0 then
+                                    movi @a2, MAX_SURFACE_DIM
+                                    if nw <=u a2 then
+                                        if nh <=u a2 then
+                                            a2 := nw
+                                            a2 <<= 2
+                                            mem64[stack + frame.row_b] = a2
+                                            a3 := a2
+                                            a3 *= nh
+                                            if a3 <=u t1 then
+                                                mem64[stack + frame.rect_n] = a1
+                                                a0 = 0
+                                                mem64[stack + frame.rect_i] = a0
+                                                while a0 <u a1 do
+                                                    a2 := a0
+                                                    a2 <<= 4
+                                                    a2 += pool
+                                                    a2 += SurfacePool.prev_dirty_rects
+                                                    a3:32 = mem32[a2 + proto.DamageRect.x]
+                                                    a4:32 = mem32[a2 + proto.DamageRect.y]
+                                                    a5:32 = mem32[a2 + proto.DamageRect.width]
+                                                    t0:32 = mem32[a2 + proto.DamageRect.height]
+                                                    if a3 <u nw then
+                                                        if a4 <u nh then
+                                                            if a5 ~= 0 then
+                                                                if t0 ~= 0 then
+                                                                    a5 += a3
+                                                                    if a5 >u nw then
+                                                                        a5 := nw
+                                                                    end
+                                                                    t0 += a4
+                                                                    if t0 >u nh then
+                                                                        t0 := nh
+                                                                    end
+                                                                    a5 -= a3
+                                                                    a5 <<= 2
+                                                                    mem64[stack + frame.copy_b] = a5
+                                                                    mem64[stack + frame.y_cur] = a4
+                                                                    mem64[stack + frame.y_end] = t0
+                                                                    t1 := a4
+                                                                    t1 *= nw
+                                                                    t1 += a3
+                                                                    t1 <<= 2
+                                                                    a0 := src_va
+                                                                    a0 += t1
+                                                                    mem64[stack + frame.r_src] = a0
+                                                                    a0 := dst_va
+                                                                    a0 += t1
+                                                                    mem64[stack + frame.r_dst] = a0
+                                                                    while a4 <u t0 do
+                                                                        a0 = mem64[stack + frame.r_dst]
+                                                                        a1 = mem64[stack + frame.r_src]
+                                                                        a2 = mem64[stack + frame.copy_b]
+                                                                        invoke mem.copy
+                                                                        t1 = mem64[stack + frame.row_b]
+                                                                        a0 = mem64[stack + frame.r_dst]
+                                                                        a0 += t1
+                                                                        mem64[stack + frame.r_dst] = a0
+                                                                        a1 = mem64[stack + frame.r_src]
+                                                                        a1 += t1
+                                                                        mem64[stack + frame.r_src] = a1
+                                                                        a4 = mem64[stack + frame.y_cur]
+                                                                        a4 += 1
+                                                                        mem64[stack + frame.y_cur] = a4
+                                                                        t0 = mem64[stack + frame.y_end]
+                                                                    end
+                                                                end
+                                                            end
+                                                        end
+                                                    end
+                                                    a0 = mem64[stack + frame.rect_i]
+                                                    a0 += 1
+                                                    mem64[stack + frame.rect_i] = a0
+                                                    a1 = mem64[stack + frame.rect_n]
+                                                end
+                                                goto .done
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+
+                // Full-surface fallback: copy min(native_h * (native_w * 4), slot_stride) bytes
+                t1 = mem64[pool + SurfacePool.slot_stride]
+                a2 := nw
+                a3 := nh
                 if a2 == 0 then
                     a2 = 0
                 elseif a3 == 0 then
@@ -863,8 +971,10 @@ region text, align=16
                 end
                 if a2 ~= 0 then
                     a0 := dst_va
+                    a1 := src_va
                     invoke mem.copy
                 end
+            .done:
                 r0:32 := back:32
                 r1 := dst_va
             end
@@ -873,6 +983,7 @@ region text, align=16
 
     // pool_mark_presented(pool_ptr, slot_idx, now_ns)
     // Records a completed MSG_PRESENT for slot_idx at monotonic timestamp now_ns.
+    // Defaults prev_dirty_full = 1, prev_dirty_count = 0 so direct legacy callers stay safe.
     align 4
     pool_mark_presented:
         do
@@ -886,8 +997,10 @@ region text, align=16
             mem32[a0 + SurfacePool.cur_slot] = t0:32
             t0 = 0
             mem32[a0 + SurfacePool.fresh_pool] = t0:32
+            mem32[a0 + SurfacePool.prev_dirty_count] = t0:32
             t0 = 1
             mem32[a0 + SurfacePool.frame_pending] = t0:32
+            mem32[a0 + SurfacePool.prev_dirty_full] = t0:32
             mem64[a0 + SurfacePool.frame_pending_ns] = a2
             t0:32 = mem32[a0 + SurfacePool.pool_gen]
             mem32[a0 + SurfacePool.last_present_gen] = t0:32
@@ -924,11 +1037,12 @@ region text, align=16
 
     // pool_present(pool_ptr, win_ch, slot_idx, config_serial, dmg_ptr, dmg_cnt) -> status
     // Forces full-frame present (dmg_cnt=0) when fresh_pool != 0, increments frame_seq,
-    // invokes window.present_damage, and commits frame_seq + pool_mark_presented ONLY on err.OK.
+    // invokes window.present_damage, and commits frame_seq + pool_mark_presented + prev_dirty_*
+    // ONLY on err.OK. On failure, marks prev_dirty_full = 1 without flipping cur_slot.
     align 4
     pool_present:
         do
-            let pool_r @ abi.s0, slot_r @ abi.s1, seq_r @ abi.s2, st_r @ abi.s3
+            let pool_r @ abi.s0, slot_r @ abi.s1, seq_r @ abi.s2, st_r @ abi.s3, dptr_r @ abi.s4, dcnt_r @ abi.s5
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
             let r0 @ abi.ret0, t0 @ abi.t0
 
@@ -941,14 +1055,17 @@ region text, align=16
                 ret
             end
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, abi.s5, align 16
                 pool_r := a0
                 slot_r:32 := a2:32
+                dptr_r := a4
+                dcnt_r:32 := a5:32
                 seq_r:32 = mem32[pool_r + SurfacePool.frame_seq]
                 seq_r += 1
 
                 t0:32 = mem32[pool_r + SurfacePool.fresh_pool]
                 if t0:32 ~= 0 then
+                    dcnt_r = 0
                     a5 = 0
                 end
 
@@ -965,6 +1082,28 @@ region text, align=16
                     a0 := pool_r
                     a1:32 := slot_r:32
                     invoke pool_mark_presented
+                    // Record incremental prev_dirty_rects ONLY when 1..16 valid rects were presented
+                    if dcnt_r >=u 1 then
+                        if dcnt_r <=u proto.MAX_DAMAGE_RECTS then
+                            if dptr_r ~= 0 then
+                                t0 = 0
+                                mem32[pool_r + SurfacePool.prev_dirty_full] = t0:32
+                                mem32[pool_r + SurfacePool.prev_dirty_count] = dcnt_r:32
+                                a0 := pool_r
+                                a0 += SurfacePool.prev_dirty_rects
+                                a1 := dptr_r
+                                a2 := dcnt_r
+                                a2 <<= 4
+                                invoke mem.copy
+                            end
+                        end
+                    end
+                else
+                    // Back slot may have un-presented mutations; force full sync on next repaint
+                    t0 = 1
+                    mem32[pool_r + SurfacePool.prev_dirty_full] = t0:32
+                    t0 = 0
+                    mem32[pool_r + SurfacePool.prev_dirty_count] = t0:32
                 end
                 r0 := st_r
             end

@@ -5749,6 +5749,625 @@ test_motion_suite:
     ret
 
 // ============================================================================
+// Suite 15: Milestone 6A (Core Correctness, @accent-strong, O(subtree) Scroll & Motion Dedup)
+// ============================================================================
+
+test_m6a_suite:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 128
+
+    // Setup fresh tree + system.css + css_m6a
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + node_arena]
+    mov edx, NODE_CAP
+    lea rcx, [rip + str_arena]
+    mov r8d, STR_CAP
+    call mtypes.tree_init
+
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + rule_arena]
+    mov edx, RULE_CAP
+    lea rcx, [rip + decl_arena]
+    mov r8d, DECL_CAP
+    call mtypes.stylesheet_init
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + track_arena]
+    mov edx, TRACK_CAP
+    call mtypes.stylesheet_set_tracks
+
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + css_file_buf]
+    mov rdx, qword [rip + css_file_len]
+    lea rcx, [rip + diag_buf]
+    call mcss.parse
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + ui_sheet]
+    lea rsi, [rip + css_m6a]
+    mov rdx, css_m6a_end - css_m6a
+    lea rcx, [rip + diag_buf]
+    call mcss.parse
+    test eax, eax
+    jnz .fail
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + uiml_m6a]
+    mov rdx, uiml_m6a_end - uiml_m6a
+    lea rcx, [rip + diag_buf]
+    call muiml.parse
+    test eax, eax
+    jnz .fail
+
+    // ---- 15.1: @accent-strong in Light (SHADE_700) & Dark (SHADE_300), opaque ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 151
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 1
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_BLUE
+    call mcss.resolve_tree
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_strong]
+    mov edx, 10
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax                   // r12d = #m6a-strong
+
+    // Expected Light Blue SHADE_700
+    mov edi, color.ACCENT_BLUE
+    mov esi, color.SHADE_700
+    call color.accent_shade
+    mov r13d, eax
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    cmp dword [rcx + rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color0], r13d
+    jne .fail
+    mov eax, r13d
+    shr eax, 24
+    cmp eax, 255                    // opaque
+    jne .fail
+
+    // Dark Blue SHADE_300
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 2
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_DARK
+    mov ecx, color.ACCENT_BLUE
+    call mcss.resolve_tree
+
+    mov edi, color.ACCENT_BLUE
+    mov esi, color.SHADE_300
+    call color.accent_shade
+    mov r13d, eax
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    cmp dword [rcx + rax + mtypes.Node.style + mtypes.ComputedStyle.bg_color0], r13d
+    jne .fail
+
+    // Restore Light + Blue & compute initial layout (600x400, 1.0x)
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_BLUE
+    call mcss.resolve_tree
+    lea rdi, [rip + ui_tree]
+    mov esi, 600
+    mov edx, 400
+    mov ecx, 65536
+    lea r8, [rip + font_svc]
+    call mlay.compute
+    mov byte [rip + ui_tree + mtypes.Tree.need_resolve], 0
+    mov dword [rip + ui_tree + mtypes.Tree.need_relayout], 0
+
+    // ---- 15.2: on_scroll_wheel Parent Bubbling, Modal Blocking & Tooltip Dismissal ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 152
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 1
+    lea rdi, [rip + ui_tree]
+    mov esi, 1
+    call milotic.set_reduce_motion
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_outer_sv]
+    mov edx, 12
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax                   // r12d = #m6a-outer-sv
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_inner_lbl]
+    mov edx, 13
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r13d, eax                   // r13d = #m6a-inner-lbl
+
+    // Hover #m6a-inner-lbl -> tooltip active (reduce_motion=1 -> immediate)
+    imul rax, r13, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    mov r14d, dword [rcx + rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add r14d, 4
+    mov r15d, dword [rcx + rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add r15d, 4
+
+    lea rdi, [rip + ui_tree]
+    mov esi, r14d
+    mov edx, r15d
+    call milotic.on_pointer_move
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], r13d
+    jne .fail
+
+    // 15.7 (inline while tooltip is hovered): set_tooltip live invalidation & empty dismiss
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 2
+    mov dword [rip + ui_tree + mtypes.Tree.dirty_full], 0
+    lea rdi, [rip + ui_tree]
+    mov esi, r13d
+    lea rdx, [rip + s_m6a_tip_new]
+    mov ecx, 7
+    call mtypes.set_tooltip
+    test eax, eax
+    jnz .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.dirty_full], 1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], r13d
+    jne .fail
+
+    // Empty tooltip text dismisses live tooltip immediately
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 3
+    lea rdi, [rip + ui_tree]
+    mov esi, r13d
+    lea rdx, [rip + s_m6a_tip_new]
+    xor ecx, ecx
+    call mtypes.set_tooltip
+    test eax, eax
+    jnz .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], -1
+    jne .fail
+
+    // Restore tooltip text & re-hover so we verify scroll dismisses tooltip!
+    lea rdi, [rip + ui_tree]
+    mov esi, r13d
+    lea rdx, [rip + s_m6a_tip_new]
+    mov ecx, 7
+    call mtypes.set_tooltip
+    lea rdi, [rip + ui_tree]
+    mov esi, r14d
+    mov edx, r15d
+    call milotic.on_pointer_move
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], r13d
+    jne .fail
+
+    // Scroll wheel over non-scrollable #m6a-inner-sv -> bubbles to #m6a-outer-sv & dismisses tooltip!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 4
+    lea rdi, [rip + ui_tree]
+    mov esi, r14d
+    mov edx, r15d
+    mov ecx, 120
+    call milotic.on_scroll_wheel
+    cmp eax, 1
+    jne .fail
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    cmp dword [rcx + rax + mtypes.Node.scroll_y], 48
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_node_id], -1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.tooltip_pending_id], -1
+    jne .fail
+
+    // Modal Dialog blocks on_scroll_wheel!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 5
+    lea rax, [rip + s_m6a_dlg_t]
+    mov qword [rsp + mtypes.DialogSpec.title_ptr], rax
+    mov qword [rsp + mtypes.DialogSpec.title_len], 5
+    mov qword [rsp + mtypes.DialogSpec.body_ptr], rax
+    mov qword [rsp + mtypes.DialogSpec.body_len], 5
+    mov qword [rsp + mtypes.DialogSpec.icon_ptr], 0
+    mov qword [rsp + mtypes.DialogSpec.icon_len], 0
+    mov qword [rsp + mtypes.DialogSpec.cancel_ptr], 0
+    mov qword [rsp + mtypes.DialogSpec.cancel_len], 0
+    mov qword [rsp + mtypes.DialogSpec.confirm_ptr], 0
+    mov qword [rsp + mtypes.DialogSpec.confirm_len], 0
+    mov qword [rsp + mtypes.DialogSpec.cb_ptr], 0
+    mov qword [rsp + mtypes.DialogSpec.cb_len], 0
+    mov dword [rsp + mtypes.DialogSpec.destructive], 0
+    lea rdi, [rip + ui_tree]
+    mov rsi, rsp
+    call milotic.dialog_show
+    lea rdi, [rip + ui_tree]
+    mov esi, r14d
+    mov edx, r15d
+    mov ecx, 120
+    call milotic.on_scroll_wheel
+    test eax, eax
+    jnz .fail
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    cmp dword [rcx + rax + mtypes.Node.scroll_y], 48
+    jne .fail
+    lea rdi, [rip + ui_tree]
+    call milotic.dialog_dismiss
+
+    // ---- 15.3: clear_children Preserves Parent ScrollView Offset + Shrink Re-Clamp ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 153
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 1
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_list]
+    mov edx, 8
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r14d, eax                   // r14d = #m6a-list (child of #m6a-outer-sv)
+
+    lea rdi, [rip + ui_tree]
+    mov esi, r14d
+    call mtypes.clear_children
+    // Parent #m6a-outer-sv MUST keep scroll_y == 48 (not yanked to 0!)
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    cmp dword [rcx + rax + mtypes.Node.scroll_y], 48
+    jne .fail
+
+    // Seed an active ScrollAnim on #m6a-outer-sv, then relayout with empty #m6a-list -> re-clamps to 0!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 2
+    mov dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.node_id], r12d
+    mov dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.pos_q8], 48 * 256
+    mov dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.target_q8], 96 * 256
+    mov dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.max_q8], 200 * 256
+    mov dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.active], 1
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_BLUE
+    call mcss.resolve_tree
+    lea rdi, [rip + ui_tree]
+    mov esi, 600
+    mov edx, 400
+    mov ecx, 65536
+    lea r8, [rip + font_svc]
+    call mlay.compute
+
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    cmp dword [rcx + rax + mtypes.Node.scroll_y], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.max_q8], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.pos_q8], 0
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.scroll_anims + mtypes.ScrollAnim.scroller + motion.SmoothScroller.active], 0
+    jne .fail
+
+    // ---- 15.4: O(subtree) shift_scroll_subtree Parity at 1.25x and 1.5x Retina (with Stack) ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 154
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 1
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_sv2]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax                   // r12d = #m6a-sv2
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_item1]
+    mov edx, 9
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r13d, eax                   // r13d = #m6a-item1 (in active stack page)
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_hid]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r14d, eax                   // r14d = #m6a-hid (in inactive stack page)
+
+    // Test at 1.25x (81920) then 1.5x (98304)
+    mov dword [rsp + 0], 81920
+    mov dword [rsp + 4], 98304
+    xor ebx, ebx
+.s154_loop:
+    mov r15d, dword [rsp + rbx * 4]
+    // Reset scroll_y = 0 and do clean full layout
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    mov dword [rcx + rax + mtypes.Node.scroll_y], 0
+    lea rdi, [rip + ui_tree]
+    mov esi, 600
+    mov edx, 400
+    mov ecx, r15d
+    lea r8, [rip + font_svc]
+    call mlay.compute
+    mov byte [rip + ui_tree + mtypes.Tree.need_resolve], 0
+    mov dword [rip + ui_tree + mtypes.Tree.need_relayout], 0
+
+    // Scroll wheel on #m6a-sv2 (fast path: need_relayout stays 0!)
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    mov esi, dword [rcx + rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add esi, 8
+    mov edx, dword [rcx + rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add edx, 8
+    lea rdi, [rip + ui_tree]
+    mov ecx, 120
+    call milotic.on_scroll_wheel
+    cmp eax, 1
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.need_relayout], 0
+    jne .fail
+
+    // Snapshot fast-path box_px for #m6a-item1
+    imul rax, r13, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    mov edx, dword [rcx + rax + mtypes.Node.box_px + mtypes.Rect.x]
+    mov dword [rsp + 16], edx
+    mov edx, dword [rcx + rax + mtypes.Node.box_px + mtypes.Rect.y]
+    mov dword [rsp + 20], edx
+    mov edx, dword [rcx + rax + mtypes.Node.box_px + mtypes.Rect.w]
+    mov dword [rsp + 24], edx
+    mov edx, dword [rcx + rax + mtypes.Node.box_px + mtypes.Rect.h]
+    mov dword [rsp + 28], edx
+
+    // Verify inactive Stack child #m6a-hid was NOT shifted (still y == 0, h == 0)
+    imul rax, r14, mtypes.Node.SIZE
+    cmp dword [rcx + rax + mtypes.Node.box_pt + mtypes.Rect.y], 0
+    jne .fail
+    cmp dword [rcx + rax + mtypes.Node.box_pt + mtypes.Rect.h], 0
+    jne .fail
+
+    // Now run full 4-pass layout at the same scroll_y & scale and assert 100% bit-exact box_px!
+    lea rdi, [rip + ui_tree]
+    mov esi, 600
+    mov edx, 400
+    mov ecx, r15d
+    lea r8, [rip + font_svc]
+    call mlay.compute
+
+    imul rax, r13, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    mov edx, dword [rsp + 16]
+    cmp dword [rcx + rax + mtypes.Node.box_px + mtypes.Rect.x], edx
+    jne .fail
+    mov edx, dword [rsp + 20]
+    cmp dword [rcx + rax + mtypes.Node.box_px + mtypes.Rect.y], edx
+    jne .fail
+    mov edx, dword [rsp + 24]
+    cmp dword [rcx + rax + mtypes.Node.box_px + mtypes.Rect.w], edx
+    jne .fail
+    mov edx, dword [rsp + 28]
+    cmp dword [rcx + rax + mtypes.Node.box_px + mtypes.Rect.h], edx
+    jne .fail
+
+    inc ebx
+    cmp ebx, 2
+    jb .s154_loop
+
+    // Restore 1.0x layout for remaining tests
+    lea rdi, [rip + ui_tree]
+    mov esi, 600
+    mov edx, 400
+    mov ecx, 65536
+    lea r8, [rip + font_svc]
+    call mlay.compute
+
+    // ---- 15.5: Keyboard Activation (ListBox Row & Mixed CheckBox) ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 155
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 1
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_row1]
+    mov edx, 8
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax                   // r12d = #m6a-row1
+
+    // Focus #m6a-row1 and press Space (HID 44, utf32 ' ')
+    mov dword [rip + ui_tree + mtypes.Tree.focused_id], r12d
+    lea rdi, [rip + ui_tree]
+    mov esi, 44
+    mov edx, 32
+    xor ecx, ecx
+    mov r8d, 1
+    call milotic.on_key
+    cmp eax, mtypes.EVENT_CHANGE
+    jne .fail
+    cmp dword [rip + ui_tree + mtypes.Tree.last_event + mtypes.UiEvent.value], 1
+    jne .fail
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    test byte [rcx + rax + mtypes.Node.state_flags], mtypes.STATE_CHECKED
+    jz .fail
+
+    // Mixed CheckBox: Space clears WFLAG_MIXED and sets STATE_CHECKED
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 2
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_chk]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r13d, eax                   // r13d = #m6a-chk
+    imul rax, r13, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    or byte [rcx + rax + mtypes.Node.widget_flags], mtypes.WFLAG_MIXED
+    and byte [rcx + rax + mtypes.Node.state_flags], ~mtypes.STATE_CHECKED
+    mov dword [rip + ui_tree + mtypes.Tree.focused_id], r13d
+    lea rdi, [rip + ui_tree]
+    mov esi, 44
+    mov edx, 32
+    xor ecx, ecx
+    mov r8d, 1
+    call milotic.on_key
+    cmp eax, mtypes.EVENT_TOGGLE
+    jne .fail
+    imul rax, r13, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    test byte [rcx + rax + mtypes.Node.widget_flags], mtypes.WFLAG_MIXED
+    jnz .fail
+    test byte [rcx + rax + mtypes.Node.state_flags], mtypes.STATE_CHECKED
+    jz .fail
+
+    // ---- 15.6: Open Popover Blocks SplitPane Divider + Closing Popover Non-Clickable ----
+    mov dword [rip + diag_buf + mtypes.Diagnostic.line], 156
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 1
+    lea rdi, [rip + ui_tree]
+    xor esi, esi
+    call milotic.set_reduce_motion
+    mov ebx, 1000000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_split]
+    mov edx, 9
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax                   // r12d = #m6a-split
+    // Find split divider x (first child right edge) and mid y
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    mov r13d, dword [rcx + rax + mtypes.Node.first_child]
+    imul rdx, r13, mtypes.Node.SIZE
+    mov r14d, dword [rcx + rdx + mtypes.Node.box_pt + mtypes.Rect.x]
+    add r14d, dword [rcx + rdx + mtypes.Node.box_pt + mtypes.Rect.w]  // r14d = divider x
+    mov r15d, dword [rcx + rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add r15d, 16                                                      // r15d = divider y
+
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_pop]
+    mov edx, 7
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r13d, eax                   // r13d = #m6a-pop
+
+    // Open popover directly over the split divider!
+    mov byte [rsp + mtypes.MenuPlaceSpec.anchor_mode], mtypes.ANCHOR_EXPLICIT
+    mov byte [rsp + mtypes.MenuPlaceSpec.placement], mtypes.PLACE_CENTER
+    mov byte [rsp + mtypes.MenuPlaceSpec.opts], 0
+    mov byte [rsp + mtypes.MenuPlaceSpec.fallback_count], 0
+    mov eax, r14d
+    sub eax, 10
+    mov dword [rsp + mtypes.MenuPlaceSpec.anchor_x], eax
+    mov eax, r15d
+    sub eax, 10
+    mov dword [rsp + mtypes.MenuPlaceSpec.anchor_y], eax
+    mov dword [rsp + mtypes.MenuPlaceSpec.anchor_w], 20
+    mov dword [rsp + mtypes.MenuPlaceSpec.anchor_h], 20
+    mov dword [rsp + mtypes.MenuPlaceSpec.offset_skid], 0
+    mov dword [rsp + mtypes.MenuPlaceSpec.offset_dist], 0
+    mov dword [rsp + mtypes.MenuPlaceSpec.padding], 0
+    mov dword [rsp + mtypes.MenuPlaceSpec.min_width], 0
+    mov dword [rsp + mtypes.MenuPlaceSpec.max_width], 0
+    lea rdi, [rip + ui_tree]
+    mov esi, r13d
+    mov edx, -1
+    mov rcx, rsp
+    mov r8d, 1
+    call milotic.popover_show
+    add rbx, 150000000
+    lea rdi, [rip + ui_tree]
+    mov rsi, rbx
+    call milotic.tick_animations
+
+    // Relayout so #m6a-pop & #m6a-pop-btn have valid box_pt
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + ui_sheet]
+    mov edx, color.THEME_LIGHT
+    mov ecx, color.ACCENT_BLUE
+    call mcss.resolve_tree
+    lea rdi, [rip + ui_tree]
+    mov esi, 600
+    mov edx, 400
+    mov ecx, 65536
+    lea r8, [rip + font_svc]
+    call mlay.compute
+
+    // Pointer down at split divider x,y covered by open popover -> MUST NOT start DRAG_SPLIT!
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 2
+    lea rdi, [rip + ui_tree]
+    mov esi, r14d
+    mov edx, r15d
+    mov ecx, 1
+    mov r8d, 1
+    call milotic.on_pointer_button
+    cmp byte [rip + ui_tree + mtypes.Tree.drag_mode], mtypes.DRAG_NONE
+    jne .fail
+    // Release pointer
+    lea rdi, [rip + ui_tree]
+    mov esi, r14d
+    mov edx, r15d
+    mov ecx, 1
+    xor r8d, r8d
+    call milotic.on_pointer_button
+
+    // Dismiss popover -> enters closing fade (closing == 1)
+    mov dword [rip + diag_buf + mtypes.Diagnostic.column], 3
+    lea rdi, [rip + ui_tree]
+    call milotic.popover_dismiss
+    cmp byte [rip + ui_tree + mtypes.Tree.popover + mtypes.OverlayPopover.anim + mtypes.OverlayAnim.closing], 1
+    jne .fail
+
+    // Click & release on #m6a-pop-btn while closing -> MUST NOT fire EVENT_CLICK on #m6a-pop-btn!
+    lea rdi, [rip + ui_tree]
+    lea rsi, [rip + id_m6a_pop_btn]
+    mov edx, 11
+    call milotic.find_by_id
+    test eax, eax
+    js .fail
+    mov r12d, eax                   // r12d = #m6a-pop-btn
+    imul rax, r12, mtypes.Node.SIZE
+    lea rcx, [rip + node_arena]
+    mov r14d, dword [rcx + rax + mtypes.Node.box_pt + mtypes.Rect.x]
+    add r14d, 8
+    mov r15d, dword [rcx + rax + mtypes.Node.box_pt + mtypes.Rect.y]
+    add r15d, 8
+    lea rdi, [rip + ui_tree]
+    mov esi, r14d
+    mov edx, r15d
+    mov ecx, 1
+    mov r8d, 1
+    call milotic.on_pointer_button
+    lea rdi, [rip + ui_tree]
+    mov esi, r14d
+    mov edx, r15d
+    mov ecx, 1
+    xor r8d, r8d
+    call milotic.on_pointer_button
+    cmp eax, mtypes.EVENT_CLICK
+    je .fail
+
+    lea rdi, [rip + t_m6a_suite]
+    mov rsi, t_m6a_suite_end - t_m6a_suite
+    call record_pass
+    jmp .done
+.fail:
+    lea rdi, [rip + t_m6a_suite]
+    mov rsi, t_m6a_suite_end - t_m6a_suite
+    call record_fail
+.done:
+    add rsp, 128
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+// ============================================================================
 // Entry Point
 // ============================================================================
 
@@ -5785,6 +6404,7 @@ _start:
     call test_wave1b_cursors_suite
     call test_hfw_layout_suite
     call test_motion_suite
+    call test_m6a_suite
 
     // Summary line
     lea rdi, [rip + s_sum_pre]
@@ -6419,6 +7039,76 @@ uiml_m14:
     byte "  </overlay>", 10
     byte "</window>", 10
 uiml_m14_end:
+
+t_m6a_suite:     byte "15. Milestone 6A (@accent-strong, Wheel Bubble/Modal/Tip, Clear Scroll, O(subtree) Retina, Kbd, Popover)"
+t_m6a_suite_end:
+
+id_m6a_strong:    byte "m6a-strong"
+id_m6a_outer_sv:  byte "m6a-outer-sv"
+id_m6a_inner_lbl: byte "m6a-inner-lbl"
+id_m6a_list:      byte "m6a-list"
+id_m6a_sv2:       byte "m6a-sv2"
+id_m6a_item1:     byte "m6a-item1"
+id_m6a_hid:       byte "m6a-hid"
+id_m6a_row1:      byte "m6a-row1"
+id_m6a_chk:       byte "m6a-chk"
+id_m6a_split:     byte "m6a-split"
+id_m6a_pop:       byte "m6a-pop"
+id_m6a_pop_btn:   byte "m6a-pop-btn"
+s_m6a_tip_new:    byte "Updated"
+s_m6a_dlg_t:      byte "Modal"
+
+css_m6a:
+    byte ".m6a-strong { background: @accent-strong; height: 20pt; }", 10
+    byte ".m6a-outer-sv { height: 80pt; }", 10
+    byte ".m6a-inner-sv { height: 30pt; }", 10
+    byte ".m6a-row { height: 30pt; }", 10
+    byte ".m6a-sv2 { height: 70pt; }", 10
+    byte ".m6a-item { height: 45pt; }", 10
+    byte ".m6a-split { height: 50pt; direction: row; }", 10
+    byte ".m6a-pane { grow: 1; height: 50pt; }", 10
+    byte ".m6a-pop { width: 100pt; height: 44pt; padding: 4pt; }", 10
+css_m6a_end:
+
+uiml_m6a:
+    byte "<window title=\"M6A\" width=\"600\" height=\"400\">", 10
+    byte "  <box id=\"m6a-strong\" class=\"m6a-strong\"/>", 10
+    byte "  <scroll-view id=\"m6a-outer-sv\" class=\"m6a-outer-sv\">", 10
+    byte "    <scroll-view id=\"m6a-inner-sv\" class=\"m6a-inner-sv\">", 10
+    byte "      <label id=\"m6a-inner-lbl\" tooltip=\"Initial\">Inner</label>", 10
+    byte "    </scroll-view>", 10
+    byte "    <box id=\"m6a-list\">", 10
+    byte "      <box class=\"m6a-row\"/><box class=\"m6a-row\"/><box class=\"m6a-row\"/><box class=\"m6a-row\"/><box class=\"m6a-row\"/>", 10
+    byte "    </box>", 10
+    byte "  </scroll-view>", 10
+    byte "  <scroll-view id=\"m6a-sv2\" class=\"m6a-sv2\">", 10
+    byte "    <stack id=\"m6a-stk\" active=\"m6a-pg0\">", 10
+    byte "      <box id=\"m6a-pg0\">", 10
+    byte "        <box id=\"m6a-item0\" class=\"m6a-item\"/>", 10
+    byte "        <box id=\"m6a-item1\" class=\"m6a-item\"/>", 10
+    byte "        <box id=\"m6a-item2\" class=\"m6a-item\"/>", 10
+    byte "      </box>", 10
+    byte "      <box id=\"m6a-pg1\">", 10
+    byte "        <box id=\"m6a-hid\" class=\"m6a-item\"/>", 10
+    byte "      </box>", 10
+    byte "    </stack>", 10
+    byte "  </scroll-view>", 10
+    byte "  <list-box id=\"m6a-lb\">", 10
+    byte "    <box id=\"m6a-row0\"><label>Row 0</label></box>", 10
+    byte "    <box id=\"m6a-row1\"><label>Row 1</label></box>", 10
+    byte "  </list-box>", 10
+    byte "  <check-box id=\"m6a-chk\">Mixed</check-box>", 10
+    byte "  <split-pane id=\"m6a-split\" class=\"m6a-split\">", 10
+    byte "    <box class=\"m6a-pane\"/>", 10
+    byte "    <box class=\"m6a-pane\"/>", 10
+    byte "  </split-pane>", 10
+    byte "  <overlay>", 10
+    byte "    <box id=\"m6a-pop\" class=\"m6a-pop hidden\">", 10
+    byte "      <button id=\"m6a-pop-btn\">PopBtn</button>", 10
+    byte "    </box>", 10
+    byte "  </overlay>", 10
+    byte "</window>", 10
+uiml_m6a_end:
 
 align 4096
 text_end:

@@ -75,7 +75,7 @@ TELEM_CPUS_CAP   = 128
 // ============================================================================
 
 struct RuntimeState, layout=c
-    pool:                rt.SurfacePool // +0x00  (104 B: backing VmObj, old pool, native_w/h, cursor, frame pacing)
+    pool:                rt.SurfacePool // +0x00  (368 B: backing VmObj, old pool, native_w/h, cursor, frame pacing, prev_dirty_rects)
     port_h:              u64            // +0x68
     toast_timer_id:      u64            // +0x70
     arena_vmo_h:         u64            // +0x78  2.5 MiB Milotic arenas VmObj
@@ -108,7 +108,7 @@ struct RuntimeState, layout=c
     _pad1:               u32            // +0x134
     anim_timer_deadline: u64            // +0x138 monotonic deadline of active KEY_ANIM_TIMER
 end
-assert RuntimeState.SIZE == 0x140
+assert RuntimeState.SIZE == 0x248
 
 // ============================================================================
 // Machine-Checked Dual-Arch Contracts (100% Local Routine Coverage)
@@ -2956,21 +2956,13 @@ region text, exec, align=16
 
             .partial_present:
                 if out_n ~= 0 then
-                    addr @t0, rstate
-                    a2:32 = mem32[t0 + RuntimeState.pool + rt.SurfacePool.frame_seq]
-                    a2 += 1
-                    mem32[t0 + RuntimeState.pool + rt.SurfacePool.frame_seq] = a2:32
-                    a3:32 = mem32[t0 + RuntimeState.config_serial]
-                    movi @a0, proto.HANDLE_WINDOW
-                    a1 := slot_i
-                    addr_stack @a4, frame.dmgs
-                    a5 := out_n
-                    invoke window.present_damage
-
                     addr @a0, rstate
-                    a1:32 := slot_i:32
-                    a2 = mem64[stack + frame.now_ns]
-                    invoke rt.pool_mark_presented
+                    a3:32 = mem32[a0 + RuntimeState.config_serial]
+                    movi @a1, proto.HANDLE_WINDOW
+                    a2:32 := slot_i:32
+                    addr_stack @a4, frame.dmgs
+                    a5:32 := out_n:32
+                    invoke rt.pool_present
                 end
                 goto .clear_and_done
 
@@ -2999,21 +2991,13 @@ region text, exec, align=16
                 invoke rcore.paint_toast_fallback
 
                 // Present full surface (damage_count = 0)
-                addr @t0, rstate
-                a2:32 = mem32[t0 + RuntimeState.pool + rt.SurfacePool.frame_seq]
-                a2 += 1
-                mem32[t0 + RuntimeState.pool + rt.SurfacePool.frame_seq] = a2:32
-                a3:32 = mem32[t0 + RuntimeState.config_serial]
-                movi @a0, proto.HANDLE_WINDOW
-                a1 := slot_i
+                addr @a0, rstate
+                a3:32 = mem32[a0 + RuntimeState.config_serial]
+                movi @a1, proto.HANDLE_WINDOW
+                a2:32 := slot_i:32
                 a4 = 0
                 a5 = 0
-                invoke window.present_damage
-
-                addr @a0, rstate
-                a1:32 := slot_i:32
-                a2 = mem64[stack + frame.now_ns]
-                invoke rt.pool_mark_presented
+                invoke rt.pool_present
 
             .clear_and_done:
                 addr @a0, runner
