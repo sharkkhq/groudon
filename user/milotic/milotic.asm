@@ -361,6 +361,7 @@ region rodata, alloc, align=16
     str_ui_proc_list:         byte "ui_proc_list"
     str_ui_show_popover:      byte "ui_show_popover"
     str_ui_hide_popover:      byte "ui_hide_popover"
+    str_ui_set_class:         byte "ui_set_class"
     str_wp_day:               byte "default:day"
     str_wp_night:             byte "default:night"
     str_wp_solid:             byte "default:solid"
@@ -2444,6 +2445,15 @@ region text, exec, align=16
                 a2 = 15
                 a3 = rcore.NAT_UI_HIDE_POPOVER
                 invoke kvm.kahlua_vm_register_native
+
+                addr @a0, kahlua_vm
+                addr @a1, str_ui_set_class
+                a2 = 12
+                a3 = rcore.NAT_UI_SET_CLASS
+                invoke kvm.kahlua_vm_register_native
+
+                addr @a0, kahlua_vm
+                invoke rcore.register_kahlua_globals
             end
             ret
         end
@@ -2683,8 +2693,8 @@ region text, exec, align=16
                     if delay_ns <=u t1 then
                         // Upgrade long hover wait to 16 ms frame tick immediately
                         a5 = 1
-                    elseif a3 >u a4 then
-                        // New hover target pushed deadline later: cancel & re-arm to new deadline
+                    elseif a3 ~= a4 then
+                        // Long deadline shifted (earlier e.g. 650 ms hold -> 260 ms tooltip, or later on new hover target): cancel & re-arm
                         a5 = 1
                     end
                     if a5 == 0 then
@@ -3219,6 +3229,11 @@ region text, exec, align=16
                             a2:32 = mem32[t0 + rcore.RunnerState.tree + mtypes.Tree.clip_span + mtypes.Span.len]
                             movi @a0, proto.HANDLE_WINDOW
                             invoke window.clipboard_set
+                            addr @t0, runner
+                            t1:32 = mem32[t0 + rcore.RunnerState.tree + mtypes.Tree.last_event + mtypes.UiEvent.aux]
+                            if t1:32 == 1 then
+                                invoke dispatch_kahlua_callback
+                            end
                         elseif r0 == mtypes.EVENT_CLIPBOARD_PASTE then
                             movi @a0, proto.HANDLE_WINDOW
                             invoke window.clipboard_get
@@ -3258,6 +3273,11 @@ region text, exec, align=16
                         a2:32 = mem32[t0 + rcore.RunnerState.tree + mtypes.Tree.clip_span + mtypes.Span.len]
                         movi @a0, proto.HANDLE_WINDOW
                         invoke window.clipboard_set
+                        addr @t0, runner
+                        t1:32 = mem32[t0 + rcore.RunnerState.tree + mtypes.Tree.last_event + mtypes.UiEvent.aux]
+                        if t1:32 == 1 then
+                            invoke dispatch_kahlua_callback
+                        end
                     elseif r0 == mtypes.EVENT_CLIPBOARD_PASTE then
                         movi @a0, proto.HANDLE_WINDOW
                         invoke window.clipboard_get
@@ -3827,56 +3847,74 @@ region text, exec, align=16
                         goto .exit_ok
                     end
                 elseif key == KEY_TOAST_TIMER then
+                    a0 = mem64[ev_ptr + ipc.PortEvent.req_id]
                     addr @t0, rstate
-                    t1 = 0
-                    mem64[t0 + RuntimeState.toast_timer_id] = t1
-                    invoke usys.u_clock_monotonic
-                    addr @t0, runner
-                    mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = r0
-                    addr @a0, runner
-                    invoke rcore.dismiss_toast
-                elseif key == KEY_ANIM_TIMER then
-                    addr @t0, rstate
-                    t1 = 0
-                    mem32[t0 + RuntimeState.anim_timer_armed] = t1:32
-                    mem64[t0 + RuntimeState.anim_timer_id] = t1
-                    mem32[t0 + RuntimeState.anim_timer_is_long] = t1:32
-                    mem64[t0 + RuntimeState.anim_timer_deadline] = t1
-                    invoke usys.u_clock_monotonic
-                    a1 := r0
-                    addr @a0, runner
-                    invoke rcore.tick_animations
-                elseif key == KEY_APP_TIMER then
-                    addr @t0, rstate
-                    t1 = 0
-                    mem64[t0 + RuntimeState.app_timer_id] = t1
-                    invoke usys.u_clock_monotonic
-                    addr @t0, runner
-                    mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = r0
-                    addr @t0, rstate
-                    t1 = mem64[t0 + RuntimeState.kheap_va]
+                    t1 = mem64[t0 + RuntimeState.toast_timer_id]
                     if t1 ~= 0 then
-                        addr @a0, runner
-                        addr @a1, cb_buf
-                        movi @a2, CALLBACK_BUF_CAP
-                        invoke rcore.format_interval_callback
-                        if r0 ~= 0 then
+                        if a0 == t1 then
+                            t1 = 0
+                            mem64[t0 + RuntimeState.toast_timer_id] = t1
+                            invoke usys.u_clock_monotonic
+                            addr @t0, runner
+                            mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = r0
+                            addr @a0, runner
+                            invoke rcore.dismiss_toast
+                        end
+                    end
+                elseif key == KEY_ANIM_TIMER then
+                    a0 = mem64[ev_ptr + ipc.PortEvent.req_id]
+                    addr @t0, rstate
+                    t1 = mem64[t0 + RuntimeState.anim_timer_id]
+                    if t1 ~= 0 then
+                        if a0 == t1 then
+                            t1 = 0
+                            mem32[t0 + RuntimeState.anim_timer_armed] = t1:32
+                            mem64[t0 + RuntimeState.anim_timer_id] = t1
+                            mem32[t0 + RuntimeState.anim_timer_is_long] = t1:32
+                            mem64[t0 + RuntimeState.anim_timer_deadline] = t1
+                            invoke usys.u_clock_monotonic
                             a1 := r0
-                            addr @a0, cb_buf
-                            movi @a2, rcore.KAHLUA_CALLBACK_FUEL
-                            invoke eval_kahlua_checked
+                            addr @a0, runner
+                            invoke rcore.tick_animations
                         end
                     end
-                    addr @t0, runner
-                    t1:32 = mem32[t0 + rcore.RunnerState.interval_ms]
-                    if t1:32 ~= 0 then
-                        t1:32 = mem32[t0 + rcore.RunnerState.interval_dirty]
-                        if t1:32 == 0 then
-                            t1 = 1
-                            mem32[t0 + rcore.RunnerState.interval_dirty] = t1:32
+                elseif key == KEY_APP_TIMER then
+                    a0 = mem64[ev_ptr + ipc.PortEvent.req_id]
+                    addr @t0, rstate
+                    t1 = mem64[t0 + RuntimeState.app_timer_id]
+                    if t1 ~= 0 then
+                        if a0 == t1 then
+                            t1 = 0
+                            mem64[t0 + RuntimeState.app_timer_id] = t1
+                            invoke usys.u_clock_monotonic
+                            addr @t0, runner
+                            mem64[t0 + rcore.RunnerState.tree + mtypes.Tree.clock_ns] = r0
+                            addr @t0, rstate
+                            t1 = mem64[t0 + RuntimeState.kheap_va]
+                            if t1 ~= 0 then
+                                addr @a0, runner
+                                addr @a1, cb_buf
+                                movi @a2, CALLBACK_BUF_CAP
+                                invoke rcore.format_interval_callback
+                                if r0 ~= 0 then
+                                    a1 := r0
+                                    addr @a0, cb_buf
+                                    movi @a2, rcore.KAHLUA_CALLBACK_FUEL
+                                    invoke eval_kahlua_checked
+                                end
+                            end
+                            addr @t0, runner
+                            t1:32 = mem32[t0 + rcore.RunnerState.interval_ms]
+                            if t1:32 ~= 0 then
+                                t1:32 = mem32[t0 + rcore.RunnerState.interval_dirty]
+                                if t1:32 == 0 then
+                                    t1 = 1
+                                    mem32[t0 + rcore.RunnerState.interval_dirty] = t1:32
+                                end
+                            end
+                            invoke arm_app_timer_if_needed
                         end
                     end
-                    invoke arm_app_timer_if_needed
                 elseif key == KEY_SETTINGS then
                     invoke drain_settings_channel
                     if ev_closed ~= 0 then

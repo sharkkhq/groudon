@@ -106,6 +106,7 @@ export const NAT_UI_SYS_TELEMETRY: u32     = 141
 export const NAT_UI_PROC_LIST: u32         = 142
 export const NAT_UI_SHOW_POPOVER: u32      = 143
 export const NAT_UI_HIDE_POPOVER: u32      = 144
+export const NAT_UI_SET_CLASS: u32         = 145
 
 // Kahlua value layout mirrors (verified against user/kahlua/kahlua/kahlua_core.hydro)
 const KVAL_NIL: u32   = 0
@@ -137,7 +138,10 @@ const assert(sizeof(KStrView) == 32)
 struct VmView
     _head:            [7]u64           // +0..+55
     stack:            *KValView        // +56
-    _mid:             [9]u64           // +64..+135
+    _frames:          u64              // +64
+    _gc_roots:        u64              // +72
+    env:              *u8              // +80
+    _mid2:            [6]u64           // +88..+135
     stack_top:        u32              // +136
     frame_count:      u32              // +140
     gc_root_top:      u32              // +144
@@ -1127,6 +1131,138 @@ region text
         end
     end
 
+    function relayout_open_dialog(runner: *RunnerState)
+        local d: *mtypes.OverlayDialog = &runner.tree.dialog
+        if d.visible == 0 then
+            return
+        end
+        local vw: i32 = runner.tree.viewport_w
+        local vh: i32 = runner.tree.viewport_h
+        if vw <= 0 then vw = runner.log_w end
+        if vh <= 0 then vh = runner.log_h end
+        if vw <= 0 then vw = 800 end
+        if vh <= 0 then vh = 540 end
+
+        if d.has_place == 0 or d.place.anchor_mode == mtypes.ANCHOR_VIEWPORT then
+            d.place.anchor_x = 0
+            d.place.anchor_y = 0
+            d.place.anchor_w = vw
+            d.place.anchor_h = vh
+        end
+
+        local dw: i32 = 400
+        if dw > vw - 32 then dw = vw - 32 end
+        if dw < 260 then dw = 260 end
+        if d.has_place ~= 0 then
+            if (d.place.opts & mtypes.PLACE_OPT_MATCH_WIDTH) ~= 0 and d.place.anchor_w > dw then
+                dw = d.place.anchor_w
+            end
+            if d.place.min_width > 0 and dw < d.place.min_width then dw = d.place.min_width end
+            if d.place.max_width > 0 and dw > d.place.max_width then dw = d.place.max_width end
+            if dw < 220 then dw = 220 end
+            if dw > vw - 16 then dw = vw - 16 end
+        end
+
+        local text_w: i32 = dw - 98
+        if text_w < 120 then text_w = 120 end
+        local chars_per_line: i32 = math.divide_signed_64(text_w as i64, 7) as i32
+        if chars_per_line < 16 then chars_per_line = 16 end
+        local body_lines: i32 = 0
+        if d.body_len > 0 then
+            body_lines = 1
+            local col_c: i32 = 0
+            local blen: u64 = d.body_len as u64
+            for i in 0 ..< blen do
+                local ch: u8 = d.body[i]
+                if ch == 10 then
+                    body_lines += 1
+                    col_c = 0
+                else
+                    col_c += 1
+                    if col_c >= chars_per_line then
+                        body_lines += 1
+                        col_c = 0
+                    end
+                end
+            end
+        end
+        local body_h: i32 = body_lines * 18
+        if body_h < 36 then body_h = 36 end
+        local content_h: i32 = 28 + body_h
+        if content_h < 48 then content_h = 48 end
+        local dh: i32 = content_h + 80
+        if dh < 152 then dh = 152 end
+        local max_dh: i32 = vh - 32
+        if max_dh < 152 then max_dh = 152 end
+        if dh > max_dh then dh = max_dh end
+
+        local solved: mtypes.Rect
+        d.resolved_placement = mtypes.solve_anchored_rect(&d.place, dw, dh, vw, vh, &solved)
+        local dx: i32 = solved.x
+        local dy: i32 = solved.y
+
+        d.box_pt.x = dx
+        d.box_pt.y = dy
+        d.box_pt.w = dw
+        d.box_pt.h = dh
+
+        local btn_h: i32 = 30
+        local conf_w: i32 = 104
+        local canc_w: i32 = 88
+        local btn_y: i32 = dy + dh - btn_h - 14
+        d.confirm_rect_pt.x = dx + dw - conf_w - 16
+        d.confirm_rect_pt.y = btn_y
+        d.confirm_rect_pt.w = conf_w
+        d.confirm_rect_pt.h = btn_h
+
+        d.cancel_rect_pt.x = d.confirm_rect_pt.x - canc_w - 8
+        d.cancel_rect_pt.y = btn_y
+        d.cancel_rect_pt.w = canc_w
+        d.cancel_rect_pt.h = btn_h
+    end
+
+    function relayout_open_menu(runner: *RunnerState)
+        local m: *mtypes.OverlayMenu = &runner.tree.menu
+        if m.visible == 0 then
+            return
+        end
+        local vw: i32 = runner.tree.viewport_w
+        local vh: i32 = runner.tree.viewport_h
+        if vw <= 0 then vw = runner.log_w end
+        if vh <= 0 then vh = runner.log_h end
+        if vw <= 0 then vw = 800 end
+        if vh <= 0 then vh = 540 end
+
+        if m.place.anchor_mode == mtypes.ANCHOR_VIEWPORT then
+            m.place.anchor_x = 0
+            m.place.anchor_y = 0
+            m.place.anchor_w = vw
+            m.place.anchor_h = vh
+        elseif m.place.anchor_mode == mtypes.ANCHOR_WIDGET and m.target_node >= 0 and (m.target_node as u32) < runner.tree.node_count then
+            local an: *const mtypes.Node = mtypes.node_const(&runner.tree, m.target_node)
+            m.place.anchor_x = an.box_pt.x
+            m.place.anchor_y = an.box_pt.y
+            m.place.anchor_w = an.box_pt.w
+            m.place.anchor_h = an.box_pt.h
+        end
+
+        local mw: i32 = m.box_pt.w
+        local mh: i32 = m.box_pt.h
+        if mw <= 0 or mh <= 0 then
+            return
+        end
+        local max_mw: i32 = vw - 16
+        if max_mw < 80 then max_mw = 80 end
+        if mw > max_mw then mw = max_mw end
+
+        local solved: mtypes.Rect
+        m.resolved_placement = mtypes.solve_anchored_rect(&m.place, mw, mh, vw, vh, &solved)
+        m.box_pt.x = solved.x
+        m.box_pt.y = solved.y
+        m.box_pt.w = solved.w
+        m.box_pt.h = solved.h
+    end
+
     export function prepare_paint(runner: *RunnerState, fonts: *font.Service)
         if runner.need_resolve ~= 0 or runner.tree.need_resolve ~= 0 then
             milotic.resolve(&runner.tree, &runner.sheet, runner.theme, runner.accent)
@@ -1137,6 +1273,12 @@ region text
             milotic.layout(&runner.tree, runner.log_w, runner.log_h, runner.scale_q16, fonts)
             if runner.tree.chooser.visible ~= 0 then
                 milotic.file_chooser_layout(&runner.tree)
+            end
+            if runner.tree.dialog.visible ~= 0 then
+                relayout_open_dialog(runner)
+            end
+            if runner.tree.menu.visible ~= 0 then
+                relayout_open_menu(runner)
             end
             runner.need_layout = 0
             runner.tree.need_relayout = 0
@@ -1679,7 +1821,7 @@ region text
             p = buf_append(out_buf, p, out_cap, ", \"", 3)
             p = buf_append(out_buf, p, out_cap, id_ptr, id_len)
             p = buf_append_byte(out_buf, p, out_cap, '"')
-        elseif ev.kind == mtypes.EVENT_INPUT or ev.kind == mtypes.EVENT_SUBMIT then
+        elseif ev.kind == mtypes.EVENT_INPUT or ev.kind == mtypes.EVENT_SUBMIT or (ev.kind == mtypes.EVENT_CLIPBOARD_COPY and ev.aux == 1) then
             p = buf_append_byte(out_buf, p, out_cap, '"')
             p = buf_append_lua_escaped(out_buf, p, out_cap, val_ptr, val_len)
             p = buf_append(out_buf, p, out_cap, "\", \"", 4)
@@ -2818,6 +2960,21 @@ region text
         return 0
     end
 
+    // Register standard modifier bitmask globals in Kahlua's _ENV
+    export function register_kahlua_globals(vm_ptr: *u8)
+        if (vm_ptr as u64) == 0 then
+            return
+        end
+        local vm: *VmView = vm_ptr as *VmView
+        if (vm.env as u64) == 0 then
+            return
+        end
+        set_table_int_field(vm_ptr, vm.env, "MOD_SHIFT", 9, 1)
+        set_table_int_field(vm_ptr, vm.env, "MOD_CTRL", 8, 4)
+        set_table_int_field(vm_ptr, vm.env, "MOD_ALT", 7, 8)
+        set_table_int_field(vm_ptr, vm.env, "MOD_SUPER", 9, 16)
+    end
+
     // Handle all non-GFS Kahlua host bindings (`NAT_UI_*`)
     export function handle_native(runner: *RunnerState, vm_ptr: *u8, nat_id: u32, nargs: u32): i64
         local vm: *VmView = vm_ptr as *VmView
@@ -2928,6 +3085,39 @@ region text
             end
             return 0
 
+        when NAT_UI_SET_CLASS then
+            if nargs < 3 then return 0 end
+            local nid: i32 = resolve_node_arg(&runner.tree, arg_slot(vm, nargs, 0))
+            local cl_p, cl_l = extract_str(arg_slot(vm, nargs, 1))
+            if nid < 0 or (cl_p as u64) == 0 then return 0 end
+            local en_v: *const KValView = arg_slot(vm, nargs, 2)
+            local enabled: bool = false
+            if en_v.tag == KVAL_NIL then
+                enabled = false
+            elseif en_v.tag == KVAL_BOOL then
+                enabled = (en_v.aux ~= 0 or en_v.data ~= 0)
+            elseif en_v.tag == KVAL_INT then
+                enabled = (en_v.data ~= 0)
+            elseif en_v.tag == KVAL_FLOAT then
+                enabled = ((en_v.data & 0x7FFFFFFFFFFFFFFF) ~= 0)
+            else
+                enabled = true
+            end
+            local ch: bool = false
+            if enabled then
+                local _err, c = mtypes.add_class_changed(&runner.tree, nid, cl_p, cl_l)
+                ch = c
+            else
+                local _err, c = mtypes.remove_class_changed(&runner.tree, nid, cl_p, cl_l)
+                ch = c
+            end
+            if ch then
+                runner.need_resolve = 1
+                runner.need_layout = 1
+                runner.need_paint = 1
+            end
+            return 0
+
         when NAT_UI_SET_ACTIVE then
             if nargs < 2 then return 0 end
             local sid: i32 = resolve_node_arg(&runner.tree, arg_slot(vm, nargs, 0))
@@ -2967,8 +3157,6 @@ region text
                 local sv, ok_s = extract_int(arg_slot(vm, nargs, 2))
                 if ok_s and sv >= 32768 and sv <= 262144 then
                     req_scale = sv as u32
-                    runner.scale_q16 = req_scale
-                    runner.tree.scale_q16 = req_scale
                 end
             end
 
@@ -3040,7 +3228,26 @@ region text
             set_table_str_field(vm_ptr, tbl, "summary", 7, &sum[0], sp_len)
             set_table_int_field(vm_ptr, tbl, "theme", 5, runner.tree.theme as i64)
             set_table_int_field(vm_ptr, tbl, "accent", 6, runner.tree.accent as i64)
+            local acc_p: *const u8 = "Blue"
+            local acc_l: u64 = 4
+            match runner.tree.accent
+            when 1 then acc_p = "Purple"; acc_l = 6
+            when 2 then acc_p = "Pink"; acc_l = 4
+            when 3 then acc_p = "Red"; acc_l = 3
+            when 4 then acc_p = "Orange"; acc_l = 6
+            when 5 then acc_p = "Yellow"; acc_l = 6
+            when 6 then acc_p = "Green"; acc_l = 5
+            when 7 then acc_p = "Graphite"; acc_l = 8
+            else
+                acc_p = "Blue"
+                acc_l = 4
+            end
+            set_table_str_field(vm_ptr, tbl, "accent_name", 11, acc_p, acc_l)
             set_table_int_field(vm_ptr, tbl, "scale_q16", 9, runner.tree.scale_q16 as i64)
+            local scale_pct: i64 = (((runner.tree.scale_q16 as i64) * 100) + 32768) >> 16
+            set_table_int_field(vm_ptr, tbl, "scale_pct", 9, scale_pct)
+            set_table_bool_field(vm_ptr, tbl, "natural_scroll", 14, runner.live_natural_scroll)
+            set_table_bool_field(vm_ptr, tbl, "reduce_motion", 13, runner.live_reduce_motion)
             set_table_int_field(vm_ptr, tbl, "night_light", 11, runner.live_night_light as i64)
             set_table_int_field(vm_ptr, tbl, "hot_corners", 11, runner.live_hot_corners as i64)
             set_table_int_field(vm_ptr, tbl, "dock_intellihide", 16, runner.live_dock_intellihide as i64)
