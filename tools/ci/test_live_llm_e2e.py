@@ -235,6 +235,7 @@ def main() -> int:
         "-m", "256M",
         "-kernel", "build/ruby-pvh.elf",
         "-initrd", "build/initrd-x64.img",
+        "-append", "--verbose",
         "-netdev", "user,id=net0",
         "-device", "virtio-net-pci,netdev=net0,disable-legacy=on",
         "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",

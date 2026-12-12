@@ -233,6 +233,7 @@ def _build_direct_cmd(arch: str, disk: str, qmp_sock: str, w: int, h: int) -> li
             "-vga", "none", "-display", "none",
             "-kernel", "build/ruby-pvh.elf",
             "-initrd", "build/initrd-x64.img",
+            "-append", "--verbose",
             "-drive", f"if=none,id=gfs0,format=raw,file={disk},cache=writeback",
             "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
             "-object", "rng-random,id=rng0,filename=/dev/urandom",
@@ -252,6 +253,7 @@ def _build_direct_cmd(arch: str, disk: str, qmp_sock: str, w: int, h: int) -> li
         "-display", "none",
         "-kernel", "build/Image",
         "-initrd", "build/initrd-arm64.img",
+        "-append", "--verbose",
         "-drive", f"if=none,id=gfs0,format=raw,file={disk},cache=writeback",
         "-device", "virtio-blk-pci,drive=gfs0,disable-legacy=on",
         "-object", "rng-random,id=rng0,filename=/dev/urandom",
@@ -532,7 +534,8 @@ def run_virtio_gpu_suite(arch: str, save_dir: str | None) -> None:
             # 8. Open Wingull Quick Settings -> click Shut Down -> clean overseer power off!
             pos = len(out)
             qmp.click(985, 14, w, h)
-            time.sleep(0.3)
+            ok, out = read_since(fd, pos, "[porygon] opened Wingull", out, timeout=5.0)
+            time.sleep(0.25)
             # Shut Down button inside Quick Settings card (x=848, y=244)
             qmp.click(848, 244, w, h)
             ok, out = read_since(fd, pos, "[overseer] powering off", out, timeout=10.0)
@@ -609,6 +612,7 @@ def run_uefi_gop_smoke(arch: str) -> None:
         shutil.copyfile(boot_src, os.path.join(esp, "EFI", "BOOT", boot_dst))
         shutil.copyfile(kernel_exe, os.path.join(esp, "ruby.exe"))
         shutil.copyfile(initrd_src, os.path.join(esp, "initrd.lz4"))
+        pathlib.Path(os.path.join(esp, "cmdline.txt")).write_text("--verbose\n", encoding="utf-8")
         vars_copy = pathlib.Path(td) / "FW_VARS.fd"
         if ovmf_vars and ovmf_vars.exists():
             shutil.copyfile(ovmf_vars, vars_copy)
