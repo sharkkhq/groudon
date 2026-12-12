@@ -55,6 +55,7 @@ dev_bus_tbl:
     qword dev.virtio_vq_pop_used         // advise:callback lt.cb_bus_virtio_pop_fn
     qword dev.virtio_vq_commit_kick      // advise:callback lt.cb_bus_virtio_kick_fn
     qword xhci.xhci_poll_report          // advise:callback lt.cb_hw_xhci_poll_fn
+    qword dev.virtio_vq_kick_and_wait_n  // advise:callback lt.cb_bus_virtio_kaw_fn
 display_tbl:
     qword disp.disp_gop_init                 // advise:callback lt.cb_disp_gop_init_fn
     qword disp.disp_gpu_probe_locked         // advise:callback lt.cb_disp_gpu_probe_fn

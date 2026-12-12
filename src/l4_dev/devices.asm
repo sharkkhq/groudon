@@ -2517,19 +2517,24 @@ region text
         inputs    abi.arg0, abi.arg1, abi.arg2
         outputs   none
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.t0, abi.t1, flags
-        stack_max 64
+        stack_max 80
         stack_net 0
     end
     virtio_vq_push_kick:
         do
-            let dr @ abi.arg0, qi @ abi.arg1, head @ abi.arg2, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, align 16
+            let dr @ abi.arg0, qi @ abi.arg1, head @ abi.arg2, qmask @ abi.s0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, align 16
                 t0 = qi
                 t0 <<= 5
                 t0 += lt.DevRec.vq
                 t0 += dr
+                qmask:32 = mem32[t0 + lt.VirtqState.qsize]
+                if qmask == 0 then
+                    qmask = VIRTQ_SIZE
+                end
+                qmask -= 1
                 t1:32 = mem32[t0 + lt.VirtqState.avail_idx]
-                t1 &= (VIRTQ_SIZE - 1)
+                t1 &= qmask
                 t0 = mem64[t0 + lt.VirtqState.va]
                 t0 += VIRTQ_AVAIL_RING_OFF
                 mem16[t0 + t1 * 2] = head
@@ -2632,6 +2637,82 @@ region text
             ret
         end
 
+    // virtio_vq_kick_and_wait_n(arg0=dr, arg1=q_idx, arg2=count) -> ret0=err
+    // Pushes count 2-descriptor chains (heads 0, 2, ..., 2*(count-1)), kicks once, and waits for all count completions.
+    align 4
+    contract virtio_vq_kick_and_wait_n
+        inputs    abi.arg0, abi.arg1, abi.arg2
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 128
+        stack_net 0
+    end
+    virtio_vq_kick_and_wait_n:
+        do
+            let dr @ abi.s0, qi @ abi.s1, cnt @ abi.s2
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, align 16
+                dr = a0
+                qi = a1
+                cnt = a2
+                if qi >=u 2 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+                if cnt == 0 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                t0 = qi
+                t0 <<= 5
+                t0 += lt.DevRec.vq
+                t0 += dr                                // &dr.vq[qi]
+                a3:32 = mem32[t0 + lt.VirtqState.qsize]
+                if a3 == 0 then
+                    a3 = VIRTQ_SIZE
+                end
+                t1 = a3
+                t1 >>= 1                                // max_chains = qsize / 2
+                if cnt >u t1 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                // Push count head indices (0, 2, ..., 2*(count-1)) into avail.ring[(avail_idx + k) & (qsize - 1)]
+                a3 -= 1                                 // qmask = qsize - 1
+                a4:32 = mem32[t0 + lt.VirtqState.avail_idx]
+                a0 = mem64[t0 + lt.VirtqState.va]
+                a0 += VIRTQ_AVAIL_RING_OFF
+                a1 = 0                                  // k = 0
+                while a1 <u cnt do
+                    t0 = a4
+                    t0 += a1
+                    t0 &= a3                            // slot = (avail_idx + k) & qmask
+                    t1 = a1
+                    t1 <<= 1                            // head_desc = 2 * k
+                    mem16[a0 + t0 * 2] = t1
+                    a1 += 1
+                end
+
+                // One wmb + avail.idx += count + DMA-sync + one MMIO doorbell kick
+                a0 := dr
+                a1 := qi
+                a2 := cnt
+                invoke virtio_vq_commit_kick
+
+                // Wait for all count completions
+                a0 := dr
+                a1 := qi
+                a2 := cnt
+                movi @a3, 50000000
+                invoke virtio_vq_wait_used
+            .done:
+            end
+            ret
+        end
+
     // virtio_vq_pop_used(arg0=dr, arg1=q_idx) -> (ret0=uid or 0xffffffff if empty, ret1=ulen)
     align 4
     contract virtio_vq_pop_used
@@ -2665,8 +2746,13 @@ region text
                     movi @r0, 0xffffffff
                     r1 = 0
                 else
+                    a0:32 = mem32[vqs + lt.VirtqState.qsize]
+                    if a0 == 0 then
+                        a0 = VIRTQ_SIZE
+                    end
+                    a0 -= 1
                     t0 = t1
-                    t0 &= (VIRTQ_SIZE - 1)
+                    t0 &= a0
                     t0 <<= 3
                     t1 += 1
                     t1 &= 0xffff
@@ -2692,10 +2778,10 @@ region text
     virtio_setup_vq:
         do
             let in_dr @ abi.arg0, in_q @ abi.arg1
-            let dr @ abi.s0, qi @ abi.s1, cva @ abi.s2, qpa @ abi.s3
+            let dr @ abi.s0, qi @ abi.s1, cva @ abi.s2, qpa @ abi.s3, qsz @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
 
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, align 16
                 dr = in_dr
                 qi = in_q
                 cva = mem64[dr + lt.DevRec.common_va]
@@ -2715,6 +2801,7 @@ region text
                 if r0 >u VIRTQ_SIZE then
                     r0 = VIRTQ_SIZE
                 end
+                qsz := r0
                 a1 := r0
                 a0 = cva
                 a0 += 0x18
@@ -2776,6 +2863,7 @@ region text
                 t1 = 0
                 mem32[a0 + lt.VirtqState.last_used] = t1:32
                 mem32[a0 + lt.VirtqState.avail_idx] = t1:32
+                mem32[a0 + lt.VirtqState.qsize] = qsz:32
                 r0 = err.OK
             .done:
             end
@@ -4306,7 +4394,12 @@ region text
                     a4 = mem64[stack + frame.n_sub]
                     a2:32 = mem32[dr + lt.DevRec.vq + lt.VirtqState.avail_idx]
                     a2 += a4
-                    a2 &= (VIRTQ_SIZE - 1)
+                    a3:32 = mem32[dr + lt.DevRec.vq + lt.VirtqState.qsize]
+                    if a3 == 0 then
+                        a3 = VIRTQ_SIZE
+                    end
+                    a3 -= 1
+                    a2 &= a3
                     a0 += VIRTQ_AVAIL_RING_OFF
                     mem16[a0 + a2 * 2] = t1
 
@@ -8811,6 +8904,7 @@ end
                 if r0 >u VIRTQ_SIZE then
                     r0 = VIRTQ_SIZE
                 end
+                mem32[vqs + lt.VirtqState.qsize] = r0:32
                 a1 := r0
                 a0 = cva
                 a0 += 0x18

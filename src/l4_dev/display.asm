@@ -1053,31 +1053,33 @@ region text
         end
 
     // disp_mmio_copy_row(arg0=dst_mmio, arg1=src_ram, arg2=len)
-    // HVF-safe MMIO/WC copy: strictly single-register non-writeback stores (ESR_EL2.ISV=1).
+    // HVF-safe MMIO/WC copy: 4x-unrolled fixed-offset single-register stores (ESR_EL2.ISV=1, never stp/writeback).
+    // Caller (disp_gop_blit_locked) issues a single mmio.wmb after all rects; preserves abi.t1!
     align 4
     contract disp_mmio_copy_row
         inputs    abi.arg0, abi.arg1, abi.arg2
         outputs   none
-        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.t0, flags
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.t0, flags
         stack_max 0
         stack_net 0
     end
     disp_mmio_copy_row:
         do
-            let dst @ abi.arg0, src @ abi.arg1, len @ abi.arg2, val @ abi.arg3, tmp @ abi.t0
+            let dst @ abi.arg0, src @ abi.arg1, len @ abi.arg2
+            let val0 @ abi.arg3, val1 @ abi.arg4, val2 @ abi.arg5, val3 @ abi.t0
 
             // Align dst to 4-byte boundary with single-byte non-writeback stores
-            tmp = dst
-            tmp &= 3
-            if tmp ~= 0 then
+            val3 = dst
+            val3 &= 3
+            if val3 ~= 0 then
                 while len ~= 0 do
-                    tmp = dst
-                    tmp &= 3
-                    if tmp == 0 then
+                    val3 = dst
+                    val3 &= 3
+                    if val3 == 0 then
                         break
                     end
-                    val = mem8[src]
-                    mem8[dst] = val
+                    val0 = mem8[src]
+                    mem8[dst] = val0
                     src += 1
                     dst += 1
                     len -= 1
@@ -1086,21 +1088,36 @@ region text
 
             // Align dst to 8-byte boundary with a single 32-bit non-writeback store
             if len >=u 4 then
-                tmp = dst
-                tmp &= 7
-                if tmp ~= 0 then
-                    val:32 = mem32[src]
-                    mem32[dst] = val:32
+                val3 = dst
+                val3 &= 7
+                if val3 ~= 0 then
+                    val0:32 = mem32[src]
+                    mem32[dst] = val0:32
                     src += 4
                     dst += 4
                     len -= 4
                 end
             end
 
-            // Main 8-byte WC/MMIO copy loop (strictly non-writeback str x3, [x0] on aarch64)
+            // Main 4x-unrolled 32-byte WC/MMIO copy loop (strictly fixed-offset single-reg str on aarch64)
+            while len >=u 32 do
+                val0 = mem64[src + 0]
+                val1 = mem64[src + 8]
+                val2 = mem64[src + 16]
+                val3 = mem64[src + 24]
+                mem64[dst + 0] = val0
+                mem64[dst + 8] = val1
+                mem64[dst + 16] = val2
+                mem64[dst + 24] = val3
+                src += 32
+                dst += 32
+                len -= 32
+            end
+
+            // Tail 8-byte WC/MMIO copy loop (strictly non-writeback str on aarch64)
             while len >=u 8 do
-                val = mem64[src]
-                mem64[dst] = val
+                val0 = mem64[src]
+                mem64[dst] = val0
                 src += 8
                 dst += 8
                 len -= 8
@@ -1108,8 +1125,8 @@ region text
 
             // Trailing 4 bytes
             if len >=u 4 then
-                val:32 = mem32[src]
-                mem32[dst] = val:32
+                val0:32 = mem32[src]
+                mem32[dst] = val0:32
                 src += 4
                 dst += 4
                 len -= 4
@@ -1117,64 +1134,102 @@ region text
 
             // Trailing 1..3 bytes
             while len ~= 0 do
-                val = mem8[src]
-                mem8[dst] = val
+                val0 = mem8[src]
+                mem8[dst] = val0
                 src += 1
                 dst += 1
                 len -= 1
             end
 
-            if_arch aarch64
-                dmb oshst
-            elseif_arch x86
-            end
             ret
         end
 
     // disp_mmio_copy_row_bgr(arg0=dst_mmio, arg1=src_ram, arg2=len)
-    // HVF-safe 32-bit non-writeback (ESR_EL2.ISV=1) R<->B channel-swapping copy for FB_FMT_XBGR8888.
+    // HVF-safe 64-bit (2 pixels/store) + 32-bit tail non-writeback (ESR_EL2.ISV=1) R<->B swizzle copy for FB_FMT_XBGR8888.
+    // Caller (disp_gop_blit_locked) issues a single mmio.wmb after all rects; preserves abi.t1!
     align 4
     contract disp_mmio_copy_row_bgr
         inputs    abi.arg0, abi.arg1, abi.arg2
         outputs   none
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.t0, flags
-        stack_max 0
+        stack_max 16
         stack_net 0
     end
     disp_mmio_copy_row_bgr:
         do
             let dst @ abi.arg0, src @ abi.arg1, len @ abi.arg2
-            let px @ abi.arg3, acc @ abi.arg4, tmp @ abi.arg5, mask @ abi.t0
+            let px @ abi.arg3, acc @ abi.arg4, tmp @ abi.arg5, mask @ abi.t0, bmask @ abi.s0
 
-            movi @mask, 0xff00ff00
-            while len >=u 4 do
-                px:32 = mem32[src]
-                acc = px
-                acc &= mask                             // px & 0xFF00FF00
-                tmp = px
-                tmp &= 0xff
-                tmp <<= 16                              // (px & 0xFF) << 16
-                acc |= tmp
-                px >>= 16
-                px &= 0xff                              // (px >> 16) & 0xFF
-                acc |= px
-                mem32[dst] = acc:32
-                src += 4
-                dst += 4
-                len -= 4
-            end
+            frame save abi.s0, align 16
+                movi @mask, 0xff00ff00ff00ff00
+                movi @bmask, 0x000000ff000000ff
 
-            while len ~= 0 do
-                px = mem8[src]
-                mem8[dst] = px
-                src += 1
-                dst += 1
-                len -= 1
-            end
+                // Align 4-byte-aligned dst to 8-byte boundary with 1 swizzled pixel before 64-bit loop
+                if len >=u 4 then
+                    tmp = dst
+                    tmp &= 7
+                    if tmp == 4 then
+                        px:32 = mem32[src]
+                        acc = px
+                        acc &= mask
+                        tmp = px
+                        tmp &= bmask
+                        tmp <<= 16
+                        acc |= tmp
+                        px >>= 16
+                        px &= bmask
+                        acc |= px
+                        mem32[dst] = acc:32
+                        src += 4
+                        dst += 4
+                        len -= 4
+                    end
+                end
 
-            if_arch aarch64
-                dmb oshst
-            elseif_arch x86
+                // Main 64-bit 2-pixel swizzle loop (strictly single-reg non-writeback str on aarch64)
+                while len >=u 8 do
+                    px = mem64[src]
+                    acc = px
+                    acc &= mask                         // preserve A1, G1, A0, G0
+                    tmp = px
+                    tmp &= bmask                        // B1@32, B0@0
+                    tmp <<= 16                          // B1@48, B0@16
+                    acc |= tmp
+                    px >>= 16                           // R1@32, R0@0 (+ upper bits)
+                    px &= bmask                         // R1@32, R0@0
+                    acc |= px
+                    mem64[dst] = acc
+                    src += 8
+                    dst += 8
+                    len -= 8
+                end
+
+                // Trailing 1 pixel (4 bytes)
+                if len >=u 4 then
+                    px:32 = mem32[src]
+                    acc = px
+                    acc &= mask
+                    tmp = px
+                    tmp &= bmask
+                    tmp <<= 16
+                    acc |= tmp
+                    px >>= 16
+                    px &= bmask
+                    acc |= px
+                    mem32[dst] = acc:32
+                    src += 4
+                    dst += 4
+                    len -= 4
+                end
+
+                // Trailing 1..3 bytes
+                while len ~= 0 do
+                    px = mem8[src]
+                    mem8[dst] = px
+                    src += 1
+                    dst += 1
+                    len -= 1
+                end
             end
             ret
         end
@@ -1186,7 +1241,7 @@ region text
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4
         outputs   none
         clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.ret1, abi.t0, abi.t1, flags
-        stack_max 224
+        stack_max 256
         stack_net 0
     end
     disp_gop_blit_locked:
@@ -1194,7 +1249,7 @@ region text
             let in_dr @ abi.arg0, in_bk @ abi.arg1, in_req @ abi.arg2, in_dmg @ abi.arg3, in_dcnt @ abi.arg4
             let y @ abi.s0, src_off @ abi.s1, dst_va @ abi.s2, rem @ abi.s3, pages_va @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(fb_va: u64, fb_cap: u64, fb_pitch: u64, req_stride: u64, req_boff: u64, max_w: u64, max_h: u64, dmg_p: u64, dmg_n: u64, ri: u64, rx_b: u64, rw_b: u64, y_end: u64, is_bgr: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(fb_va: u64, fb_cap: u64, fb_pitch: u64, req_stride: u64, req_boff: u64, max_w: u64, max_h: u64, dmg_p: u64, dmg_n: u64, ri: u64, rx_b: u64, rw_b: u64, y_end: u64, is_bgr: u64, row_src: u64, row_dst: u64, row_fb_end: u64), align 16
                 addr @t0, disp_gop_format
                 t1:32 = mem32[t0]
                 t0 = 0
@@ -1323,35 +1378,42 @@ region text
                     mem64[stack + frame.y_end] = a1
                 end
 
+                // Hoist initial row offsets & bounds out of per-row loop (zero multiplies per scanline!)
+                t0 = y
+                t1 = mem64[stack + frame.req_stride]
+                t0 *= t1
+                t1 = mem64[stack + frame.req_boff]
+                t0 += t1
+                t1 = mem64[stack + frame.rx_b]
+                t0 += t1
+                mem64[stack + frame.row_src] = t0
+
+                t0 = y
+                t1 = mem64[stack + frame.fb_pitch]
+                t0 *= t1
+                t1 = mem64[stack + frame.fb_va]
+                t0 += t1
+                t1 = mem64[stack + frame.rx_b]
+                t0 += t1
+                mem64[stack + frame.row_dst] = t0
+
+                t0 = y
+                t0 += 1
+                t1 = mem64[stack + frame.fb_pitch]
+                t0 *= t1
+                mem64[stack + frame.row_fb_end] = t0
+
                 t0 = mem64[stack + frame.y_end]
                 while y <u t0 do
                     // Bounds check: (y + 1) * fb_pitch <= fb_cap
-                    t0 = y
-                    t0 += 1
-                    t1 = mem64[stack + frame.fb_pitch]
-                    t0 *= t1
+                    t0 = mem64[stack + frame.row_fb_end]
                     t1 = mem64[stack + frame.fb_cap]
                     if t0 >u t1 then
                         break
                     end
 
-                    // src_off = req.byte_offset + y * req.stride_bytes + rx_b
-                    src_off = y
-                    t0 = mem64[stack + frame.req_stride]
-                    src_off *= t0
-                    t0 = mem64[stack + frame.req_boff]
-                    src_off += t0
-                    t0 = mem64[stack + frame.rx_b]
-                    src_off += t0
-
-                    // dst_va = fb_va + y * fb_pitch + rx_b
-                    dst_va = y
-                    t1 = mem64[stack + frame.fb_pitch]
-                    dst_va *= t1
-                    t1 = mem64[stack + frame.fb_va]
-                    dst_va += t1
-                    dst_va += t0
-
+                    src_off = mem64[stack + frame.row_src]
+                    dst_va = mem64[stack + frame.row_dst]
                     rem = mem64[stack + frame.rw_b]
                     while rem ~= 0 do
                         a0 = src_off
@@ -1385,6 +1447,21 @@ region text
                         rem -= t1
                     end
 
+                    // Incremental per-row stride advance
+                    t0 = mem64[stack + frame.row_src]
+                    t1 = mem64[stack + frame.req_stride]
+                    t0 += t1
+                    mem64[stack + frame.row_src] = t0
+
+                    t0 = mem64[stack + frame.row_dst]
+                    t1 = mem64[stack + frame.fb_pitch]
+                    t0 += t1
+                    mem64[stack + frame.row_dst] = t0
+
+                    t0 = mem64[stack + frame.row_fb_end]
+                    t0 += t1
+                    mem64[stack + frame.row_fb_end] = t0
+
                     y += 1
                     t0 = mem64[stack + frame.y_end]
                 end
@@ -1405,8 +1482,190 @@ region text
             ret
         end
 
+    // disp_gpu_submit_batch_locked(arg0=dr, arg1=count) -> ret0=err
+    // Submits count (1..17) VirtIO-GPU commands staged in dr.scratch_va:
+    //   requests[k]  @ scratch + k * 64         (0x000..0x43F, 56B for TRANSFER_TO_HOST_2D else 48B)
+    //   responses[k] @ scratch + 0x800 + k * 32 (0x800..0xA1F, 24B each; 2 KiB cache-line separation)
+    // Issues 1 VMEXIT total when 2 * count <= vq[0].qsize, or chunks safely to (qsize >> 1) for small hardware queues.
+    align 4
+    contract disp_gpu_submit_batch_locked
+        inputs    abi.arg0, abi.arg1
+        outputs   abi.ret0
+        clobbers  abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, abi.arg5, abi.ret0, abi.t0, abi.t1, flags
+        stack_max 256
+        stack_net 0
+    end
+    disp_gpu_submit_batch_locked:
+        do
+            let in_dr @ abi.arg0, in_cnt @ abi.arg1
+            let dr @ abi.s0, cnt @ abi.s1, base @ abi.s2, max_b @ abi.s3, n @ abi.s4
+            let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, a5 @ abi.arg5
+            let r0 @ abi.ret0, t0 @ abi.t0, t1 @ abi.t1
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(spa: u64, sva: u64, qva: u64, bus: u64, k: u64), align 16
+                dr = in_dr
+                cnt = in_cnt
+                if cnt == 0 then
+                    r0 = err.OK
+                    goto .done
+                end
+                if cnt >u 17 then
+                    r0 = err.ERR_INVAL
+                    goto .done
+                end
+
+                addr @t0, disp_bus_ptr
+                t0 = mem64[t0]
+                if t0 == 0 then
+                    r0 = err.ERR_DEVICE_LOST
+                    goto .done
+                end
+                mem64[stack + frame.bus] = t0
+
+                t0 = mem64[dr + lt.DevRec.scratch_pa]
+                mem64[stack + frame.spa] = t0
+                t0 = mem64[dr + lt.DevRec.scratch_va]
+                mem64[stack + frame.sva] = t0
+                t0 = mem64[dr + lt.DevRec.vq + lt.VirtqState.va]
+                mem64[stack + frame.qva] = t0
+
+                max_b:32 = mem32[dr + lt.DevRec.vq + lt.VirtqState.qsize]
+                if max_b == 0 then
+                    max_b = lt.VIRTQ_SIZE
+                end
+                max_b >>= 1                             // max 2-desc chains per kick = qsize / 2
+                if max_b == 0 then
+                    r0 = err.ERR_UNSUPPORTED
+                    goto .done
+                end
+
+                base = 0
+                while base <u cnt do
+                    n = cnt
+                    n -= base
+                    if n >u max_b then
+                        n := max_b
+                    end
+
+                    // 1. Pre-kick DMA sync: clean requests (FOR_DEV) + clean/invalidate responses (FOR_CPU)
+                    a0 = base
+                    a0 <<= 6                            // base * 64
+                    t0 = mem64[stack + frame.sva]
+                    a0 += t0
+                    a1 = n
+                    a1 <<= 6                            // n * 64
+                    a2 = 1                              // FOR_DEV
+                    invoke mmio.dma_cache_sync
+
+                    a0 = base
+                    a0 <<= 5                            // base * 32
+                    a0 += 0x800
+                    t0 = mem64[stack + frame.sva]
+                    a0 += t0
+                    a1 = n
+                    a1 <<= 5                            // n * 32
+                    a2 = 2                              // FOR_CPU
+                    invoke mmio.dma_cache_sync
+
+                    // 2. Populate 2 * n chained descriptors (2*k -> 2*k+1)
+                    t0 = 0
+                    mem64[stack + frame.k] = t0
+                    while t0 <u n do
+                        t1 = base
+                        t1 += t0                        // idx = base + k
+                        a2 = t1
+                        a2 <<= 6                        // idx * 64
+                        a3 = mem64[stack + frame.sva]
+                        a3 += a2
+                        a4:32 = mem32[a3 + 0]           // cmd_type
+                        a3 = 48
+                        if a4:32 == 0x0105 then
+                            a3 = 56                     // TRANSFER_TO_HOST_2D is 56B; RESOURCE_FLUSH is 48B
+                        end
+                        a4 = mem64[stack + frame.spa]
+                        a2 += a4                        // req_pa = spa + idx * 64
+                        a0 = mem64[stack + frame.qva]
+                        a1 = t0
+                        a1 <<= 1                        // desc 2*k
+                        a4 = lt.VIRTQ_DESC_F_NEXT
+                        a5 = a1
+                        a5 += 1                         // next = 2*k + 1
+                        t1 = mem64[stack + frame.bus]
+                        t1 = mem64[t1 + lt.DevBusTable.virtio_desc_set]
+                        invoke_ind @t1 // advise:contract lt.cb_bus_virtio_desc_fn
+
+                        t0 = mem64[stack + frame.k]
+                        a1 = t0
+                        a1 <<= 1
+                        a1 += 1                         // desc 2*k + 1
+                        a2 = base
+                        a2 += t0
+                        a2 <<= 5                        // idx * 32
+                        a2 += 0x800
+                        a3 = mem64[stack + frame.spa]
+                        a2 += a3                        // resp_pa = spa + 0x800 + idx * 32
+                        a0 = mem64[stack + frame.qva]
+                        a3 = 24                         // virtio_gpu_ctrl_hdr
+                        a4 = lt.VIRTQ_DESC_F_WRITE
+                        a5 = 0
+                        t1 = mem64[stack + frame.bus]
+                        t1 = mem64[t1 + lt.DevBusTable.virtio_desc_set]
+                        invoke_ind @t1 // advise:contract lt.cb_bus_virtio_desc_fn
+
+                        t0 = mem64[stack + frame.k]
+                        t0 += 1
+                        mem64[stack + frame.k] = t0
+                    end
+
+                    // 3. Single batched kick + wait for all n completions (1 VMEXIT!)
+                    a0 := dr
+                    a1 = 0
+                    a2 := n
+                    t0 = mem64[stack + frame.bus]
+                    t0 = mem64[t0 + lt.DevBusTable.virtio_vq_kick_and_wait_n]
+                    invoke_ind @t0 // advise:contract lt.cb_bus_virtio_kaw_fn
+                    if r0 ~= err.OK then
+                        goto .done
+                    end
+
+                    // 4. Post-completion DMA sync for hardware-written responses
+                    a0 = base
+                    a0 <<= 5
+                    a0 += 0x800
+                    t0 = mem64[stack + frame.sva]
+                    a0 += t0
+                    a1 = n
+                    a1 <<= 5
+                    a2 = 2                              // FOR_CPU
+                    invoke mmio.dma_cache_sync
+
+                    // 5. Verify all n VirtIO-GPU response headers == VIRTIO_GPU_RESP_OK_NODATA (0x1100)
+                    a0 = base
+                    a0 <<= 5
+                    a0 += 0x800
+                    t0 = mem64[stack + frame.sva]
+                    a0 += t0
+                    a1 = 0
+                    movi @t1, 0x1100
+                    while a1 <u n do
+                        t0:32 = mem32[a0 + 0]
+                        if t0:32 ~= t1:32 then
+                            r0 = err.ERR_IO
+                            goto .done
+                        end
+                        a0 += 32
+                        a1 += 1
+                    end
+
+                    base += n
+                end
+                r0 = err.OK
+            .done:
+            end
+            ret
+        end
+
     // disp_gpu_present_locked(arg0=dr, arg1=bk, arg2=preq_ptr, arg3=dmg_ptr, arg4=dmg_cnt, cpu) -> ret0=err
-    // Dynamic-mode multi-page VirtIO-GPU 2D backing attachment + per-rect TRANSFER_TO_HOST_2D + bounding-box RESOURCE_FLUSH.
+    // Dynamic-mode multi-page VirtIO-GPU 2D backing attachment + batched TRANSFER_TO_HOST_2D + bounding-box RESOURCE_FLUSH.
     align 4
     contract disp_gpu_present_locked
         inputs    abi.arg0, abi.arg1, abi.arg2, abi.arg3, abi.arg4, cpu
@@ -1420,7 +1679,7 @@ region text
             let in_dr @ abi.arg0, in_bk @ abi.arg1, in_req @ abi.arg2, in_dmg @ abi.arg3, in_dcnt @ abi.arg4
             let dr @ abi.s0, bk @ abi.s1, req @ abi.s2, gw @ abi.s3, gh @ abi.s4
             let a0 @ abi.arg0, a1 @ abi.arg1, a2 @ abi.arg2, a3 @ abi.arg3, a4 @ abi.arg4, r0 @ abi.ret0, r1 @ abi.ret1, t0 @ abi.t0, t1 @ abi.t1
-            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(dmg_p: u64, dmg_n: u64, disp_w: u64, disp_h: u64, ri: u64, bx0: u64, by0: u64, bx1: u64, by1: u64), align 16
+            frame save abi.lr, abi.s0, abi.s1, abi.s2, abi.s3, abi.s4, locals(dmg_p: u64, dmg_n: u64, disp_w: u64, disp_h: u64, ri: u64, bx0: u64, by0: u64, bx1: u64, by1: u64, bcnt: u64), align 16
                 dr = in_dr
                 bk = in_bk
                 req = in_req
@@ -1600,37 +1859,48 @@ region text
 
                 t0 = mem64[stack + frame.dmg_n]
                 if t0 == 0 then
-                    // Legacy full-frame TRANSFER_TO_HOST_2D + RESOURCE_FLUSH
-                    a0 := dr
-                    a1 = 0x0105
-                    a2 = 0
-                    a3 = gw
-                    a3 <<= 32
-                    a3 |= gh
-                    a4 = mem64[req + devt.PresentReq.byte_offset]
-                    invoke disp_gpu_rect_cmd_locked
-                    if r0 ~= err.OK then
-                        goto .done
-                    end
+                    // Legacy full-frame: batch TRANSFER_TO_HOST_2D + RESOURCE_FLUSH into 1 VMEXIT!
+                    a0 = mem64[dr + lt.DevRec.scratch_va]
+                    a1 = 128
+                    invoke smem.zero
+                    a0 = mem64[dr + lt.DevRec.scratch_va]
+                    t0 = 0x0105
+                    mem32[a0 + 0] = t0:32
+                    mem32[a0 + 32] = gw:32
+                    mem32[a0 + 36] = gh:32
+                    t0 = mem64[req + devt.PresentReq.byte_offset]
+                    mem64[a0 + 40] = t0
+                    t0 = 1
+                    mem32[a0 + 48] = t0:32              // resource_id = 1
+
+                    a0 += 64
+                    t0 = 0x0104
+                    mem32[a0 + 0] = t0:32
+                    mem32[a0 + 32] = gw:32
+                    mem32[a0 + 36] = gh:32
+                    t0 = 1
+                    mem32[a0 + 40] = t0:32              // resource_id = 1
 
                     a0 := dr
-                    a1 = 0x0104
-                    a2 = 0
-                    a3 = gw
-                    a3 <<= 32
-                    a3 |= gh
-                    a4 = 0
-                    invoke disp_gpu_rect_cmd_locked
+                    a1 = 2
+                    invoke disp_gpu_submit_batch_locked
                     goto .done
                 end
 
-                // Per-rect TRANSFER_TO_HOST_2D + single bounding-box RESOURCE_FLUSH!
+                // Batched per-rect TRANSFER_TO_HOST_2D + single bounding-box RESOURCE_FLUSH in dr.scratch_va!
+                a1 = t0
+                a1 += 1
+                a1 <<= 6                                // (dmg_n + 1) * 64 bytes
+                a0 = mem64[dr + lt.DevRec.scratch_va]
+                invoke smem.zero
+
                 mem64[stack + frame.bx0] = gw
                 mem64[stack + frame.by0] = gh
                 t0 = 0
                 mem64[stack + frame.bx1] = t0
                 mem64[stack + frame.by1] = t0
                 mem64[stack + frame.ri] = t0
+                mem64[stack + frame.bcnt] = t0
 
             .gpu_dmg_loop:
                 t0 = mem64[stack + frame.ri]
@@ -1690,7 +1960,7 @@ region text
                     mem64[stack + frame.by1] = t0
                 end
 
-                // TRANSFER_TO_HOST_2D (0x0105): rect=(x,y,w,h), offset=boff+y*stride+x*4
+                // Stage TRANSFER_TO_HOST_2D (0x0105) at dr.scratch_va + bcnt * 64
                 t0:32 = mem32[req + devt.PresentReq.stride_bytes]
                 a4 = a1
                 a4 *= t0
@@ -1698,18 +1968,24 @@ region text
                 t1 <<= 2
                 a4 += t1
                 t0 = mem64[req + devt.PresentReq.byte_offset]
-                a4 += t0
-                a2 <<= 32
-                a3 |= a2                                // (w<<32)|h
-                a2 = a0
-                a2 <<= 32
-                a2 |= a1                                // (x<<32)|y
-                a0 := dr
-                a1 = 0x0105
-                invoke disp_gpu_rect_cmd_locked
-                if r0 ~= err.OK then
-                    goto .done
-                end
+                a4 += t0                                // offset = boff + y * stride + x * 4
+
+                t0 = mem64[stack + frame.bcnt]
+                t1 = t0
+                t1 += 1
+                mem64[stack + frame.bcnt] = t1
+                t0 <<= 6                                // bcnt * 64
+                t1 = mem64[dr + lt.DevRec.scratch_va]
+                t0 += t1                                // slot_va
+                t1 = 0x0105
+                mem32[t0 + 0] = t1:32
+                mem32[t0 + 24] = a0:32                  // r.x
+                mem32[t0 + 28] = a1:32                  // r.y
+                mem32[t0 + 32] = a2:32                  // r.width
+                mem32[t0 + 36] = a3:32                  // r.height
+                mem64[t0 + 40] = a4                     // offset
+                t1 = 1
+                mem32[t0 + 48] = t1:32                  // resource_id = 1
 
             .gpu_dmg_next:
                 t0 = mem64[stack + frame.ri]
@@ -1718,6 +1994,11 @@ region text
                 goto .gpu_dmg_loop
 
             .gpu_dmg_flush:
+                t0 = mem64[stack + frame.bcnt]
+                if t0 == 0 then
+                    r0 = err.OK
+                    goto .done
+                end
                 a0 = mem64[stack + frame.bx0]
                 a2 = mem64[stack + frame.bx1]
                 a1 = mem64[stack + frame.by0]
@@ -1732,15 +2013,25 @@ region text
                 end
                 a2 -= a0                                // flush_w
                 a3 -= a1                                // flush_h
-                a2 <<= 32
-                a3 |= a2                                // (flush_w<<32)|flush_h
-                a2 = a0
-                a2 <<= 32
-                a2 |= a1                                // (bx0<<32)|by0
+
+                // Append bounding-box RESOURCE_FLUSH (0x0104) at dr.scratch_va + bcnt * 64
+                t1 = t0
+                t1 <<= 6
+                a4 = mem64[dr + lt.DevRec.scratch_va]
+                t1 += a4
+                a4 = 0x0104
+                mem32[t1 + 0] = a4:32
+                mem32[t1 + 24] = a0:32                  // bx0
+                mem32[t1 + 28] = a1:32                  // by0
+                mem32[t1 + 32] = a2:32                  // flush_w
+                mem32[t1 + 36] = a3:32                  // flush_h
+                a4 = 1
+                mem32[t1 + 40] = a4:32                  // resource_id = 1
+
                 a0 := dr
-                a1 = 0x0104
-                a4 = 0
-                invoke disp_gpu_rect_cmd_locked
+                a1 = t0
+                a1 += 1                                 // M = N + 1 <= 17
+                invoke disp_gpu_submit_batch_locked
             .done:
             end
             ret

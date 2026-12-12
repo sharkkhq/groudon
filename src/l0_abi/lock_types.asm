@@ -318,9 +318,10 @@ struct VirtqState, layout=c
     notify:       u32                       // +0x10 queue notify_off
     last_used:    u32                       // +0x14 last observed hardware used.idx
     avail_idx:    u32                       // +0x18 driver avail.idx
-    pad:          u32                       // +0x1C
+    qsize:        u32                       // +0x1C negotiated hardware queue size (1..VIRTQ_SIZE)
 end
 assert VirtqState.SIZE == 32
+assert VirtqState.qsize == 0x1C
 
 struct DevRec, layout=c
     in_use:       u32                       // +0x00
@@ -421,20 +422,22 @@ contract cb_bus_virtio_kick_fn
 end
 
 struct DevBusTable, layout=c
-    lock_take:              u64  // +0x00 advise:callback cb_bus_lock_take_fn
-    lock_release:           u64  // +0x08 advise:callback cb_bus_lock_release_fn
-    resolve_session_locked: u64  // +0x10 advise:callback cb_bus_resolve_sess_fn
-    port_post_completion:   u64  // +0x18 advise:callback cb_bus_port_post_fn
-    virtio_desc_set:        u64  // +0x20 advise:callback cb_bus_virtio_desc_fn
-    virtio_vq_kick_and_wait: u64 // +0x28 advise:callback cb_bus_virtio_kaw_fn
-    virtio_vq_pop_used:     u64  // +0x30 advise:callback cb_bus_virtio_pop_fn
-    virtio_vq_commit_kick:  u64  // +0x38 advise:callback cb_bus_virtio_kick_fn
-    xhci_poll_report:       u64  // +0x40 advise:callback cb_hw_xhci_poll_fn
+    lock_take:                u64  // +0x00 advise:callback cb_bus_lock_take_fn
+    lock_release:             u64  // +0x08 advise:callback cb_bus_lock_release_fn
+    resolve_session_locked:   u64  // +0x10 advise:callback cb_bus_resolve_sess_fn
+    port_post_completion:     u64  // +0x18 advise:callback cb_bus_port_post_fn
+    virtio_desc_set:          u64  // +0x20 advise:callback cb_bus_virtio_desc_fn
+    virtio_vq_kick_and_wait:  u64  // +0x28 advise:callback cb_bus_virtio_kaw_fn
+    virtio_vq_pop_used:       u64  // +0x30 advise:callback cb_bus_virtio_pop_fn
+    virtio_vq_commit_kick:    u64  // +0x38 advise:callback cb_bus_virtio_kick_fn
+    xhci_poll_report:         u64  // +0x40 advise:callback cb_hw_xhci_poll_fn
+    virtio_vq_kick_and_wait_n: u64 // +0x48 advise:callback cb_bus_virtio_kaw_fn
 end
-assert DevBusTable.SIZE == 72
+assert DevBusTable.SIZE == 80
 assert DevBusTable.lock_take == 0x00
 assert DevBusTable.virtio_desc_set == 0x20
 assert DevBusTable.xhci_poll_report == 0x40
+assert DevBusTable.virtio_vq_kick_and_wait_n == 0x48
 
 // ---- Verified L4 Display Subsystem Callback Contracts (devices.asm -> display.asm, wired by L5) ----
 contract cb_disp_gop_init_fn
